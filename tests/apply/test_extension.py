@@ -499,7 +499,7 @@ class TestPopupsAsTabs(unittest.TestCase):
                                          "photos": None, "bgdrive": None})
                 # issue 20: a clickable div gets role="button" from the role pass AND keeps the Google name, in
                 # the same pass. With the passes the other way round the role pass took the name off again
-                # (iconName returns "" for a div holding an <img alt="Google">) and only a second pass put it
+                # (nameLabel returns "" for a div holding an <img alt="Google">) and only a second pass put it
                 # back, which is correct by accident on a page that keeps mutating and wrong on one that does not.
                 self.assertEqual(job.evaluate("(() => { const e = document.getElementById('gdiv');"
                                               "return [e.getAttribute('aria-label'), e.getAttribute('role')]; })()"),

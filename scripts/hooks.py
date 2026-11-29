@@ -595,13 +595,14 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # a <button> without a type attribute is a submit button as well. The one hard refusal for a guessed name: the page
     # itself says the button submits the form. A name from child text counts the same here, with one way out: a
     # suggestion of a listbox with no type attribute (L.listbox_suggestion), which the Haiku check then decides about.
-    # The extension's own Google name is the other exception (the literal, not a Google word anywhere in the name): an
-    # icon-only Google logo is a sign-in option, not a form submit, and the Haiku check below decides about it.
-    if role == "button" and (not name.strip() or icon and X.norm(name) != X.norm(X.GOOGLE_NAME)) \
+    # The extension's own "[icon] " Google name is the other exception (the literal, not a Google word anywhere in the
+    # name, and never the same words as child text): an icon-only Google logo is a sign-in option, not a form submit,
+    # and the Haiku check below decides about it.
+    if role == "button" and (not name.strip() or child or guess and X.norm(name) != X.norm(X.GOOGLE_NAME)) \
             and (attrs.get("type") == "submit" or filled and attrs.get("type") not in ("button", "reset")) \
             and not (child and "type" not in attrs and L.listbox_suggestion(snapshot, ref, name)):
-        # more lines than the button's own name, or a name that came from inside it
-        named_inside = child or len(L.subtree_names(snapshot, ref)) > bool(item.get("name"))
+        own_names = 1 if item.get("name") else 0  # subtree_names counts the control's own name as well
+        named_inside = child or len(L.subtree_names(snapshot, ref)) > own_names
         raise Deny("This is a submit button without a name (or named only from its icon or from the text inside it)"
                    + ("" if named_inside else ", and nothing inside it is named either") + ". If you have not "
                    "read this page with filter 'all' yet, call read_page alone with filter 'all' and the ref_id of its "

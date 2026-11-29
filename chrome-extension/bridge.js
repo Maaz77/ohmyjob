@@ -164,7 +164,7 @@
     return text.length >= 3 && /[aeiouy]/.test(text) && /\D/.test(text) ? text[0].toUpperCase() + text.slice(1) : "";
   }
 
-  function iconName(el) {
+  function nameLabel(el) {
     if (el.tagName === "INPUT" || ownText(el)) return "";  // it has a name of its own
     // Text only in a child element (<button><span>Remove this entry</span></button>): read_page does not pull it up,
     // so those words are the name, once the guards below have passed.
@@ -462,7 +462,7 @@
     }
   }
 
-  function setIconName(el, label) {
+  function setNameLabel(el, label) {
     if (label) writeLabel(el, label);
     else restoreLabel(el);
   }
@@ -475,29 +475,29 @@
     // Every label is written once, after both loops: a label holds more than one control, and the second one --
     // in either loop -- would otherwise take back the name the Google control gave it. A name wins over a "".
     const labels = new Map();
-    const wants = (el, name) => {
+    const wants = (el, wanted) => {
       const label = el.closest("label");
       if (!label) return;
-      if (name && !hasSiteName(label)) labels.set(label, name);
+      if (wanted && !hasSiteName(label)) labels.set(label, wanted);
       else if (!labels.has(label)) labels.set(label, "");
     };
     for (const el of document.querySelectorAll(CONTROLS)) {
       if (++seen > MARK_CAP) break;
       const label = el.closest("label");
-      let name = "";
+      let made = "";
       if (!hasSiteName(el) && !inStoreLink(el) && !(label && label.textContent.trim())) {
-        name = hasGoogleIcon(label || el) ? GOOGLE_LABEL : iconName(el);
+        made = hasGoogleIcon(label || el) ? GOOGLE_LABEL : nameLabel(el);
       }
-      setIconName(el, name);
-      wants(el, name === GOOGLE_LABEL ? name : "");  // the control can be hidden: its label takes the click
+      setNameLabel(el, made);
+      wants(el, made === GOOGLE_LABEL ? made : "");  // the control can be hidden: its label takes the click
     }
     for (const el of iconHolders()) {
       if (el.matches(CONTROLS)) continue;  // a real control: the loop above
       const google = !hasSiteName(el) && isClickable(el) && !inStoreLink(el) && hasGoogleIcon(el);
-      setIconName(el, google ? GOOGLE_LABEL : "");
+      setNameLabel(el, google ? GOOGLE_LABEL : "");
       wants(el, google ? GOOGLE_LABEL : "");
     }
-    for (const [label, name] of labels) setIconName(label, name);
+    for (const [label, wanted] of labels) setNameLabel(label, wanted);
   }
 
   // A div or span whose only sign of being a control is a click handler sits in no role read_page lists, so the
@@ -507,7 +507,7 @@
   // Candidates by attribute only. [onclick] and [tabindex] cost a selector match, while the cursor:pointer arm of
   // isClickable needs getComputedStyle, which the comment at iconHolders records as having frozen big forms when it
   // ran over the whole document on every mutation. An icon-only one has no text to be named from, so it goes through
-  // iconName like any icon button, and stays nameless when no source gives a word.
+  // nameLabel like any icon button, and stays nameless when no source gives a word.
   //
   // ponytail: a React div whose handler is on addEventListener and whose pointer cursor comes from a class has
   // NEITHER attribute, so it is not covered. Upgrade path: time a pass over `div, span` with getComputedStyle
@@ -523,7 +523,7 @@
       if (el.matches(CONTROLS) || (el.hasAttribute("role") && !el.hasAttribute(ROLE_OURS))) continue;
       el.setAttribute("role", "button");
       el.setAttribute(ROLE_OURS, "1");
-      if (!hasSiteName(el)) setIconName(el, iconName(el));
+      if (!hasSiteName(el)) setNameLabel(el, nameLabel(el));
     }
   }
 
@@ -1113,7 +1113,7 @@
     if (!active) return;
     // nameClickables FIRST: the role it writes puts the element in CONTROLS ([role="button"]), so the Google arm
     // below sees it in its first loop and names it in the SAME pass. The other way round, the Google arm named a
-    // clickable div and this pass then took the name off again (iconName returns "" for a div holding an
+    // clickable div and this pass then took the name off again (nameLabel returns "" for a div holding an
     // <img alt="Google">), and only a SECOND pass put it back -- correct by accident, and wrong on a page that
     // mutates once and never again.
     hideConsentRoots();

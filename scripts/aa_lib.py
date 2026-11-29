@@ -1445,36 +1445,39 @@ def subtree_names(text: str, ref: str) -> list[str]:
 
 def listbox_suggestion(text: str, ref: str, name: str) -> bool:
     """True when `ref` is a suggestion of a listbox that shows its own name as child text, with no refused word:
-    `listbox > option > button "City" > generic "City"` (only generic lines may stand between them).
+    `listbox > option > button "City" > generic "City"` (only generic lines may stand between and inside them).
 
-    Only a read with filter "all" shows that structure. The same ref can stand in the file twice (see subtree_names), so
-    the last copy with lines inside decides. A name or line that may be cut (an ellipsis, or the 100 characters of
+    Only a read with filter "all" shows that structure. The same ref can stand in the file twice (see subtree_names): a
+    read with a ref_id is appended, so the last copy is the newest and it alone decides. A newer copy that is flat,
+    stands elsewhere or has another name therefore refuses. A name or line that may be cut (an ellipsis, or the 100 characters of
     read_page) hides its end, so it never passes. Anything unclear is False, and the caller keeps refusing."""
     lines = text.splitlines()
-    copy = None
-    for i, line in enumerate(lines):
-        match = ELEMENT_RE.match(line.rstrip())
-        if match and match.group("ref") == ref and i + 1 < len(lines) and _indent(lines[i + 1]) > _indent(line) \
-                and lines[i + 1].strip():
-            copy = i
-    if copy is None or line_name(lines[copy]) != name:
+    at = next((i for i in reversed(range(len(lines)))
+               if (match := ELEMENT_RE.match(lines[i].rstrip())) and match.group("ref") == ref), None)
+    if at is None or line_name(lines[at]) != name:
         return False
     inner = []
-    for line in lines[copy + 1:]:
-        if not line.strip() or _indent(line) <= _indent(lines[copy]):
+    for line in lines[at + 1:]:
+        if not line.strip() or _indent(line) <= _indent(lines[at]):
             break
+        match = ELEMENT_RE.match(line.rstrip())
+        if not match or match.group("role").lower() != "generic":
+            return False
         inner.append(line_name(line))
     inner = [n for n in inner if n.strip()]
     if any(len(n) >= 100 or n.endswith(("\u2026", "...")) for n in [name, *inner]):
         return False
-    squeeze = lambda s: "".join(s.split())  # noqa: E731  (textContent joins two spans with no space)
+
+    def squeeze(s: str) -> str:
+        return "".join(s.split())  # textContent joins two spans with no space
+
     if squeeze(name) not in (squeeze("".join(inner)), *map(squeeze, inner)):
         return False
     words = " ".join([name, *inner])
     if X.FINAL.find(words) or X.APPLY.find(words) or X.DELETE.find(words):
         return False
-    indent, wanted = _indent(lines[copy]), ["option", "listbox"]
-    for line in reversed(lines[:copy]):
+    indent, wanted = _indent(lines[at]), ["option", "listbox"]
+    for line in reversed(lines[:at]):
         if not line.strip() or _indent(line) >= indent:
             continue
         indent = _indent(line)

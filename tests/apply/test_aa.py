@@ -1562,6 +1562,48 @@ class TestChildTextName(Base):
         self.read(tab, self.full(self.PLACE, outer=("form",)), ref_id="ref_40", filter="all")
         self.assertRefused(tab, "submit button")
 
+    def test_only_generic_lines_may_stand_inside_the_suggestion(self):
+        tab = self.start_filled()
+        head = self.full(self.PLACE, child=[])
+        for label, inside in (("a link", f'   link "{self.PLACE}" [ref_60] href="https://jobs.example.org"\n'),
+                              ("a button", f'   generic "{self.PLACE}" [ref_60]\n   button "Go" [ref_61]\n'),
+                              ("a line with no ref", f'   generic "{self.PLACE}" [ref_60]\n   text "more"\n')):
+            with self.subTest(label):
+                self.read(tab, head + inside)
+                self.assertRefused(tab, "submit button")
+
+    def test_a_newer_flat_copy_elsewhere_or_renamed_refuses(self):
+        tab, place = self.start_filled(), "Ogdenville, Freedonia"
+        for label, newer in (("under a form", "form [ref_70]\n " + self.flat(place)),
+                             ("flat", self.flat(place)),
+                             ("renamed", self.flat("Shelbyville"))):
+            with self.subTest(label):
+                self.read(tab, self.full(place))
+                self.read(tab, newer, ref_id="ref_70")
+                self.assertRefused(tab, "submit button")
+        # the real flow: a flat interactive read, then the "all" read appended, which is the newest copy
+        self.read(tab, self.flat(place))
+        self.read(tab, self.full(place), ref_id="ref_40", filter="all")
+        self.assertChecked(tab)
+
+    def test_child_text_that_reads_as_the_google_name_keeps_the_submit_refusal(self):
+        tab = self.start_filled()
+        for attrs in (' type="submit"', ""):
+            with self.subTest(attrs=attrs):
+                self.read(tab, self.flat("Continue with Google", attrs))
+                self.assertRefused(tab, "submit button")
+
+    def test_the_check_is_told_where_a_child_text_name_came_from(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import judge
+        payload = {"name": "Next", "role": "button", "icon": True}
+        guessed = judge.build_prompt("click", payload)
+        child = judge.build_prompt("click", {**payload, "child": True})
+        self.assertIn("read off the control's icon", guessed)
+        self.assertNotIn("read off the control's icon", child)
+        self.assertIn("the text inside the control", child)
+        self.assertIn("judge by the nearby text as well", child)
+
     def test_a_suggestion_with_a_refused_word_gets_no_relaxation(self):
         tab = self.start_filled()
         for word in ("Submit", "Apply", "Delete", "Withdraw"):
