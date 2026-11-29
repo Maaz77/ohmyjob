@@ -1616,6 +1616,16 @@ class TestChildTextName(Base):
                 self.read(tab, page)
                 self.assertChecked(tab)
 
+    def test_a_consent_dialog_save_from_child_text_is_checked_not_refused(self):
+        """A site-written "Confirm my choices" passes the consent dialog, so no final refusal fires on the same child
+        text: the check decides. A final word beside the consent phrase is refused as on a site name."""
+        tab = self.start()
+        dialog = 'dialog "Privacy preferences" [ref_2]\n '
+        self.read(tab, dialog + self.flat("Confirm my choices", ' type="button"'))
+        self.assertChecked(tab)
+        self.read(tab, dialog + self.flat("Submit application", ' type="button"'))
+        self.assertRefused(tab, "is a final control")
+
     def test_a_verdict_for_a_guess_does_not_stand_in_for_child_text(self):
         tab = self.start()
         self.read(tab, self.flat("Salva bozza", ' type="button"', mark="[icon] "))

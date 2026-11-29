@@ -1118,7 +1118,7 @@
     // mutates once and never again.
     hideConsentRoots();
     nameClickables();
-    nameGoogleButtons();  // before markFields: no field mark ever stands in front of an "[icon] " name
+    nameGoogleButtons();  // before markFields: no field mark ever stands in front of an "[icon] " or "[text] " name
     nameFrames();
     if (isTop) {
       shadowProxies();  // before markFields, so the fresh twins are marked in this same pass

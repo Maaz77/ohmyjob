@@ -538,6 +538,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # ref, fresh read, note, Google page, sign-in tab) ran before this check.
     if role in L.TYPE_ROLES:
         return
+    consent_pass = False  # a child-text name that passes this dialog as a site name would: the final rule stands down
     if banner:
         if not tick and (X.PERMISSION.find(name) or L.OAUTH_URL_RE.search(ctx.url(tab) or "")):
             raise Deny(f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'.")
@@ -562,11 +563,14 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
         rest = X.norm(scan)
         rest = rest.replace(X.CMP.find(rest) or "\0", " ")
         # `not icon`: the allow rests on the wording of the name, so a name the extension guessed off a class earns
-        # it as little here as anywhere else -- it goes to the Haiku check through `excused` below.
-        if name.strip() and not icon and not filled and not X.FINAL.find(rest) \
+        # it as little here as anywhere else -- it goes to the Haiku check through `excused` below. So does a name from
+        # child text, which no final refusal stops here either, as none stops the same name written by the site.
+        if name.strip() and not guess and not filled and not X.FINAL.find(rest) \
                 and (X.CMP.find(name) or X.CMP.find(around) or X.COOKIE.find(name)):
-            L.log(ctx.run_dir, "consent-dialog", tab=int(tab), name=name[:60])
-            return
+            if not icon:
+                L.log(ctx.run_dir, "consent-dialog", tab=int(tab), name=name[:60])
+                return
+            consent_pass = True
     word = None if choice else X.FINAL.find(scan)
     apply_hit = None if choice else X.APPLY.find(scan)
     # A delete word ("Remove", "Delete") is never allowed on its name: the structural test and then the Haiku check
@@ -585,7 +589,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # ("In a picker or list"), as for a sign-up name, and a chip's "Remove" inside a tag list is the one delete that
     # is meant to pass.
     widget = L.widget_ancestor(snapshot, ref) if (word or apply_hit or remove or signup) else None
-    if word and not widget and not guess:
+    if word and not widget and not guess and not consent_pass:
         raise Deny(f"'{name}' is a final control ('{word}'). Do not click it. "
                    + park_order(ctx, tab, "Stop here with status 'parked'."))
     # a <button> without a type attribute is a submit button as well. The one hard refusal for a guessed name: the page
