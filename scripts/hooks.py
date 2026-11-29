@@ -108,6 +108,11 @@ def call_tab(ti: dict) -> Any:
     return next((i["tabId"] for i in [ti, *inputs] if isinstance(i, dict) and i.get("tabId") is not None), None)
 
 
+def crash_reason(exc: Exception) -> str:
+    return (f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. Give each field "
+            "its documented type: tabId a number, ref a string, actions a list of objects.")
+
+
 def finish_allow(updated: Optional[dict] = None) -> None:
     """An explicit allow for a validated call; `updated` is the whole new tool_input when the guard rewrites the call."""
     out = {"hookSpecificOutput": {**ALLOW["hookSpecificOutput"]}}
@@ -1742,6 +1747,9 @@ def guard(inp: dict) -> None:
                     # Store the folder for judge_error when Haiku check fails outside the lock
                     tab = ctx.my_tab()
                     folder_for_error = tab and state.get("tabs", {}).get(L.tab_key(tab), {}).get("folder")
+                except Exception as exc:  # a bug or an odd input: a denial like any other, so the watchdog counts it
+                    reason = crash_reason(exc)
+                    L.log(run_dir, "crash", error=ascii(exc)[:200], tool=short, agent_id=agent_id)
                 if ctx.dirty and reason is None and pending is None:
                     L.save_state(run_dir, state)
                     wait = ctx.wait
@@ -2189,6 +2197,22 @@ def find_workspace(inp: dict) -> Optional[Path]:
 
 
 def main() -> None:
+    """A guard that crashes anywhere blocks the call: exit 1 is not certain to block it, exit 2 is."""
+    try:
+        run_hook()
+    except Exception as exc:  # never BaseException: SystemExit carries the decision
+        if sys.argv[1:2] != ["guard"]:
+            raise
+        try:
+            if L is not None:
+                L.log(L.current_run_dir(), "crash", error=ascii(exc)[:200])
+        except Exception:
+            pass  # the denial matters, the log line does not
+        sys.stderr.write(crash_reason(exc) + "\n")
+        sys.exit(2)
+
+
+def run_hook() -> None:
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     handlers = {"guard": guard, "snapshot": snapshot, "handback": handback, "capture": capture, "report": report}
     if command not in handlers:

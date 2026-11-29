@@ -1109,6 +1109,30 @@ class TestHiddenFieldFills(T.Base):
             {"name": "form_input", "input": {"tabId": self.tab, "ref": "ref_9998", "value": "x"}}]}
         self.assertDenied(self.guard(C + "browser_batch", batch, W, "A1"), "no longer on the page")
 
+    def test_a_call_that_crashes_the_guard_is_denied(self):
+        """A crash exits 1; only exit 2 is certain to block the call."""
+        worker, master = (W, "A1"), (M, "M1")
+        batch = {"actions": [{"name": "computer", "input": {"tabId": self.tab, "action": [1]}}]}
+        cases = (
+            ((), "browser_batch", {"actions": 5}),
+            ((), "browser_batch", batch),
+            (worker, "form_input", {"ref": [1], "value": "x"}),
+            (worker, "file_upload", {"ref": "ref_293", "paths": 5}),
+            (worker, "navigate", {"tabId": "\ud800", "url": "https://careers.example.com/a"}),
+            (master, "navigate", {"tabId": "\ud800", "url": "https://careers.example.com/a"}),
+        )
+        for who, tool, ti in cases:
+            with self.subTest(who=who, tool=tool, ti=ti):
+                proc = self.guard(C + tool, {"tabId": self.tab, **ti}, *who)
+                self.assertDenied(proc)
+                self.assertNotIn("Traceback", proc.stderr)
+
+    def test_a_crash_is_logged_and_counted_by_the_watchdog(self):
+        before = self.state()["jobs"][self.folder]["watchdog"].get("deny_count", 0)
+        self.assertDenied(self.fill([1]), "could not check this call")
+        self.assertEqual(self.state()["jobs"][self.folder]["watchdog"]["deny_count"], before + 1)
+        self.assertIn('"event": "crash"', (self.run_dir() / "guard.log").read_text())
+
     def test_a_stale_click_still_denies_the_whole_batch(self):
         """A click says something about the page, so the fills beside it must not run on the old refs."""
         batch = {"tabId": self.tab, "actions": [

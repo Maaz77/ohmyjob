@@ -248,7 +248,8 @@ def log(run_dir: Optional[Path], event: str, **fields: Any) -> None:
     if run_dir is None:
         return
     entry = {"t": now_iso(), "event": event, **fields}
-    with open(run_dir / "guard.log", "a", encoding="utf-8") as handle:
+    # errors="replace": a lone surrogate from a tool input must not crash a denial (see write_json)
+    with open(run_dir / "guard.log", "a", encoding="utf-8", errors="replace") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
