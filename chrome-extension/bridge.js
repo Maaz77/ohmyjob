@@ -21,6 +21,7 @@
   const TAG_RE = /^\[AA (on( [0-9][\w.+-]*)?|from \d+|grouped \d+|adopted \d+)\](?: |$)/;
   const isTop = window === window.top;
   const GOOGLE_NAME = "Continue with Google";
+  const GOOGLE_LABEL = `[icon] ${GOOGLE_NAME}`;
   // A Google app is no sign-in option ("Upload from Google Drive"). The text is split into words first, because an
   // icon file names the app as one word ("GoogleDrive", "ic_google_drive.svg"): "_" is a word character, and a
   // name folded to one word has no boundary inside it at all. What no split can separate is the app glued to its
@@ -143,10 +144,11 @@
     return !!(ownText(el) || el.value || siteLabel(el) !== null || el.hasAttribute("aria-labelledby"));
   }
 
-  // A name for a control that has none, read off its icon. Only the sources read_page cannot see (an svg <title>,
-  // a sprite id, a test id, a class): a title attribute or an img alt already name the control there. The name is a
-  // guess, so the guard gets it marked "[icon] " (asked about, never allowed on its own); "no name" stays the honest
-  // answer whenever no source gives a word.
+  // The label for a control that has no name of its own: "[text] <words>" from the text of its child elements, else
+  // "[icon] <name>" read off its icon. Only the sources read_page cannot see (an svg <title>, a sprite id, a test id,
+  // a class): a title attribute or an img alt already name the control there. The guard asks about both and allows
+  // neither on its own; an icon name is a guess, while child text is the site's own wording, which the guard refuses on
+  // like any site name. "no name" stays the honest answer whenever no source gives a word.
   const ICON_EDGE = /^(icon|ico|btn|button)$/;
   const ICON_TAIL = /^(button|btn|icon)$/;
   const STYLE_WORDS = new Set(["primary", "secondary", "default", "danger", "success", "warning", "info", "light", "dark",
@@ -174,7 +176,12 @@
     // gone. So a control that is already named this way keeps the name it has, as the Google arm above does.
     if (el.hasAttribute("title")) return "";
     for (const img of el.querySelectorAll("img")) if ((img.getAttribute("alt") || "").trim()) return "";
-    if (words) return words;  // writeLabel clips it
+    if (words) return `[text] ${words}`;  // writeLabel clips it
+    const guess = guessName(el);
+    return guess ? `[icon] ${guess}` : "";
+  }
+
+  function guessName(el) {
     const title = el.querySelector("svg title");
     const fromTitle = title ? iconWords(title.textContent) : "";
     if (fromTitle) return fromTitle;
@@ -426,9 +433,9 @@
     }
   }
 
-  // Every name written here is "[icon] <name>", through the same record as the field marks (OURS, ORIG): a name that
-  // stops applying (the button now says "Submit application") is taken back by the next pass, and leaveRun takes
-  // all of them back.
+  // Every name written here is "[icon] <name>" or "[text] <name>", through the same record as the field marks (OURS,
+  // ORIG): a name that stops applying (the button now says "Submit application") is taken back by the next pass, and
+  // leaveRun takes all of them back.
   // Banner roots of the common consent tools, hidden (display:none) in a run tab and put back when the run ends.
   //
   // KNOWN CONSEQUENCE, not an oversight: the guard's consent rules (scripts/hooks.py) judge a consent dialog from
@@ -455,8 +462,8 @@
     }
   }
 
-  function setIconName(el, name) {
-    if (name) writeLabel(el, `[icon] ${name}`);
+  function setIconName(el, label) {
+    if (label) writeLabel(el, label);
     else restoreLabel(el);
   }
 
@@ -479,16 +486,16 @@
       const label = el.closest("label");
       let name = "";
       if (!hasSiteName(el) && !inStoreLink(el) && !(label && label.textContent.trim())) {
-        name = hasGoogleIcon(label || el) ? GOOGLE_NAME : iconName(el);
+        name = hasGoogleIcon(label || el) ? GOOGLE_LABEL : iconName(el);
       }
       setIconName(el, name);
-      wants(el, name === GOOGLE_NAME ? name : "");  // the control can be hidden: its label takes the click
+      wants(el, name === GOOGLE_LABEL ? name : "");  // the control can be hidden: its label takes the click
     }
     for (const el of iconHolders()) {
       if (el.matches(CONTROLS)) continue;  // a real control: the loop above
       const google = !hasSiteName(el) && isClickable(el) && !inStoreLink(el) && hasGoogleIcon(el);
-      setIconName(el, google ? GOOGLE_NAME : "");
-      wants(el, google ? GOOGLE_NAME : "");
+      setIconName(el, google ? GOOGLE_LABEL : "");
+      wants(el, google ? GOOGLE_LABEL : "");
     }
     for (const [label, name] of labels) setIconName(label, name);
   }

@@ -1077,6 +1077,10 @@ class TestHiddenFieldFills(T.Base):
         # "[icon] " name; the flag must not rest on that call order.
         refs = L.parse_refs('button "[hidden] [icon] Add" [ref_1] type="button"\n')
         self.assertEqual((refs["ref_1"]["name"], refs["ref_1"].get("icon")), ("Add", True))
+        # "[text] " is the child-text mark: `icon` for every allow, plus `child`
+        refs = L.parse_refs('button "[hidden] [text] Add" [ref_1]\nbutton "[icon] Add" [ref_2]\n')
+        self.assertEqual([(r["name"], r.get("icon"), r.get("child")) for r in refs.values()],
+                         [("Add", True, True), ("Add", True, None)])
 
     def test_a_hidden_text_field_is_refused(self):
         for ref in ("ref_287", "ref_288", "ref_289"):

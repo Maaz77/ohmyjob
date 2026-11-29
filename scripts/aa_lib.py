@@ -1152,9 +1152,11 @@ TAB_LINE_RE = re.compile(r'^\s*•\s*tabId\s+(\d+):\s*(.*)\s\("([^"]*)"\)\s*$')
 # "[invalid] ", in that order; "[hidden] " goes first), and a text field's name is "<label> = <value>". Names are
 # stripped of the marks where they are read from a page line, so every rule that compares a name (SAFE, CMP, the final words) sees the page's own
 # name; parse_refs also splits a text field's value off its label (`value`), so a value never counts as a label.
-# The worker's compacted view keeps the marks. "[icon] " is the one mark of a pressable control: the extension read
-# its name off an icon (svg title, sprite id, test id or class), not off visible text. parse_refs records it as `icon`.
-MARKS_RE = re.compile(r"^(?:\[(?:hidden|x|req|disabled|invalid|icon)\](?: |$))+")  # read_page trims a name, so a mark can end it
+# The worker's compacted view keeps the marks. A pressable control has one of two marks, both for a name the extension
+# wrote itself: "[icon] " is a guess off an icon (svg title, sprite id, test id or class, or its Google name), "[text] "
+# is the site's own text from the child elements. parse_refs records both as `icon` (no allow rests on such a name),
+# and "[text] " as `child` as well (the final and Apply refusals fire on it as on a name the site wrote).
+MARKS_RE = re.compile(r"^(?:\[(?:hidden|x|req|disabled|invalid|icon|text)\](?: |$))+")  # read_page trims a name, so a mark can end it
 
 
 def _name(value: str) -> str:
@@ -1205,8 +1207,10 @@ def parse_refs(text: str) -> dict[str, dict]:
         refs[match.group("ref")] = {"role": role, "name": name, "attrs": attrs, "line": raw.strip()[:400]}
         if raw_name.startswith("[hidden]"):
             refs[match.group("ref")]["hidden"] = True  # the extension saw no person could see this field
-        if "[icon]" in marks:
-            refs[match.group("ref")]["icon"] = True  # the name is a guess from an icon: evidence, never an allow
+        if "[icon]" in marks or "[text]" in marks:
+            refs[match.group("ref")]["icon"] = True  # a name the extension wrote: evidence, never an allow
+        if "[text]" in marks:
+            refs[match.group("ref")]["child"] = True  # from child text: refused like a name the site wrote
         if value is not None:
             refs[match.group("ref")]["value"] = value
         if name.startswith("[AA "):
@@ -1437,6 +1441,52 @@ def subtree_names(text: str, ref: str) -> list[str]:
         if len(names) > len(best):
             best = names
     return best
+
+
+def listbox_suggestion(text: str, ref: str, name: str) -> bool:
+    """True when `ref` is a suggestion of a listbox that shows its own name as child text, with no refused word:
+    `listbox > option > button "City" > generic "City"` (only generic lines may stand between them).
+
+    Only a read with filter "all" shows that structure. The same ref can stand in the file twice (see subtree_names), so
+    the last copy with lines inside decides. A name or line that may be cut (an ellipsis, or the 100 characters of
+    read_page) hides its end, so it never passes. Anything unclear is False, and the caller keeps refusing."""
+    lines = text.splitlines()
+    copy = None
+    for i, line in enumerate(lines):
+        match = ELEMENT_RE.match(line.rstrip())
+        if match and match.group("ref") == ref and i + 1 < len(lines) and _indent(lines[i + 1]) > _indent(line) \
+                and lines[i + 1].strip():
+            copy = i
+    if copy is None or line_name(lines[copy]) != name:
+        return False
+    inner = []
+    for line in lines[copy + 1:]:
+        if not line.strip() or _indent(line) <= _indent(lines[copy]):
+            break
+        inner.append(line_name(line))
+    inner = [n for n in inner if n.strip()]
+    if any(len(n) >= 100 or n.endswith(("\u2026", "...")) for n in [name, *inner]):
+        return False
+    squeeze = lambda s: "".join(s.split())  # noqa: E731  (textContent joins two spans with no space)
+    if squeeze(name) not in (squeeze("".join(inner)), *map(squeeze, inner)):
+        return False
+    words = " ".join([name, *inner])
+    if X.FINAL.find(words) or X.APPLY.find(words) or X.DELETE.find(words):
+        return False
+    indent, wanted = _indent(lines[copy]), ["option", "listbox"]
+    for line in reversed(lines[:copy]):
+        if not line.strip() or _indent(line) >= indent:
+            continue
+        indent = _indent(line)
+        match = ELEMENT_RE.match(line.rstrip())
+        role = match.group("role").lower() if match else ""
+        if role == wanted[0]:
+            wanted.pop(0)
+            if not wanted:
+                return True
+        elif role != "generic":
+            return False
+    return False
 
 
 def tab_context(text: str) -> tuple[Optional[int], dict[int, dict]]:
