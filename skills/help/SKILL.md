@@ -14,8 +14,8 @@ allowed-tools: Read
      web addresses; `/ohmyjob:undo-find-jobs` takes an optional `YYYY-MM-DD` or `'YYYY-MM-DD HH:MM'`; `/ohmyjob:edit-template` requires a request in words, such as
      "add a section Selected Projects to the resume" or "make the accent colour of the CV blue"; every other command takes none).
      Keep the closing note about `build-resumes` working in `Default_Resume_Files/` while
-     `build-job-resumes` works in the job folders, and the note that `edit-template` changes the LaTeX template itself (the user's copy in
-     `ohmyjob/Resume_Template/`; `ohmyjob resume template --reset` undoes it).
+     `build-job-resumes` works in the job folders, and the note that `edit-template` changes the LaTeX template itself (the installed
+     plugin's file, for every workspace using that install; a plugin update or reinstall returns the default).
    - `/ohmyjob:retro` takes no arguments: it asks its questions in the conversation. `ohmyjob retro reject` undoes the last pass.
    - `/ohmyjob:usage` takes no arguments: it prints the saved cost of every prep, apply and continue run, with the
      cost per unit of work (job screened, resume, application) of each.
