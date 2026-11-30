@@ -375,7 +375,7 @@ class TestPopupsAsTabs(unittest.TestCase):
                 self.assertEqual(got["handler"], ["button", None])
                 self.assertEqual(got["tabbed"], ["button", None])
                 # text only in a child: read_page shows no name for it, so the words of the child are the name
-                self.assertEqual(got["wrapped"], ["button", "[icon] Remove this entry"])
+                self.assertEqual(got["wrapped"], ["button", "[text] Remove this entry"])
                 # an icon-only one is named like any icon button, from the test id
                 self.assertEqual(got["iconic"], ["button", "[icon] Remove row"])
                 # the site's own role is never overwritten, and a real control was already in the view
@@ -387,20 +387,20 @@ class TestPopupsAsTabs(unittest.TestCase):
                 ctx.close()
 
     def test_a_name_in_a_child_element_is_written_and_guarded(self):
-        """Helper 1.16.0: a control whose text is only in a child is named from it, and still goes out as a guess."""
+        """Helper 1.17.0: a control whose text is only in a child is named from it, under a mark of its own."""
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "child-names.html")
             try:
                 got = job.evaluate("Object.fromEntries([...document.querySelectorAll('button')].map("
                                    "b => [b.id, b.getAttribute('aria-label')]))")
                 self.assertEqual(got, {
-                    "child": "[icon] Remove this entry",
-                    "nested": "[icon] Remove this entry",
+                    "child": "[text] Remove this entry",
+                    "nested": "[text] Remove this entry",
                     "own": None,                        # own text: read_page names it
                     "labelled": "Close",                # an aria-label of the site is never replaced
                     "titled": None,                     # a title and an image alt are named by read_page, and
                     "alted": None,                      # a guess in aria-label would outrank both
-                    "long": "[icon] " + "word " * 18 + "wo\u2026",  # clipped at 100 by writeLabel
+                    "long": "[text] " + "word " * 18 + "wo\u2026",  # clipped at 100 by writeLabel
                 })
             finally:
                 ctx.close()
@@ -499,7 +499,7 @@ class TestPopupsAsTabs(unittest.TestCase):
                                          "photos": None, "bgdrive": None})
                 # issue 20: a clickable div gets role="button" from the role pass AND keeps the Google name, in
                 # the same pass. With the passes the other way round the role pass took the name off again
-                # (iconName returns "" for a div holding an <img alt="Google">) and only a second pass put it
+                # (nameLabel returns "" for a div holding an <img alt="Google">) and only a second pass put it
                 # back, which is correct by accident on a page that keeps mutating and wrong on one that does not.
                 self.assertEqual(job.evaluate("(() => { const e = document.getElementById('gdiv');"
                                               "return [e.getAttribute('aria-label'), e.getAttribute('role')]; })()"),

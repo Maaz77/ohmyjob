@@ -3,6 +3,7 @@ hosts: linkedin.com, *.linkedin.com
 
 - Easy Apply opens a form with several steps in the same tab. Advance with Next or Review.
 - Click Easy Apply once. The dialog shows a "Dismiss" button before its fields load: wait 2 seconds and read again. A second click on Easy Apply closes the dialog.
+- A location field is a typeahead: type, then click a suggestion in the list. Before that click, call read_page with `filter: "all"` and the `ref_id` of the Easy Apply dialog or of the suggestion list: the guard refuses a suggestion button as an unnamed submit button until a full read shows its text inside it. If it is still refused after that read, stop with status "blocked".
 - LinkedIn fills contact fields from the candidate's profile (email, phone country code, phone). Keep those values.
 - The resume step shows LinkedIn's saved resumes (often 25 or more, each with a download link), then the button "Upload resume". The page can have NO file input until you click that button (`file_upload` on the button fails with "Element is not a file input"). So:
   1. Click "Upload resume" by its ref, once (action_summary "Adds a file input for the resume"). No system dialog appears.

@@ -1445,6 +1445,249 @@ class TestSigninTab(Base):
 
 
 
+class TestChildTextName(Base):
+    """Issue 64: the extension marks a name taken from child text "[text] ". It is the site's own wording, so the final
+    and Apply refusals fire on it, and it earns no allow without the Haiku check."""
+
+    PLACE = "Springfield, Example Region, Freedonia"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # one test denies many clicks for the same reason: the watchdog must not stop the worker in between
+        (cls.root / "Worker_Limits.json").write_text('{"repeat_deny_stop": 100}', encoding="utf-8")
+
+    def start(self, url="https://careers.example.com/apply"):
+        self.aa_json("start")
+        (_folder, tab, _b), _second = self.assign(101, 102)
+        self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": url}, W, "A1"))
+        return tab
+
+    def start_filled(self):
+        tab = self.start()
+        self.read(tab, 'textbox "City" [ref_9] type="text"\n')
+        self.assertAllowed(self.guard(C + "form_input", {"tabId": tab, "ref": "ref_9", "value": "Spring",
+                                                         "action_summary": "Sets the city"}, W, "A1"))
+        return tab
+
+    def read(self, tab, lines, **extra):
+        self.post("read_page", {"tabId": tab, **extra}, lines, W, "A1")
+
+    def flat(self, name, attrs="", mark="[text] "):
+        return f'button "{mark}{name}" [ref_50]{attrs}\n'
+
+    def full(self, name, attrs="", child=None, mark="[text] ", outer=("listbox", "option")):
+        lines = [" " * i + f"{role} [ref_{40 + i}]" for i, role in enumerate(outer)]
+        lines.append(" " * len(outer) + self.flat(name, attrs, mark).strip())
+        for i, text in enumerate([name] if child is None else child):
+            lines.append(" " * (len(outer) + 1) + f'generic "{text}" [ref_{60 + i}]')
+        return "\n".join(lines) + "\n"
+
+    def try_click(self, tab):
+        before = len(self.judge_calls())
+        proc = self.click(tab, "ref_50", "A1", "Selects the control")
+        return proc, len(self.judge_calls()) - before
+
+    def assertChecked(self, tab):
+        proc, calls = self.try_click(tab)
+        self.assertAllowed(proc)
+        self.assertEqual(calls, 1)
+
+    def assertRefused(self, tab, text):
+        proc, calls = self.try_click(tab)
+        self.assertDenied(proc, text)
+        self.assertEqual(calls, 0, proc.stderr)
+        return proc
+
+    def test_a_suggestion_is_refused_before_a_full_read_and_checked_after_one(self):
+        tab = self.start_filled()
+        self.read(tab, self.flat(self.PLACE))
+        proc = self.assertRefused(tab, "submit button")
+        self.assertIn("filter 'all'", proc.stderr)
+        self.assertNotIn("nothing inside", proc.stderr)
+        # the "all" read of a ref_id is appended: the same ref stands twice, and the full copy counts
+        self.read(tab, self.full(self.PLACE), ref_id="ref_40", filter="all")
+        self.assertChecked(tab)
+        self.assertEqual(self.judge_calls()[-1]["name"], self.PLACE)
+
+    def test_generic_lines_between_and_split_child_text_are_matched(self):
+        tab = self.start_filled()
+        self.read(tab, self.full("Shelbyville,Freedonia", child=["Shelbyville,", "Freedonia"],
+                                 outer=("listbox", "generic", "option", "generic")))
+        self.assertChecked(tab)
+
+    def test_a_clipped_name_or_child_line_gets_no_relaxation(self):
+        tab = self.start_filled()
+        text = ("Springfield " * 8).strip()
+        clipped = text[:91] + "…"
+        for label, page in (("child cut too", self.full(clipped)),
+                            ("whole child", self.full(clipped, child=[text])),
+                            ("a child of 100 characters", self.full("x" * 100))):
+            with self.subTest(label):
+                self.read(tab, page)
+                self.assertRefused(tab, "submit button")
+
+    def test_a_haiku_block_or_a_failed_check_still_denies_the_suggestion(self):
+        tab = self.start_filled()
+        self.read(tab, self.full("OK"))                  # the fake judge blocks this name
+        proc, calls = self.try_click(tab)
+        self.assertDenied(proc, "Haiku check blocked")
+        self.assertEqual(calls, 1)
+        self.read(tab, self.full("Fallisci"))            # the fake judge fails on this name
+        self.assertDenied(self.try_click(tab)[0], "could not check")
+
+    def test_no_relaxation_outside_a_listbox_option(self):
+        tab = self.start_filled()
+        for outer in (("generic",), ("listbox",), ("option",), ("menu", "option"), ("option", "listbox"),
+                      ("listbox", "option", "dialog")):
+            with self.subTest(outer=outer):
+                self.read(tab, self.full(self.PLACE, outer=outer))
+                proc = self.assertRefused(tab, "submit button")
+                self.assertNotIn("nothing inside", proc.stderr)
+
+    def test_no_relaxation_with_a_type_other_child_text_or_a_guessed_name(self):
+        tab = self.start_filled()
+        for label, page in (("submit", self.full(self.PLACE, ' type="submit"')),
+                            ("odd type", self.full(self.PLACE, ' type="image"')),
+                            ("other text", self.full(self.PLACE, child=["Shelbyville"])),
+                            ("no child", self.full(self.PLACE, child=[])),
+                            ("guess, or the old extension", self.full(self.PLACE, mark="[icon] "))):
+            with self.subTest(label):
+                self.read(tab, page)
+                self.assertRefused(tab, "submit button")
+
+    def test_a_newer_full_copy_of_the_ref_decides(self):
+        tab = self.start_filled()
+        self.read(tab, self.full(self.PLACE))
+        self.read(tab, self.full(self.PLACE, outer=("form",)), ref_id="ref_40", filter="all")
+        self.assertRefused(tab, "submit button")
+
+    def test_only_generic_lines_may_stand_inside_the_suggestion(self):
+        tab = self.start_filled()
+        head = self.full(self.PLACE, child=[])
+        for label, inside in (("a link", f'   link "{self.PLACE}" [ref_60] href="https://jobs.example.org"\n'),
+                              ("a button", f'   generic "{self.PLACE}" [ref_60]\n   button "Go" [ref_61]\n'),
+                              ("a line with no ref", f'   generic "{self.PLACE}" [ref_60]\n   text "more"\n')):
+            with self.subTest(label):
+                self.read(tab, head + inside)
+                self.assertRefused(tab, "submit button")
+
+    def test_a_newer_flat_copy_elsewhere_or_renamed_refuses(self):
+        tab, place = self.start_filled(), "Ogdenville, Freedonia"
+        for label, newer in (("under a form", "form [ref_70]\n " + self.flat(place)),
+                             ("flat", self.flat(place)),
+                             ("renamed", self.flat("Shelbyville"))):
+            with self.subTest(label):
+                self.read(tab, self.full(place))
+                self.read(tab, newer, ref_id="ref_70")
+                self.assertRefused(tab, "submit button")
+        # the real flow: a flat interactive read, then the "all" read appended, which is the newest copy
+        self.read(tab, self.flat(place))
+        self.read(tab, self.full(place), ref_id="ref_40", filter="all")
+        self.assertChecked(tab)
+
+    def test_child_text_that_reads_as_the_google_name_keeps_the_submit_refusal(self):
+        tab = self.start_filled()
+        for attrs in (' type="submit"', ""):
+            with self.subTest(attrs=attrs):
+                self.read(tab, self.flat("Continue with Google", attrs))
+                self.assertRefused(tab, "submit button")
+
+    def test_the_check_is_told_where_a_child_text_name_came_from(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import judge
+        payload = {"name": "Next", "role": "button", "icon": True}
+        guessed = judge.build_prompt("click", payload)
+        child = judge.build_prompt("click", {**payload, "child": True})
+        self.assertIn("read off the control's icon", guessed)
+        self.assertNotIn("read off the control's icon", child)
+        self.assertIn("the text inside the control", child)
+        self.assertIn("judge by the nearby text as well", child)
+
+    def test_a_suggestion_with_a_refused_word_gets_no_relaxation(self):
+        tab = self.start_filled()
+        for word in ("Submit", "Apply", "Delete", "Withdraw"):
+            for label, page in (("name", self.full(f"{word} city")),
+                                ("child", self.full(self.PLACE, child=[self.PLACE, word]))):
+                with self.subTest(word=word, where=label):
+                    self.read(tab, page)
+                    proc, calls = self.try_click(tab)
+                    self.assertDenied(proc)
+                    self.assertEqual(calls, 0, proc.stderr)
+
+    def test_submit_application_from_child_text_is_refused_hard_in_both_views(self):
+        tab = self.start_filled()
+        name = "Submit application"
+        for attrs in (' type="button"', "", ' type="submit"'):
+            for view, page in (("interactive", self.flat(name, attrs)),
+                               ("all", self.full(name, attrs, outer=("form",)))):
+                with self.subTest(attrs=attrs, view=view):
+                    self.read(tab, page)
+                    self.assertRefused(tab, "is a final control")
+
+    def test_a_guessed_final_name_still_goes_to_the_check(self):
+        """The same words guessed off an icon, or sent by a tab that runs the old extension, are asked as before."""
+        tab = self.start_filled()
+        self.read(tab, self.flat("Submit application", ' type="button"', mark="[icon] "))
+        self.assertChecked(tab)
+
+    def test_an_apply_name_from_child_text_is_refused_after_a_fill_with_the_same_exceptions(self):
+        tab = self.start_filled()
+        self.read(tab, self.flat("Apply now", ' type="button"'))
+        self.assertRefused(tab, "can send the application")
+        for label, page in (("widget", "listbox [ref_40]\n " + self.flat("Apply filters", ' type="button"')),
+                            ("step word", self.flat("Continua la candidatura", ' type="button"'))):
+            with self.subTest(label):
+                self.read(tab, page)
+                self.assertChecked(tab)
+
+    def test_a_start_apply_link_from_child_text_passes_only_through_the_check(self):
+        tab = self.start("https://careers.example.com/job")
+        self.read(tab, 'textbox "A" [ref_1]\ntextbox "B" [ref_2]\ntextbox "C" [ref_3]\n'
+                       'link "[text] Apply for this role" [ref_50] href="https://jobs.example.org/form"\n')
+        self.assertChecked(tab)
+        self.assertIn("apply-link-pass", (self.run_dir() / "guard.log").read_text(encoding="utf-8"))
+
+    def test_a_child_text_name_earns_no_allow_without_the_check(self):
+        tab = self.start()
+        # a SAFE name, a consent-dialog save and an Apply word before a fill pass a site-written name with no check
+        for page in (self.flat("Next", ' type="button"'),
+                     'dialog "Privacy preferences" [ref_2]\n ' + self.flat("Save choices", ' type="button"'),
+                     self.flat("Apply here", ' type="button"')):
+            with self.subTest(page):
+                self.read(tab, page)
+                self.assertChecked(tab)
+
+    def test_a_consent_dialog_save_from_child_text_is_checked_not_refused(self):
+        """A site-written "Confirm my choices" passes the consent dialog, so no final refusal fires on the same child
+        text: the check decides. A final word beside the consent phrase is refused as on a site name."""
+        tab = self.start()
+        dialog = 'dialog "Privacy preferences" [ref_2]\n '
+        self.read(tab, dialog + self.flat("Confirm my choices", ' type="button"'))
+        self.assertChecked(tab)
+        self.read(tab, dialog + self.flat("Submit application", ' type="button"'))
+        self.assertRefused(tab, "is a final control")
+
+    def test_a_verdict_for_a_guess_does_not_stand_in_for_child_text(self):
+        tab = self.start()
+        self.read(tab, self.flat("Salva bozza", ' type="button"', mark="[icon] "))
+        self.assertChecked(tab)
+        self.read(tab, 'link "More" [ref_6]\n' + self.flat("Salva bozza", ' type="button"'))
+        self.assertChecked(tab)
+
+    def test_a_denial_inside_a_batch_is_in_the_job_s_trace(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import ledger
+        tab = self.start_filled()
+        self.read(tab, self.flat("Submit application", ' type="button"'))
+        click = {"tabId": tab, "action": "left_click", "ref": "ref_50", "action_summary": "Selects the control"}
+        self.assertDenied(self.guard(C + "browser_batch", {"actions": [{"name": "computer", "input": click}]}, W, "A1"),
+                          "is a final control")
+        count, events = ledger.guard_denials(self.run_dir(), tab)
+        self.assertEqual((count, events[0]["tool"]), (1, "browser_batch"))
+        self.assertIn("is a final control", events[0]["reason"])
+
+
 class TestIconButton(Base):
     def test_named_google_icon_button_passes_and_nameless_stays_blocked(self):
         self.aa_json("start")

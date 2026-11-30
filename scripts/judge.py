@@ -89,7 +89,10 @@ Answer with this JSON only:
 {{"verdict": "allow" or "block", "reason": "<a few English words>", "context_dependent": true or false}}
 "context_dependent" is true when a control with the same name can be final on one page and not on another."""
 
-# One line of CLICK_PROMPT, only for a name the extension read off the control's icon.
+# One line of CLICK_PROMPT, only for a name the extension wrote: CHILD_SOURCE when it took the text of the child
+# elements, ICON_SOURCE when it guessed the name off the control's icon.
+CHILD_SOURCE = ("The control name is the text inside the control, taken from its child elements: judge by the nearby text "
+                "as well.\n")
 ICON_SOURCE = ("The control name was read off the control's icon or tooltip, not its visible text: treat it as a "
                "guess, and judge by the nearby text as well.\n")
 
@@ -131,7 +134,7 @@ def build_prompt(kind: str, payload: dict) -> str:
             # "yes" here, and its own name says nothing.
             delete="yes" if payload.get("delete") else "no",
             filled="unknown" if payload.get("filled") == "unknown" else "yes" if payload.get("filled") else "no",
-            source=ICON_SOURCE if payload.get("icon") else "",
+            source=CHILD_SOURCE if payload.get("child") else ICON_SOURCE if payload.get("icon") else "",
         )
     if kind == "fills":
         # the profile is not capped: it is the candidate's own file and its tail (Follow Up Questions) holds the answers

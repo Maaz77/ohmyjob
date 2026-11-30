@@ -100,6 +100,19 @@ def finish_deny(run_dir: Optional[Path], reason: str, **fields: Any) -> None:
     sys.exit(2)
 
 
+def call_tab(ti: dict) -> Any:
+    """The tab of a call for the log: its own tabId, or for browser_batch the first one among its actions. It runs on
+    the way to a denial, so no shape of input may make it raise (a crashed hook does not block the call)."""
+    actions = ti.get("actions")
+    inputs = [a.get("input") for a in actions if isinstance(a, dict)] if isinstance(actions, list) else []
+    return next((i["tabId"] for i in [ti, *inputs] if isinstance(i, dict) and i.get("tabId") is not None), None)
+
+
+def crash_reason(exc: Exception) -> str:
+    return (f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. Give each field "
+            "its documented type: tabId a number, ref a string, actions a list of objects.")
+
+
 def finish_allow(updated: Optional[dict] = None) -> None:
     """An explicit allow for a validated call; `updated` is the whole new tool_input when the guard rewrites the call."""
     out = {"hookSpecificOutput": {**ALLOW["hookSpecificOutput"]}}
@@ -316,6 +329,8 @@ def short_click_payload(payload: dict) -> dict:
     short = {k: payload[k] for k in ("name", "role", "filled", "host")}  # a verdict is per host: boards differ
     short["widget"] = bool(payload.get("widget"))  # a picker's "Done" is not the same control as a form's "Done"
     short["icon"] = bool(payload.get("icon"))  # a name the extension invented is not the site's own name: one verdict must not stand in for the other
+    if payload.get("child"):
+        short["child"] = True  # nor must a verdict about a guess stand in for the site's own child text
     return short
 
 
@@ -484,10 +499,13 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     role = item.get("role") or ""
     snapshot = L.snapshot_text(ctx.run_dir, tab)
     attrs = item.get("attrs") or {}
-    # a name the extension read off the control's icon (bridge.js, "[icon] "): a guess, so no allow comes from it,
-    # and the final, Apply and consent rules below stand down for it through `excused` and let the Haiku check
-    # decide. The delete rule is the one that keeps refusing on a guess (see it below).
+    # a name the extension wrote itself (bridge.js, "[icon] " or "[text] "): no allow comes from it, and `excused` below
+    # sends the click to the Haiku check. For a guess off an icon the final and Apply refusals stand down too; a name
+    # from child text (`child`) is the site's own wording, so those refusals fire on it. The delete rule is the one
+    # that treats both alike (see it below).
     icon = bool(item.get("icon"))
+    child = bool(item.get("child"))
+    guess = icon and not child
     # read_page names a control from its own text, an aria-label or an alt, never from a child element, so a
     # button whose text sits in a span (Vuetify and friends) arrives here without a name, or with only part of it
     # ("Review" over a child "and submit"). Take the names inside it, as check_google_click does: a nameless
@@ -525,6 +543,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # ref, fresh read, note, Google page, sign-in tab) ran before this check.
     if role in L.TYPE_ROLES:
         return
+    consent_pass = False  # a child-text name that passes this dialog as a site name would: the final rule stands down
     if banner:
         if not tick and (X.PERMISSION.find(name) or L.OAUTH_URL_RE.search(ctx.url(tab) or "")):
             raise Deny(f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'.")
@@ -549,11 +568,14 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
         rest = X.norm(scan)
         rest = rest.replace(X.CMP.find(rest) or "\0", " ")
         # `not icon`: the allow rests on the wording of the name, so a name the extension guessed off a class earns
-        # it as little here as anywhere else -- it goes to the Haiku check through `excused` below.
-        if name.strip() and not icon and not filled and not X.FINAL.find(rest) \
+        # it as little here as anywhere else -- it goes to the Haiku check through `excused` below. So does a name from
+        # child text, which no final refusal stops here either, as none stops the same name written by the site.
+        if name.strip() and not guess and not filled and not X.FINAL.find(rest) \
                 and (X.CMP.find(name) or X.CMP.find(around) or X.COOKIE.find(name)):
-            L.log(ctx.run_dir, "consent-dialog", tab=int(tab), name=name[:60])
-            return
+            if not icon:
+                L.log(ctx.run_dir, "consent-dialog", tab=int(tab), name=name[:60])
+                return
+            consent_pass = True
     word = None if choice else X.FINAL.find(scan)
     apply_hit = None if choice else X.APPLY.find(scan)
     # A delete word ("Remove", "Delete") is never allowed on its name: the structural test and then the Haiku check
@@ -572,17 +594,22 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # ("In a picker or list"), as for a sign-up name, and a chip's "Remove" inside a tag list is the one delete that
     # is meant to pass.
     widget = L.widget_ancestor(snapshot, ref) if (word or apply_hit or remove or signup) else None
-    if word and not widget and not icon:
+    if word and not widget and not guess and not consent_pass:
         raise Deny(f"'{name}' is a final control ('{word}'). Do not click it. "
                    + park_order(ctx, tab, "Stop here with status 'parked'."))
     # a <button> without a type attribute is a submit button as well. The one hard refusal for a guessed name: the page
-    # itself says the button submits the form. The extension's own Google name is the exception (the literal, not a
-    # Google word anywhere in the name): an icon-only Google logo is a sign-in option, not a form submit, and the
-    # Haiku check below decides about it.
-    if role == "button" and (not name.strip() or icon and X.norm(name) != X.norm(X.GOOGLE_NAME)) \
-            and (attrs.get("type") == "submit" or filled and attrs.get("type") not in ("button", "reset")):
-        raise Deny("This is a submit button without a name (or named only from its icon), and nothing inside it is "
-                   "named either. If you have not "
+    # itself says the button submits the form. A name from child text counts the same here, with one way out: a
+    # suggestion of a listbox with no type attribute (L.listbox_suggestion), which the Haiku check then decides about.
+    # The extension's own "[icon] " Google name is the other exception (the literal, not a Google word anywhere in the
+    # name, and never the same words as child text): an icon-only Google logo is a sign-in option, not a form submit,
+    # and the Haiku check below decides about it.
+    if role == "button" and (not name.strip() or child or guess and X.norm(name) != X.norm(X.GOOGLE_NAME)) \
+            and (attrs.get("type") == "submit" or filled and attrs.get("type") not in ("button", "reset")) \
+            and not (child and "type" not in attrs and L.listbox_suggestion(snapshot, ref, name)):
+        own_names = 1 if item.get("name") else 0  # subtree_names counts the control's own name as well
+        named_inside = child or len(L.subtree_names(snapshot, ref)) > own_names
+        raise Deny("This is a submit button without a name (or named only from its icon or from the text inside it)"
+                   + ("" if named_inside else ", and nothing inside it is named either") + ". If you have not "
                    "read this page with filter 'all' yet, call read_page alone with filter 'all' and the ref_id of its "
                    "form or dialog, then click it again. If you already did, do not click it: stop with status "
                    "'parked' if this is the step with the final button, else 'blocked'.")
@@ -593,7 +620,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # and nothing keeps that list complete: the German "fortsetzen" was missing beside "weiter" and "fortfahren",
     # so "Bewerbung fortsetzen" stayed refused until it was added.
     apply_step = bool(filled and apply_hit and not widget and X.SAFE.find(name))
-    if filled and apply_hit and not widget and not apply_step and not icon:
+    if filled and apply_hit and not widget and not apply_step and not guess:
         to = start_apply_link(ctx, tab, ref, item)
         if to is None:
             raise Deny(f"'{name}' can send the application: this tab showed an application form. Do not click it. "
@@ -652,7 +679,8 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
         # `delete`: the word rule's own decision, so nothing downstream re-derives it from the name cut at 300.
         payload = {"name": name[:300], "role": role, "context": context[:600], "host": ctx.host(tab) or "unknown",
                    "filled": filled or ("unknown" if sticky else False), "widget": bool(widget), "icon": icon,
-                   "container": L.ancestor_names(snapshot, ref, " | ")[-300:], "delete": bool(remove)}
+                   "container": L.ancestor_names(snapshot, ref, " | ")[-300:], "delete": bool(remove),
+                   **({"child": True} if child else {})}
         result = ctx.judged_click(payload)
         if result.get("verdict") != "allow":
             raise Deny(f"The Haiku check blocked '{name}' ({result.get('reason') or 'it can send the application'}). "
@@ -1689,7 +1717,7 @@ def guard(inp: dict) -> None:
         # the progress watchdog counts this call and stops a worker that is out of budget or stopped already
         stopped = watchdog_locked_count(run_dir, agent_id)
         if stopped is not None:
-            finish_deny(run_dir, stopped, tool=short, agent_id=agent_id, tab=ti.get("tabId"))
+            finish_deny(run_dir, stopped, tool=short, agent_id=agent_id, tab=call_tab(ti))
     updated = None
     reason = None
     wait = 0.0
@@ -1719,6 +1747,9 @@ def guard(inp: dict) -> None:
                     # Store the folder for judge_error when Haiku check fails outside the lock
                     tab = ctx.my_tab()
                     folder_for_error = tab and state.get("tabs", {}).get(L.tab_key(tab), {}).get("folder")
+                except Exception as exc:  # a bug or an odd input: a denial like any other, so the watchdog counts it
+                    reason = crash_reason(exc)
+                    L.log(run_dir, "crash", error=ascii(exc)[:200], tool=short, agent_id=agent_id)
                 if ctx.dirty and reason is None and pending is None:
                     L.save_state(run_dir, state)
                     wait = ctx.wait
@@ -1765,7 +1796,7 @@ def guard(inp: dict) -> None:
     if reason is not None:
         if agent_type == L.WORKER and not denied_recorded:
             reason = watchdog_locked_deny(run_dir, agent_id, reason)
-        finish_deny(run_dir, reason, tool=short, agent_type=agent_type, agent_id=agent_id, tab=ti.get("tabId"))
+        finish_deny(run_dir, reason, tool=short, agent_type=agent_type, agent_id=agent_id, tab=call_tab(ti))
     if wait > 0:
         time.sleep(wait)  # outside the run lock: the other workers go on meanwhile
     finish_allow(updated)
@@ -2166,6 +2197,22 @@ def find_workspace(inp: dict) -> Optional[Path]:
 
 
 def main() -> None:
+    """A guard that crashes anywhere blocks the call: exit 1 is not certain to block it, exit 2 is."""
+    try:
+        run_hook()
+    except Exception as exc:  # never BaseException: SystemExit carries the decision
+        if sys.argv[1:2] != ["guard"]:
+            raise
+        try:
+            if L is not None:
+                L.log(L.current_run_dir(), "crash", error=ascii(exc)[:200])
+        except Exception:
+            pass  # the denial matters, the log line does not
+        sys.stderr.write(crash_reason(exc) + "\n")
+        sys.exit(2)
+
+
+def run_hook() -> None:
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     handlers = {"guard": guard, "snapshot": snapshot, "handback": handback, "capture": capture, "report": report}
     if command not in handlers:
