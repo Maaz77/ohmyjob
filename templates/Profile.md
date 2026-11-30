@@ -1,15 +1,11 @@
 <!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->
 # Fit Preferences
 
-The screening workers judge every posting against these three fields FIRST: a dealbreaker or a clear seniority mismatch rejects a job, and "What I'm looking for" is the main fit criterion. Write them in your own words, concretely. Replace the mock answers.
-
 - **Seniority / experience level:** Mid-level, about six years of experience. Not looking for director, head-of or intern roles.
 - **What I'm looking for:** Analyst or coordinator roles in logistics, supply chain or operations, where I build forecasts and KPI reports that planners act on. Based in Berlin, hybrid with up to two office days a week, or fully remote. Open to relocating within the EU for the right role.
 - **Dealbreakers:** Night shifts, on-call rotas, and roles that are mostly sales.
 
 # Resume
-
-Your master resume: every fact the tailored resumes may use, with numbers where you have them. Tailoring uses this section as its only source of facts, so write everything true and nothing else. Run `/ohmyjob:master-resume` to draft this section from your resume files, then revise it. Replace each guidance line below with your own text; delete the sections you do not need.
 
 - Name: <First> <Last>
 - Email: your email address
@@ -17,49 +13,7 @@ Your master resume: every fact the tailored resumes may use, with numbers where 
 - Address: your city and country
 - Links: your homepage, GitHub and LinkedIn addresses
 
-## Summary
-
-Two or three sentences on who you are professionally, your field and your strongest skills.
-
-## Work Experience
-
-One block per role, newest first: `### <Role> | <Company> | <Location> | <Dates>`, then one `- bullet` per achievement, with numbers where you have them.
-
-## Education
-
-One block per degree: `### <Degree> | <School> | <Location> | <Dates>`, then `- bullet` lines for a thesis, grade or honours.
-
-## Skills
-
-One line per group: `- **<Label>:** skill, skill, skill`.
-
-## Honors & Awards
-
-One line per award: `- <Award> | <Event or giver> | <Location> | <Date>`.
-
-## Certificates
-
-One line per certificate: `- <Certificate> | <Issuer> | <Credential id, may be empty> | <Date>`.
-
-## Extracurricular Activity
-
-Volunteering and clubs: `### <Role> | <Organisation> | <Location> | <Dates>`, then `- bullet` lines.
-
-## Presentation
-
-Talks you gave: `### <Talk> | <Event> | <Location> | <Date>`, then `- bullet` lines.
-
-## Writing
-
-Articles and publications: `### <Role> | <Publication> | <Location> | <Dates>`, then `- bullet` lines.
-
-## Program Committees
-
-One line per committee: `- <Position> | <Committee> | <Location> | <Date>`.
-
 # Follow Up Questions
-
-Answers the application workers reuse on forms. One numbered line per item: `1. Question? Answer.` Keep the heading exact. Replace the mock answers with yours; apply-jobs asks you any question that is missing and saves the answer here, with the next number. The list holds only questions that most forms ask: the worker answers ordinary consents and form questions itself and asks you the rest. The block after the "Tech roles" line holds questions that tech-job forms ask: not applying to tech jobs? Delete that whole block.
 
 1. What are your salary expectations? 60,000 - 66,000 EUR gross per year, negotiable, not below 58,000. When the form needs one number: 62,000.
 2. What is your current annual salary? 58,000 EUR gross per year.
@@ -95,7 +49,7 @@ Answers the application workers reuse on forms. One numbered line per item: `1. 
 32. Title (Mr., Ms., Mx., none)? Leave empty.
 33. Preferred pronouns? Leave empty when optional; otherwise they/them.
 
-Tech roles — the questions below are asked on tech-job forms. Not applying to tech jobs? Delete every line below this one.
+Tech roles: not applying to tech jobs? Delete this line and everything below it in this section.
 
 34. Which services or products of <cloud or software platform> have you worked with (a multiple-choice list)? Only those named in Resume; when none is listed, Other.
 35. On a scale of 1-10, how proficient are you with <skill or framework>? 8 for the main Resume skills, 6 for secondary ones, 1 for anything else.
@@ -104,16 +58,12 @@ Tech roles — the questions below are asked on tech-job forms. Not applying to 
 
 # Work Authorization
 
-Screening drops a posting when it says outright that it offers no visa sponsorship, needs the right to work, citizenship, permanent residency or a security clearance, and the line below for the job's country says you do not meet that. A posting that says nothing about it is never dropped. A country with no line here is never dropped either: the job is kept, and its Gaps say it was not checked only when the posting states a requirement. Write one line per country, `- <Country>: <status>. your own words`, where the status starts the line and is exactly one of `citizen`, `permanent resident`, `authorized` (you may work there without sponsorship) or `needs sponsorship`. A line `- EU: ...` covers every EU country that has no line of its own. The last line is `Security clearance: none`, or names the clearance you hold. Replace the mock answers.
-
 - EU: citizen. I am an EU citizen, so I need no visa in any EU country.
 - United Kingdom: needs sponsorship. I would need an employer visa there.
 - United States: needs sponsorship. I would need an employer visa there.
 - Security clearance: none.
 
 # Languages
-
-Screening drops a posting that requires a language you did not list here, and a freehire posting written in a language you did not list is dropped while the jobs are collected. This list is read as complete: a language that is not here is one you do not have, so list every language you speak, including the ones you only half speak. There is no level test: a language named here counts as met, whatever level the posting asks for and whatever level your line claims, so the words after the colon are for you and for the forms. Write one line per language, `- <Language>: your own words`. A profile without this section is never filtered on language. Keep Follow Up Questions item 14 in agreement with this list. Replace the mock answers.
 
 - German: native. Mother tongue.
 - English: fluent, C1. I have worked in English for six years.

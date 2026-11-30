@@ -592,11 +592,6 @@ def test_profile_template_shape_and_privacy():
     assert "HELD IN RESERVE" not in text and "# Candidate" not in text
     for field in ("Seniority / experience level", "What I'm looking for", "Dealbreakers"):
         assert f"- **{field}:**" in text
-    resume = text.split("# Resume", 1)[1].split("# Follow Up Questions", 1)[0]
-    for heading in ("Summary", "Work Experience", "Education", "Skills", "Honors & Awards", "Certificates",
-                    "Extracurricular Activity", "Presentation", "Writing", "Program Committees"):
-        assert f"## {heading}\n" in resume
-    assert "/ohmyjob:master-resume" in resume
     questions = text.split("# Follow Up Questions", 1)[1]
     items = [l for l in questions.splitlines() if re.match(r"\d+\. ", l)]
     assert [int(l.split(".")[0]) for l in items] == list(range(1, len(items) + 1))
