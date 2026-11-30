@@ -370,6 +370,34 @@ def test_non_prep_agent_runs_the_hooks_py_rules(pe, tmp_path):
     assert (proc.returncode, proc.stdout) == (0, "")
 
 
+@pytest.mark.parametrize("stdin", [
+    "not json", "", "[1]", "null", "[" * 100_000,
+    {"agent_type": MASTER, "tool_name": "Agent", "tool_input": {"subagent_type": [1]}},
+    {"agent_type": SCREEN, "tool_name": "Read", "tool_input": {"file_path": "/a\x00b"}},
+    {"agent_type": SCREEN, "tool_name": "Read", "cwd": "/a\x00b"},
+])
+def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
+    """A crash exits 1; only exit 2 is certain to block the call. Bad input must not depend on CLAUDE_PROJECT_DIR."""
+    pe.folder("1001", "Acme", "Analyst")
+    pe.pj("start")
+    if isinstance(stdin, dict):
+        stdin = json.dumps({"cwd": str(pe.root), **stdin})
+    env = {k: v for k, v in pe.env.items() if k != "CLAUDE_PROJECT_DIR"}
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "pj_hooks.py"), "guard"], input=stdin,
+                          capture_output=True, text=True, env=env, cwd=pe.root)
+    assert proc.returncode == 2, proc.stderr
+    assert "blocked" in proc.stderr and "Traceback" not in proc.stderr
+
+
+@pytest.mark.parametrize("command", ["handback", "capture"])
+def test_only_the_guard_turns_a_crash_into_a_block(pe, command):
+    proc = pe.hook(command, {"cwd": "/a\x00b", "agent_type": SCREEN})
+    assert proc.returncode == 1 and "Traceback" in proc.stderr
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "pj_hooks.py"), command], input="not json",
+                          capture_output=True, text=True, env={**pe.env, "CLAUDE_PROJECT_DIR": ""}, cwd=pe.root)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+
+
 # --------------------------------------------------------------------------- the full run
 
 

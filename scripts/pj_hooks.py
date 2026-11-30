@@ -44,13 +44,28 @@ def delegate(raw: str, command: str) -> None:
 
 
 def main() -> None:
+    """A guard that crashes anywhere blocks the call: exit 1 is not certain to block it, exit 2 is."""
+    try:
+        run_hook()
+    except Exception as exc:  # never BaseException: SystemExit carries the decision
+        if sys.argv[1:2] != ["guard"]:
+            raise
+        sys.stderr.write(f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. "
+                         "Give each tool input field its documented type.\n")
+        sys.exit(2)
+
+
+def run_hook() -> None:
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     raw = sys.stdin.read()
     try:
-        inp = json.loads(raw or "{}")
+        inp = json.loads(raw)
     except json.JSONDecodeError:
-        inp = {}
+        inp = None
     if not isinstance(inp, dict):
+        if command == "guard":
+            sys.stderr.write("ohmyjob: the hook input is not a JSON object, the call is blocked\n")
+            sys.exit(2)
         inp = {}
     root = workspace_for(inp)
     if root is None:
