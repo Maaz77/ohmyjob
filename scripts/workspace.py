@@ -120,7 +120,6 @@ STATE_DIR = ROOT / ".ohmyjob"
 ENV_FILE = STATE_DIR / "env.sh"  # written by setup: OHMYJOB_PY, OHMYJOB_UV, OHMYJOB_DATA, OHMYJOB_LUALATEX
 RUN_PREP = STATE_DIR / "run" / "prep"
 RUN_APPLY = STATE_DIR / "run" / "apply"
-BUILD_DIR = STATE_DIR / "build"  # one folder per resume build
 CATALOG_DIR = STATE_DIR / "catalog"  # the screening catalog: the text of every usable resume (prep start writes it)
 QUESTIONS_FILE = STATE_DIR / "questions.json"
 REPORT_FILE = STATE_DIR / "last_report.txt"

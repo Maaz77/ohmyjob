@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -20,10 +21,11 @@ needs_tex = pytest.mark.skipif(not LUALATEX, reason="lualatex is not installed")
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    """A tmp dir holding a copy of the fixture yamls; W.BUILD_DIR points into it."""
+    """A tmp dir holding a copy of the fixture yamls; the system temp folder is tmp_path/build."""
     d = tmp_path / "Default_Resume_Files"
     shutil.copytree(FIXTURE, d)
-    monkeypatch.setattr(W, "BUILD_DIR", tmp_path / "build")
+    (tmp_path / "build").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "build"))
     return d
 
 
@@ -436,6 +438,7 @@ def test_cli_prints_one_line(workspace):
     yaml_path.write_text("title: [")
     run = subprocess.run(exe + [str(yaml_path)], capture_output=True, text=True, cwd=workspace)
     assert run.stdout.startswith("FAIL ") and run.stdout.count("\n") == 1
+    assert not (workspace / ".ohmyjob" / "build").exists()  # builds run in the system temp folder
 
 
 # --------------------------------------------------------------------------- validation does not need TeX
@@ -726,7 +729,7 @@ def test_build_jobs_sets_the_rows_without_latex(workspace, monkeypatch, capsys):
     assert f"OK {LUMENFIELD}" not in out
 
 
-# --------------------------------------------------------------------------- the user's template copy
+# --------------------------------------------------------------------------- the template command
 
 def _py(workspace, code):
     env = dict(os.environ, OHMYJOB_WORKSPACE=str(workspace))
@@ -734,22 +737,18 @@ def _py(workspace, code):
                           capture_output=True, text=True, env=env, cwd=workspace)
 
 
-def test_template_copy_wins_and_reset_restores(workspace):
-    cli = [sys.executable, str(ROOT / "scripts" / "resume_build.py"), "template"]
-    env = dict(os.environ, OHMYJOB_WORKSPACE=str(workspace))
-    mine = workspace / "Resume_Template" / "resume.tex.j2"
-    run = subprocess.run(cli, capture_output=True, text=True, env=env)
-    assert run.stdout == f"TEMPLATE {mine}\n" and mine.read_text() == (ROOT / "resume" / "resume.tex.j2").read_text()
-    mine.write_text(mine.read_text() + "\n%% MINE <%if data.get('extra_section')%>x<%endif%> << data.name.first|plain >>\n")
-    render = ("import resume_build as rb\n"
-              "print(rb.render(%r, paper='a4'))" % str(workspace / "Default_Resume_Files" / "Operations-Analyst.yaml"))
-    out = _py(workspace, render)
-    assert out.returncode == 0 and "%% MINE" in out.stdout, out.stderr
-    again = subprocess.run(cli, capture_output=True, text=True, env=env)  # never overwrites the user's edits
-    assert "%% MINE" in mine.read_text() and again.returncode == 0
-    run = subprocess.run(cli + ["--reset"], capture_output=True, text=True, env=env)
-    assert run.stdout == f"RESET {mine}\n" and not mine.exists()
-    assert "%% MINE" not in _py(workspace, render).stdout
+def test_template_prints_paths_creates_nothing_and_ignores_a_workspace_copy(workspace):
+    before = sorted(workspace.rglob("*"))
+    run = subprocess.run([sys.executable, str(ROOT / "scripts" / "resume_build.py"), "template"],
+                         capture_output=True, text=True, cwd=workspace)
+    assert run.stdout == f"TEMPLATE {rb.TEMPLATE_DIR / rb.TEMPLATE_NAME}\nWORKSPACE {workspace.resolve()}\n"
+    assert run.returncode == 0 and sorted(workspace.rglob("*")) == before
+    stray = workspace / "Resume_Template" / "resume.tex.j2"
+    stray.parent.mkdir()
+    stray.write_text("%% MINE\n")
+    out = _py(workspace, "import resume_build as rb\nprint(rb.render(%r, paper='a4'))"
+              % str(workspace / "Default_Resume_Files" / "Operations-Analyst.yaml"))
+    assert out.returncode == 0 and "%% MINE" not in out.stdout and stray.exists(), out.stderr
 
 
 def test_projects_section_prints_in_both_documents(env):
