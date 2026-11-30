@@ -8,9 +8,9 @@
 #
 # --workspace is the PROJECT folder (default: the current folder); the workspace is <project>/ohmyjob.
 # Steps: Claude Code version gate, uv, venv (uv sync --frozen --no-dev into <data>/venv), LaTeX warm-up build,
-# Chrome extension copy, .ohmyjob/env.sh, workspace .claude/settings.json (merged), scaffold (tracker, folders,
-# ohmyjob.json, CLAUDE.md, .gitignore). Idempotent: a second run also rebuilds the warm-up PDFs, re-syncs the venv when uv.lock changed,
-# re-copies the extension when it differs and re-merges settings. It never overwrites a user file.
+# Chrome extension copy, .ohmyjob/env.sh, project .claude/settings.json (merged), scaffold (tracker, folders,
+# ohmyjob.json, .gitignore, project .claude/CLAUDE.md). Idempotent: a second run also rebuilds the warm-up PDFs,
+# re-syncs the venv when uv.lock changed, re-copies the extension when it differs and re-merges settings. It never overwrites a user file.
 set -euo pipefail
 
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -254,9 +254,9 @@ import tracker
 tracker.create(sys.argv[2])' "$SCRIPTS" "$WORKSPACE/Job_Tracker.xlsx" || fatal "could not create Job_Tracker.xlsx"
   say "created Job_Tracker.xlsx"
 fi
-if [ ! -e "$WORKSPACE/CLAUDE.md" ]; then
-  cp "$TEMPLATES/CLAUDE.md" "$WORKSPACE/CLAUDE.md"
-  say "created CLAUDE.md"
+if [ ! -e "$PROJECT/.claude/CLAUDE.md" ]; then # in .claude/ so Claude Code loads it at startup
+  cp "$TEMPLATES/CLAUDE.md" "$PROJECT/.claude/CLAUDE.md"
+  say "created .claude/CLAUDE.md"
 fi
 if [ ! -e "$WORKSPACE/Profile.md" ]; then
   cp "$TEMPLATES/Profile.md" "$WORKSPACE/Profile.md"

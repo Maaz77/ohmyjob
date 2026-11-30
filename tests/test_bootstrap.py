@@ -211,7 +211,7 @@ def test_real_run_builds_everything(real):
     for name in ("Applications", "Pending-Review", "Needs-Attention", "Submitted", "Default_Resume_Files", ".ohmyjob"):
         assert (e.ws / name).is_dir()
     assert (e.ws / "ohmyjob.json").read_text() == (ROOT / "templates" / "ohmyjob.json").read_text()
-    assert (e.ws / "CLAUDE.md").read_text() == (ROOT / "templates" / "CLAUDE.md").read_text()
+    assert (e.proj / ".claude" / "CLAUDE.md").read_text() == (ROOT / "templates" / "CLAUDE.md").read_text()
     assert (e.ws / ".gitignore").read_text() == (ROOT / "templates" / "gitignore").read_text()
     assert (e.ws / "Profile.md").read_text() == (ROOT / "templates" / "Profile.md").read_text()
     for name in ("Template", "Template-CV"):
@@ -465,7 +465,6 @@ def test_subagent_cap_is_the_default_fifty(env):
 def test_existing_files_are_never_overwritten(env):
     env.ws.mkdir(parents=True)
     own = {
-        "CLAUDE.md": "my own guide\n",
         ".gitignore": "mine\n",
         "ohmyjob.json": json.dumps({"search": {"sources": ["linkedin"], "search_query": ["Cook"]}}),
     }
@@ -475,6 +474,8 @@ def test_existing_files_are_never_overwritten(env):
     (env.ws / "Applications" / "keep.txt").write_text("x")
     (env.ws / "Profile.md").write_text("# Fit Preferences\n")
     ok(env.run())
+    guide = env.proj / ".claude" / "CLAUDE.md"
+    guide.write_bytes(b"my own guide\r\n")
     # a tracker that exists is kept byte for byte (a first run created it; a second must not touch it)
     tracker = env.ws / "Job_Tracker.xlsx"
     tracker.write_bytes(b"not really a workbook")
@@ -482,6 +483,8 @@ def test_existing_files_are_never_overwritten(env):
     for name, text in own.items():
         assert (env.ws / name).read_text() == text
     assert tracker.read_bytes() == b"not really a workbook"
+    assert guide.read_bytes() == b"my own guide\r\n"
+    assert not (env.ws / "CLAUDE.md").exists()
     assert (env.ws / "Applications" / "keep.txt").read_text() == "x"
     assert (env.ws / "Profile.md").read_text() == "# Fit Preferences\n"
 
@@ -511,9 +514,10 @@ def test_layout_in_the_project_folder(env):
     assert f"workspace: {env.ws}" in result.stdout
     assert sorted(p.name for p in env.proj.iterdir()) == [".claude", "ohmyjob"]
     names = {p.name for p in env.ws.iterdir()}
-    assert names == {"ohmyjob.json", "Profile.md", "CLAUDE.md", ".gitignore", "Job_Tracker.xlsx", "Default_Resume_Files",
+    assert names == {"ohmyjob.json", "Profile.md", ".gitignore", "Job_Tracker.xlsx", "Default_Resume_Files",
                      "Applications", "Pending-Review", "Needs-Attention", "Submitted", ".ohmyjob",
                      "Worker_Limits.json", "ats"}
+    assert (env.proj / ".claude" / "CLAUDE.md").read_text() == (ROOT / "templates" / "CLAUDE.md").read_text()
     assert json.loads((env.ws / "Worker_Limits.json").read_text())["call_budget"] == 150
     assert list((env.ws / "ats").iterdir()) == []  # the user's learned notes land here (Dream writes them)
     assert sorted(p.name for p in (env.ws / "Default_Resume_Files").iterdir()) == [

@@ -304,7 +304,7 @@ The main session asks the candidate; the script is the only writer of `Profile.m
 
 ## State and files
 
-The workspace is the `ohmyjob/` folder inside the project folder (the folder Claude starts in, which also holds `.claude/settings.json`). In it:
+The workspace is the `ohmyjob/` folder inside the project folder (the folder Claude starts in, which also holds `.claude/settings.json` and `.claude/CLAUDE.md`). In it:
 
 | Path | Content |
 |---|---|
@@ -318,6 +318,7 @@ The workspace is the `ohmyjob/` folder inside the project folder (the folder Cla
 | `Dream_Report.md` | What the last dream pass found: the metrics per ATS, the lessons, the proposals and the bugs. |
 | `.ohmyjob/` | `env.sh`, run state (`run/prep`, `run/apply`, `run/dream`), `catalog/` (the screening text catalog), `questions.json`, `last_report.txt`, `judge_cache.json` (the Haiku check's context-free button verdicts, kept across runs and voided when the prompts or the model alias change; never a failed check), `traces/` (`ledger.jsonl` and the redacted traces; never deleted with a run folder), `usage.jsonl` (the cost log of every prep, apply and continue run), `dream/` (the watermark and the backup of the last dream), `retro/` (the reviewed skips, refused proposals and the open pass; `retro/backup/` holds the state before the last pass) and `backup/` (`Profile-<timestamp>.md`, written before `resume master --apply` and before the first accepted retro edit). Do not edit. |
 | `.claude/settings.json` | Plugin enablement, environment, the `Bash(ohmyjob *)` allowance and the `javascript_tool` deny; merged by setup. |
+| `.claude/CLAUDE.md` | In the project folder, like `settings.json`: a short guide with the never-submit rule, loaded by Claude Code at startup (plugin agents omit it); created by setup only when missing. |
 
 In the plugin data folder (`${CLAUDE_PLUGIN_DATA}`, survives updates): the virtualenv, uv's own Python and cache, `uv` if it was missing, TinyTeX if no system LaTeX built the template, the LaTeX font caches (`texmf-var/`) and a stable copy of the extension. Nothing is installed on the user's `PATH`, in `~/.local`, in `~/.cache` or in a system folder; `bin/ohmyjob` and the resume build pass the same scoped `UV_*` and `TEXMF*` settings to every later run. Its path depends on how the plugin is loaded, which is why setup writes it into `env.sh` on every run.
 

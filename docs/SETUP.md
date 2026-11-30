@@ -63,11 +63,11 @@ Setup never asks you anything about yourself and never writes your real data. It
 ```
 /path/to/job-search/
   .claude/settings.json          plugin, environment and permissions (merged; your own keys stay)
+  .claude/CLAUDE.md              a short guide, and the standing never-submit rule
   ohmyjob/                       your workspace — everything about you lives here
     ohmyjob.json                 the search settings
     Profile.md                   who you are, what you want, your master resume, your stock answers
     Job_Tracker.xlsx             one row per job
-    CLAUDE.md                    a short guide, and the standing never-submit rule
     .gitignore                   keeps your personal files out of git
     Default_Resume_Files/        your resumes live here (see below)
     Applications/  Pending-Review/  Needs-Attention/  Submitted/

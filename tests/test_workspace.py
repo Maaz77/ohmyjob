@@ -140,7 +140,7 @@ def test_the_path_constants_follow_the_workspace(workspace):
     out = run_python(
         "import workspace as W, json\n"
         "names = 'ROOT CONFIG_FILE PROFILE TRACKER DEFAULT_RESUMES APPLICATIONS PENDING_REVIEW "
-        "NEEDS_ATTENTION SUBMITTED CLAUDE_MD SETTINGS_FILE STATE_DIR ENV_FILE RUN_PREP RUN_APPLY "
+        "NEEDS_ATTENTION SUBMITTED SETTINGS_FILE STATE_DIR ENV_FILE RUN_PREP RUN_APPLY "
         "CATALOG_DIR QUESTIONS_FILE REPORT_FILE TRACES_DIR DREAM_DIR PLUGIN_ROOT ATS_DIR USER_ATS_DIR'.split()\n"
         "print(json.dumps({**{n: str(getattr(W, n)) for n in names}, 'has_base': hasattr(W, 'BASE_YAML')}))",
         workspace=workspace,
@@ -154,7 +154,7 @@ def test_the_path_constants_follow_the_workspace(workspace):
         "CONFIG_FILE": root / "ohmyjob.json", "PROFILE": root / "Profile.md", "TRACKER": root / "Job_Tracker.xlsx",
         "DEFAULT_RESUMES": root / "Default_Resume_Files",
         "APPLICATIONS": root / "Applications", "PENDING_REVIEW": root / "Pending-Review",
-        "NEEDS_ATTENTION": root / "Needs-Attention", "SUBMITTED": root / "Submitted", "CLAUDE_MD": root / "CLAUDE.md",
+        "NEEDS_ATTENTION": root / "Needs-Attention", "SUBMITTED": root / "Submitted",
         "SETTINGS_FILE": root / ".claude" / "settings.json", "STATE_DIR": root / ".ohmyjob",
         "ENV_FILE": root / ".ohmyjob" / "env.sh", "RUN_PREP": root / ".ohmyjob" / "run" / "prep",
         "RUN_APPLY": root / ".ohmyjob" / "run" / "apply",
@@ -164,7 +164,7 @@ def test_the_path_constants_follow_the_workspace(workspace):
         "DREAM_DIR": root / ".ohmyjob" / "run" / "dream",
     } == {name: p[name] for name in (
         "CONFIG_FILE", "PROFILE", "TRACKER", "DEFAULT_RESUMES", "APPLICATIONS", "PENDING_REVIEW",
-        "NEEDS_ATTENTION", "SUBMITTED", "CLAUDE_MD", "SETTINGS_FILE", "STATE_DIR", "ENV_FILE", "RUN_PREP",
+        "NEEDS_ATTENTION", "SUBMITTED", "SETTINGS_FILE", "STATE_DIR", "ENV_FILE", "RUN_PREP",
         "RUN_APPLY", "CATALOG_DIR", "QUESTIONS_FILE", "REPORT_FILE", "USER_ATS_DIR",
         "TRACES_DIR", "DREAM_DIR")}
     assert p["PLUGIN_ROOT"] == SCRIPTS.parent
