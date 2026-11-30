@@ -24,7 +24,7 @@ Tell the user, in short lines, what setup will do, and ask with AskUserQuestion 
 - Python packages and uv's own Python go into the plugin's data folder `${CLAUDE_PLUGIN_DATA}` (venv, python, uv-cache), downloaded with uv. Nothing goes to your PATH, shell profile or home folder.
 - If `uv` is missing, it is installed from the official script into `${CLAUDE_PLUGIN_DATA}/bin` (asked separately below).
 - LaTeX: the template resume is built with the LaTeX on this computer. Only when that fails is TinyTeX offered (asked separately below), into `${CLAUDE_PLUGIN_DATA}/tinytex`. No system folder is touched.
-- This folder gets `ohmyjob/` with `ohmyjob.json`, `Profile.md`, `CLAUDE.md`, `.gitignore`, `Job_Tracker.xlsx`, the job folders and `Default_Resume_Files/Template.yaml` + `Template.pdf` and `Template-CV.yaml` + `Template-CV.pdf` (each only when missing; mock data), and `.claude/settings.json` (merged: your own keys stay).
+- This folder gets `ohmyjob/` with `ohmyjob.json`, `Profile.md`, `.gitignore`, `Job_Tracker.xlsx`, the job folders and `Default_Resume_Files/Template.yaml` + `Template.pdf` and `Template-CV.yaml` + `Template-CV.pdf` (each only when missing; mock data), `.claude/CLAUDE.md` (a short guide with the never-submit rule; only when missing), and `.claude/settings.json` (merged: your own keys stay).
 Stop here if the answer is no.
 
 ## 4. Run bootstrap

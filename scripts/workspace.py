@@ -114,7 +114,6 @@ APPLICATIONS = ROOT / "Applications"
 PENDING_REVIEW = ROOT / "Pending-Review"
 NEEDS_ATTENTION = ROOT / "Needs-Attention"
 SUBMITTED = ROOT / "Submitted"
-CLAUDE_MD = ROOT / "CLAUDE.md"
 SETTINGS_FILE = ROOT / ".claude" / "settings.json"
 STATE_DIR = ROOT / ".ohmyjob"
 ENV_FILE = STATE_DIR / "env.sh"  # written by setup: OHMYJOB_PY, OHMYJOB_UV, OHMYJOB_DATA, OHMYJOB_LUALATEX

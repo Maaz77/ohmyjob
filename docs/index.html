@@ -334,6 +334,7 @@ footer{padding-top:28px;font-size:13px;color:var(--muted)}
         <li>Safe to run again: never overwrites a user file and never writes real user data. New files hold a mock persona, "Alex Example".</li>
         <li>Checks the Claude Code version, the plugin scope and Chrome (a Chrome failure is only a warning). Asks before installing anything.</li>
         <li>Installs into the plugin's own data folder only: virtualenv, uv's own Python, uv if missing, TinyTeX if no system LuaLaTeX builds the template, font caches and the extension. Nothing goes on PATH, in <code>~/.local</code> or in <code>~/.cache</code>.</li>
+        <li>Creates <code>.claude/CLAUDE.md</code> when missing: a short guide with the never-submit rule, loaded by Claude Code at startup.</li>
         <li>Merges <code>.claude/settings.json</code>: allows <code>Bash(ohmyjob *)</code>, denies the Chrome JavaScript tool, raises the subagent cap to at least 50, turns auto-memory and claude.ai connectors off. The user's own values win, except two numeric minimums, and the allow and deny entries are added to the user's lists.</li>
       </ul>
     </div>
