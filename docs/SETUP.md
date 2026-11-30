@@ -70,9 +70,8 @@ Setup never asks you anything about yourself and never writes your real data. It
     Job_Tracker.xlsx             one row per job
     .gitignore                   keeps your personal files out of git
     Default_Resume_Files/        your resumes live here (see below)
-    Resume_Template/             your own copy of the LaTeX template, only once you run /ohmyjob:edit-template
     Applications/  Pending-Review/  Needs-Attention/  Submitted/
-    .ohmyjob/                    working files: environment, run state, builds — do not edit
+    .ohmyjob/                    working files: environment, run state — do not edit
 ```
 
 **The mock persona.** `ohmyjob.json`, `Profile.md`, `Template.yaml` and `Template-CV.yaml` arrive filled in with a made-up person, "Alex Example", so you can see the shape of every file before you write your own. Each of those files carries a marker line (the first line of `Profile.md` and of both templates, and the `"_template": ...` line in `ohmyjob.json`). **You delete that line once the data in the file is yours.** Until you do, the commands that would act on made-up data refuse to run and say which file is still unedited:
@@ -117,7 +116,7 @@ That builds a PDF next to every yaml in the folder (never the `Template*` files)
 /ohmyjob:edit-template make the accent colour of the CV blue
 ```
 
-The command works out which document you mean — resume, CV or both — from your words and from the `document:` line of your yamls, and asks when that is still unclear. Both documents are printed by one LaTeX template; the command changes your own copy of it, `ohmyjob/Resume_Template/resume.tex.j2`, so a plugin update does not replace your change, and every build (yours and the tailored ones) uses it. It then builds `Template.yaml` and `Template-CV.yaml` to check that both still compile, and tells you what to do in your own role yamls (for a new section, copy its sample lines from `Template.yaml` or `Template-CV.yaml`; your role yamls are never edited for you). A new section is copied as it is when a resume is tailored for a job, and `/ohmyjob:master-resume` does not merge it. Run `/ohmyjob:build-resumes` afterwards to rebuild your PDFs, and `ohmyjob resume template --reset` to go back to the default template.
+The command works out which document you mean — resume, CV or both — from your words and from the `document:` line of your yamls, and asks when that is still unclear. Both documents are printed by one LaTeX template; the command edits the installed plugin's own file, `resume/resume.tex.j2`, in place, so every build (yours and the tailored ones) in every workspace that uses this install gets the change. It updates `Template.yaml` and `Template-CV.yaml` to match, rebuilds `Template.pdf` and `Template-CV.pdf` to check that both still compile, creates no other file, and tells you what to do in your own role yamls (for a new section, copy its sample lines from `Template.yaml` or `Template-CV.yaml`; your role yamls are never edited for you). A new section is copied as it is when a resume is tailored for a job, and `/ohmyjob:master-resume` does not merge it. Run `/ohmyjob:build-resumes` afterwards to rebuild your PDFs. A plugin update or reinstall replaces the edited file, which is also how to go back to the default template.
 
 Two rules for this folder:
 

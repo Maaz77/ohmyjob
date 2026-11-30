@@ -566,11 +566,11 @@ footer{padding-top:28px;font-size:13px;color:var(--muted)}
     <div>
       <h3>Resume tooling</h3>
       <ul class="caps">
-        <li><b>Rendering:</b> one complete yaml per resume, through a Jinja LaTeX template and the vendored Awesome-CV class, compiled by LuaLaTeX (no shell escape, 180 s limit) in a separate folder per build. A workspace copy of the template overrides the plugin's.</li>
+        <li><b>Rendering:</b> one complete yaml per resume, through a Jinja LaTeX template and the vendored Awesome-CV class, compiled by LuaLaTeX (no shell escape, 180 s limit) in a separate folder per build.</li>
         <li><b>build-resumes:</b> a PDF next to every role yaml (never <code>Template*</code>), OK or FAIL per file.</li>
         <li><b>build-job-resumes:</b> rebuilds a job's tailored yaml after a hand fix and sets the row back to Resume Built. More pages than the source fails.</li>
         <li><b>master-resume:</b> merges every role yaml (the same job, degree or award across files becomes one entry; bullets and skill items 90% or more similar keep the longer text) plus the text of ready-made PDFs into a draft Resume section. Claude adds the PDF facts. Applying replaces only that section, after a backup.</li>
-        <li><b>edit-template:</b> restyles the resume or CV or adds a section from a plain-language request. It asks when resume or CV is unclear and edits only the workspace copy. When it adds a section, it also adds sample lines to the two template yamls. It always builds both samples to prove they compile; after three failed builds, or when no fix is clear, it resets the copy.</li>
+        <li><b>edit-template:</b> restyles the resume or CV or adds a section from a plain-language request. It asks when resume or CV is unclear and edits the installed plugin's template in place, so the change applies to every workspace using that install until a plugin update or reinstall. It updates the two template yamls to match and always rebuilds both sample PDFs to prove they compile; after three failed builds, or when no fix is clear, it restores the original text.</li>
       </ul>
     </div>
     <div>

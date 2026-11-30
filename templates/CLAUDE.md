@@ -21,10 +21,9 @@ settings and hooks load only from the folder Claude starts in):
 - `ohmyjob/Job_Tracker.xlsx`: one row per job. Close it in Excel / LibreOffice before running a command.
 - `ohmyjob/Default_Resume_Files/`: one `<Field>.yaml` per role family (copied from `Template.yaml`) and its `<Field>.pdf`, plus
   optional ready-made `<Field>.pdf` files.
-- `ohmyjob/Resume_Template/`: appears after `/ohmyjob:edit-template <request>`; the candidate's own copy of the LaTeX resume/CV template. Change it only through that command.
 - `ohmyjob/Applications/`: one folder per job being prepared. `ohmyjob/Pending-Review/` and `ohmyjob/Needs-Attention/`: applications waiting for
   the candidate. `ohmyjob/Submitted/`: done. Delete a job's folder to drop that job.
-- `ohmyjob/.ohmyjob/`: working files of the plugin (environment, run state, builds). Do not edit.
+- `ohmyjob/.ohmyjob/`: working files of the plugin (environment, run state). Do not edit.
 
 ## Daily loop
 1. `/ohmyjob:find-jobs`
