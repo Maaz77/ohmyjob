@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import aa_lib as L  # noqa: E402
 import lexicon as X  # noqa: E402
+import snapshot as S  # noqa: E402
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -20,7 +21,7 @@ def sample(name: str) -> str:
 class TestParsers(unittest.TestCase):
     def test_job_page(self):
         text = sample("constructed_job_page.txt")
-        refs = L.parse_refs(text)
+        refs = S.parse_refs(text)
         self.assertEqual(refs["ref_6"], {"role": "button", "name": "Close jump menu", "attrs": {"type": "button"},
                                          "line": 'button "Close jump menu" [ref_6] type="button"'})
         self.assertEqual(refs["ref_8"]["name"], "Search")
@@ -28,66 +29,66 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(refs["ref_19"]["role"], "link")
         self.assertTrue(refs["ref_19"]["attrs"]["href"].startswith("https://www.linkedin.com/company/"))
         self.assertNotIn("Viewport", " ".join(r["line"] for r in refs.values()))
-        self.assertEqual(L.final_controls(refs, filled=False), [])
-        self.assertEqual(L.final_controls(refs, filled=True), ["Easy Apply"])  # an Apply word is final after a fill
-        self.assertEqual(L.page_url(text, 101), "https://www.linkedin.com/jobs/view/1/")
+        self.assertEqual(S.final_controls(S.Snapshot(text), filled=False), [])
+        self.assertEqual(S.final_controls(S.Snapshot(text), filled=True), ["Easy Apply"])  # an Apply word is final after a fill
+        self.assertEqual(S.page_url(text, 101), "https://www.linkedin.com/jobs/view/1/")
 
     def test_field_marks_are_stripped_and_the_name_rules_see_the_label(self):
         text = ('button "[x] Yes" [ref_1] aria-pressed="true"\nbutton "[req] [invalid] Next" [ref_2]\n'
                 'button "[disabled] Submit application" [ref_3]\ntextbox "[req] Search jobs = python" [ref_4]\n'
                 'label "Question" [ref_5]\n radio "[x] Question / A" [ref_6]\n')
-        refs = L.parse_refs(text)
+        refs = S.parse_refs(text)
         self.assertEqual([refs[r]["name"] for r in ("ref_1", "ref_2", "ref_3")], ["Yes", "Next", "Submit application"])
         self.assertEqual((refs["ref_4"]["name"], refs["ref_4"]["value"]), ("Search jobs", "python"))
         self.assertTrue(L.is_search_field(refs["ref_4"]))
-        self.assertEqual(L.final_controls(refs, filled=False), ["Submit application"])
-        self.assertEqual(L.line_name(text.splitlines()[0]), "Yes")
-        self.assertEqual(L.question_labels(text), {"ref_6": "Question"})
+        self.assertEqual(S.final_controls(S.Snapshot(text), filled=False), ["Submit application"])
+        self.assertEqual(S.line_name(text.splitlines()[0]), "Yes")
+        self.assertEqual(S.question_labels(text), {"ref_6": "Question"})
         self.assertFalse(L.looks_like_form({"ref_4": refs["ref_4"]}))
 
     def test_values_split_off_labels_markers_and_marks_only_names(self):
         text = ('textbox "[req] Phone = 555" [ref_1] type="text"\ntextbox "Search jobs = python" [ref_2]\n'
                 'textbox "Zip = 1" [ref_3]\ntextbox "City = x" [ref_4]\nlink "[AA alert] Submit failed" [ref_5]\n'
                 'checkbox "[x]" [ref_6]\nbutton "Submitted by = bob" [ref_7]\n')
-        refs = L.parse_refs(text)
+        refs = S.parse_refs(text)
         self.assertEqual((refs["ref_1"]["name"], refs["ref_1"]["value"]), ("Phone", "555"))
         self.assertNotIn("value", refs["ref_7"])  # only text-type names carry a value
         self.assertEqual(refs["ref_6"]["name"], "")  # a mark can end the name
         self.assertTrue(refs["ref_5"]["marker"])
-        self.assertEqual(L.final_controls(refs, filled=True), [])  # the banner is no control
+        self.assertEqual(S.final_controls(S.Snapshot(text), filled=True), [])  # the banner is no control
         self.assertFalse(L.looks_like_form({r: refs[r] for r in ("ref_2", "ref_3", "ref_4")}))
         # three ordinary fields whose values hold search words: a form only because the value is split off
-        shaped = L.parse_refs('textbox "Name = search jobs" [ref_1]\ntextbox "City = filter" [ref_2]\ntextbox "Job = search" [ref_3]\n')
+        shaped = S.parse_refs('textbox "Name = search jobs" [ref_1]\ntextbox "City = filter" [ref_2]\ntextbox "Job = search" [ref_3]\n')
         self.assertTrue(L.looks_like_form(shaped))
         self.assertFalse(L.is_search_field(shaped["ref_1"]))
         # a radio's label part, and a nameless label that takes the label part of the next line
-        q = L.question_labels('label [ref_1]\n textbox "Phone = Yes" [ref_2]\nlabel "Q?" [ref_3]\n radio "Q? / Yes" [ref_4]\n')
+        q = S.question_labels('label [ref_1]\n textbox "Phone = Yes" [ref_2]\nlabel "Q?" [ref_3]\n radio "Q? / Yes" [ref_4]\n')
         self.assertEqual(q, {"ref_2": "Phone", "ref_4": "Q?"})
         self.assertNotIn("555", L.without_values(text))
         self.assertIn("Submitted by = bob", L.without_values(text))
 
     def test_form_page(self):
         text = sample("constructed_form_page.txt")
-        refs = L.parse_refs(text)
+        refs = S.parse_refs(text)
         self.assertEqual(refs["ref_49"]["name"], "Submit application")
         self.assertEqual(refs["ref_49"]["attrs"]["type"], "submit")
         self.assertEqual(refs["ref_64"]["role"], "combobox")
-        self.assertIn("Submit application", L.final_controls(refs, filled=False))
-        self.assertIn("Apply now", L.final_controls(refs, filled=True))
+        self.assertIn("Submit application", S.final_controls(S.Snapshot(text), filled=False))
+        self.assertIn("Apply now", S.final_controls(S.Snapshot(text), filled=True))
         self.assertEqual(refs["ref_50"]["name"], "")
 
     def test_label_is_the_parent_of_its_box(self):
         text = sample("constructed_label_parent.txt")
-        refs = L.parse_refs(text)
+        refs = S.parse_refs(text)
         self.assertEqual(refs["ref_1"]["name"], "")
         self.assertEqual(refs["ref_3"]["name"], "small")
-        self.assertEqual(L.final_controls(refs, filled=False), ["Submit order"])
-        self.assertIn("Agree to terms and conditions", L.context_names(text, "ref_7"))
-        self.assertNotIn("Agree to terms and conditions", L.context_names(text, "ref_5", span=0))
+        self.assertEqual(S.final_controls(S.Snapshot(text), filled=False), ["Submit order"])
+        self.assertIn("Agree to terms and conditions", S.Snapshot(text).context_names("ref_7"))
+        self.assertNotIn("Agree to terms and conditions", S.Snapshot(text).context_names("ref_5", span=0))
 
     def test_batch_output_after_fill(self):
         text = sample("constructed_batch_after_fill.txt")
-        refs = L.parse_refs(text)
+        refs = S.parse_refs(text)
         # the first element line follows the form_input lines on the same line, so it does not parse
         self.assertNotIn("ref_1", refs)
         self.assertEqual(refs["ref_4"]["name"], "Submit order")
@@ -296,11 +297,11 @@ class TestConsentIsNoFinalControl(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
-            L.write_text(L.snapshot_path(run_dir, 7), page)
-            L.write_json(L.refs_path(run_dir, 7), L.parse_refs(page))
+            L.write_text(S.snapshot_path(run_dir, 7), page)
+            L.write_json(L.refs_path(run_dir, 7), S.parse_refs(page))
             result = {"status": "parked", "final_button": "Apply now »", "open": ["x"], "filled": [], "uploaded": None}
             verdict = L.check_result(run_dir, {"tabs": {"7": {"filled": True}}}, {"tab": 7}, result)[0]
-            return verdict, L.final_controls(L.parse_refs(page), True, page)
+            return verdict, S.final_controls(S.Snapshot(page), True)
 
     def test_cookie_panel_button_is_no_final_control(self):
         verdict, controls = self.check(self.PAGE)
@@ -327,14 +328,14 @@ class TestFalseParkGate(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
-            L.write_text(L.snapshot_path(run_dir, 7), page)
-            L.write_json(L.refs_path(run_dir, 7), L.parse_refs(page))
+            L.write_text(S.snapshot_path(run_dir, 7), page)
+            L.write_json(L.refs_path(run_dir, 7), S.parse_refs(page))
             result = {"status": "parked", "final_button": "Apply now »", "open": ["x"], "filled": [], "uploaded": None,
                       **report}
             return L.check_result(run_dir, {"tabs": {"7": tab_state}}, {"tab": 7}, result)
 
     def test_bae_page_is_shaped_like_a_form_but_parks_blocked(self):
-        self.assertTrue(L.looks_like_form(L.parse_refs(BAE_PAGE)))
+        self.assertTrue(L.looks_like_form(S.parse_refs(BAE_PAGE)))
         self.assertEqual(self.check(BAE_PAGE, {"filled": True, "acted": False})[0], "BLOCKED")
         # a tick elsewhere made the tab "acted": the Apply link is still no last step
         self.assertEqual(self.check(BAE_PAGE, {"filled": True, "acted": True})[0], "BLOCKED")
@@ -359,8 +360,8 @@ class TestFalseParkGate(unittest.TestCase):
         self.assertEqual(self.check(page, {"filled": True}, final_button="Submit application")[0], "PASS")
 
     def test_a_nameless_submit_is_a_final_control_under_its_child_name(self):
-        refs = L.parse_refs(NAMELESS_SUBMIT)
-        self.assertEqual(L.final_controls(refs, False, NAMELESS_SUBMIT), ["Submit application"])
+        refs = S.parse_refs(NAMELESS_SUBMIT)
+        self.assertEqual(S.final_controls(S.Snapshot(NAMELESS_SUBMIT), False), ["Submit application"])
         self.assertEqual(self.check(NAMELESS_SUBMIT, {"acted": True}, final_button="")[0], "PASS")
 
     def test_a_prefilled_easy_apply_with_an_upload_passes(self):
@@ -386,16 +387,16 @@ class TestWallEvidence(unittest.TestCase):
                      'generic "You must confirm your identity at the interview" [ref_1]\n',
                      'heading "Security code review engineer" [ref_1]\n',
                      'textbox "Enter the code shown" [ref_1] type="text"\n'):
-            self.assertFalse(L.wall_evidence(page, L.parse_refs(page), signup=False), page)
-        self.assertTrue(L.wall_evidence(self.CODE_PAGE, L.parse_refs(self.CODE_PAGE), signup=False))
-        self.assertTrue(L.wall_evidence('textbox "Password" [ref_1] type="password"\n', {}, signup=False))
+            self.assertFalse(S.wall_evidence(S.Snapshot(page), signup=False), page)
+        self.assertTrue(S.wall_evidence(S.Snapshot(self.CODE_PAGE), signup=False))
+        self.assertTrue(S.wall_evidence(S.Snapshot('textbox "Password" [ref_1] type="password"\n', {}), signup=False))
 
     def test_code_step_counts_and_a_plain_page_does_not(self):
-        self.assertTrue(L.wall_evidence(self.CODE_PAGE, L.parse_refs(self.CODE_PAGE)))
+        self.assertTrue(S.wall_evidence(S.Snapshot(self.CODE_PAGE)))
         for page in ('textbox "Enter the verification code" [ref_1]\n', 'textbox "Password" [ref_1] type="password"\n',
                      'link "Sign up" [ref_1]\n'):
-            self.assertTrue(L.wall_evidence(page, L.parse_refs(page)), page)
-        self.assertFalse(L.wall_evidence('button "Next" [ref_1]\n', L.parse_refs('button "Next" [ref_1]\n')))
+            self.assertTrue(S.wall_evidence(S.Snapshot(page)), page)
+        self.assertFalse(S.wall_evidence(S.Snapshot('button "Next" [ref_1]\n')))
 
 
 if __name__ == "__main__":
@@ -411,16 +412,16 @@ class TestWidgetAncestor(unittest.TestCase):
               ' button "Submit application" [ref_9]\n')
 
     def test_a_control_in_a_picker_names_its_widget(self):
-        self.assertEqual(L.widget_ancestor(self.PICKER, "ref_5"), "Choose a date")
+        self.assertEqual(S.Snapshot(self.PICKER).widget_ancestor("ref_5"), "Choose a date")
 
     def test_the_forms_own_submit_is_in_no_widget(self):
-        self.assertIsNone(L.widget_ancestor(self.PICKER, "ref_9"))
+        self.assertIsNone(S.Snapshot(self.PICKER).widget_ancestor("ref_9"))
 
     def test_an_unnamed_widget_gives_its_role(self):
-        self.assertEqual(L.widget_ancestor('listbox [ref_20]\n button "Done" [ref_21]\n', "ref_21"), "listbox")
+        self.assertEqual(S.Snapshot('listbox [ref_20]\n button "Done" [ref_21]\n').widget_ancestor("ref_21"), "listbox")
 
     def test_an_unknown_ref_is_none(self):
-        self.assertIsNone(L.widget_ancestor(self.PICKER, "ref_777"))
+        self.assertIsNone(S.Snapshot(self.PICKER).widget_ancestor("ref_777"))
 
 
 class TestPickerIsNoFinalControl(unittest.TestCase):
@@ -433,13 +434,13 @@ class TestPickerIsNoFinalControl(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
-            L.write_text(L.snapshot_path(run_dir, 7), page)
-            L.write_json(L.refs_path(run_dir, 7), L.parse_refs(page))
+            L.write_text(S.snapshot_path(run_dir, 7), page)
+            L.write_json(L.refs_path(run_dir, 7), S.parse_refs(page))
             result = {"status": "parked", "final_button": "", "open": ["x"], "filled": ["Name"], "uploaded": None}
             result.update(report)
             state = {"tabs": {"7": {"filled": True, "acted": True}}}
             return (L.check_result(run_dir, state, {"tab": 7}, result)[0],
-                    L.final_controls(L.parse_refs(page), True, page))
+                    S.final_controls(S.Snapshot(page), True))
 
     def test_a_picker_done_is_no_final_control_and_the_park_is_blocked(self):
         verdict, controls = self.check(self.PAGE)

@@ -19,13 +19,11 @@ import contextlib
 import datetime as _dt
 import fcntl
 import fnmatch
-import hashlib
 import json
 import os
 import re
 from pathlib import Path
 from typing import Any, Iterator, Optional
-from urllib.parse import urlsplit
 
 import lexicon as X
 import workspace as W
@@ -132,19 +130,6 @@ def worker_limits() -> dict:
         out["call_budget"] = min(_LIMITS_DEFAULTS["call_budget"], _agent_max_turns() - 10)
     out["_warnings"] = warnings
     return out
-
-
-def page_fingerprint(snapshot_text: str, url: str) -> str:
-    """sha1 of the host and path, the names of its fields, and the names of its headings: a page the worker has not
-    seen yet. Two reads of the same form give the same fingerprint, so a re-read is not progress."""
-    parts = urlsplit(url or "")
-    host_path = (parts.hostname or "") + (parts.path or "")
-    refs = parse_refs(snapshot_text)
-    fields = sorted({item["name"] for item in refs.values()
-                     if item.get("role") in (TYPE_ROLES | TICK_ROLES) and item.get("name")})
-    headings = sorted({item["name"] for item in refs.values() if item.get("role") == "heading" and item.get("name")})
-    blob = host_path + "\0" + "\0".join(fields) + "\0" + "\0".join(headings)
-    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
 
 def init_watchdog() -> dict:
@@ -1188,311 +1173,6 @@ def _unescape(value: str) -> str:
     return value.replace('\\"', '"').replace("\\\\", "\\")
 
 
-def parse_refs(text: str) -> dict[str, dict]:
-    """Map ref -> {role, name, attrs, line} for every element line of a read_page result."""
-    refs: dict[str, dict] = {}
-    for raw in text.splitlines():
-        match = ELEMENT_RE.match(raw.rstrip())
-        if not match:
-            continue
-        attrs = {k: _unescape(v) for k, v in ATTR_RE.findall(match.group("attrs") or "")}
-        role = match.group("role").lower()
-        raw_name = match.group("name") or ""
-        name, value = _label(role, _name(raw_name))
-        # the marks that were stripped, not the first one: MARKS_RE takes them in any order, and a flag read off
-        # the start alone would be dropped from "[hidden] [icon] Add" -- a guess arriving as a name the site wrote,
-        # the one direction that fails open. ("[hidden] " is written first of all the field marks, so it may ask
-        # the start; a pressable control never gets a field mark at all, see bridge.js markFields.)
-        found = MARKS_RE.match(_unescape(raw_name))
-        marks = found.group(0) if found else ""
-        refs[match.group("ref")] = {"role": role, "name": name, "attrs": attrs, "line": raw.strip()[:400]}
-        if raw_name.startswith("[hidden]"):
-            refs[match.group("ref")]["hidden"] = True  # the extension saw no person could see this field
-        if "[icon]" in marks or "[text]" in marks:
-            refs[match.group("ref")]["icon"] = True  # a name the extension wrote: evidence, never an allow
-        if "[text]" in marks:
-            refs[match.group("ref")]["child"] = True  # from child text: refused like a name the site wrote
-        if value is not None:
-            refs[match.group("ref")]["value"] = value
-        if name.startswith("[AA "):
-            refs[match.group("ref")]["marker"] = True  # a marker of the helper extension: no control of the page
-    return refs
-
-
-def question_labels(text: str) -> dict[str, str]:
-    """ref -> question text of the fields in an "all" read: the label line right above the field
-    (`label [ref]` with a child `generic "Question"`, or `label "Question" [ref]`). The label of a group of radio
-    buttons or checkboxes holds until the status line after them; a label that repeats the previous field's own name
-    (the "Yes" after a checkbox) is no question."""
-    out: dict[str, str] = {}
-    lines = text.splitlines()
-    pending, used, last = "", False, ""
-    for i, raw in enumerate(lines):
-        match = ELEMENT_RE.match(raw.rstrip())
-        if not match:
-            continue
-        role, ref = match.group("role").lower(), match.group("ref")
-        name = _label(role, _name(match.group("name") or ""))[0]
-        if role == "label":
-            indent = len(match.group("indent"))
-            nxt = lines[i + 1] if i + 1 < len(lines) else ""
-            text_ = name or (line_name(nxt) if len(nxt) - len(nxt.lstrip()) > indent else "")
-            if text_ and last != text_ and not last.startswith(text_ + ","):
-                pending, used = text_, False
-        elif role == "status":
-            if used:
-                pending = ""
-        elif role in TYPE_ROLES or role in TICK_ROLES:
-            if pending:
-                out[ref], used = pending, True
-                if role in TYPE_ROLES:
-                    pending = ""
-            last = name.rsplit(" / ", 1)[-1] if role in TICK_ROLES else name  # a radio reads "Question / Option"
-    return out
-
-
-def context_names(text: str, ref: str, span: int = 2) -> str:
-    """Names on the line of `ref`, on its parent line, and on `span` lines above and below it.
-
-    read_page puts a label next to its box (Bootstrap) or as the parent of its box (httpbin),
-    so these lines carry the label text of a checkbox or a radio button."""
-    lines = text.splitlines()
-    index = next((i for i, line in enumerate(lines) if f"[{ref}]" in line), None)
-    if index is None:
-        return ""
-    picked = set(range(max(0, index - span), min(len(lines), index + span + 1)))
-    indent = len(lines[index]) - len(lines[index].lstrip())
-    for j in range(index - 1, -1, -1):
-        line = lines[j]
-        if line.strip() and len(line) - len(line.lstrip()) < indent:
-            picked.add(j)
-            break
-    names = []
-    for j in sorted(picked):
-        match = ELEMENT_RE.match(lines[j].rstrip())
-        if match and match.group("name"):
-            names.append(_label(match.group("role").lower(), _name(match.group("name")))[0])
-        else:
-            quoted = re.match(r'^\s*[A-Za-z][\w-]*\s+"((?:[^"\\]|\\.)*)"', lines[j])
-            if quoted:
-                names.append(_name(quoted.group(1)))
-    return " | ".join(names)
-
-
-def line_name(line: str) -> str:
-    """The quoted name of a read_page line, or ''."""
-    match = ELEMENT_RE.match(line.rstrip())
-    if match:
-        return _label(match.group("role").lower(), _name(match.group("name") or ""))[0]
-    quoted = re.match(r'^\s*[A-Za-z][\w-]*\s+"((?:[^"\\]|\\.)*)"', line)
-    return _name(quoted.group(1)) if quoted else ""
-
-
-def ancestor_names(text: str, ref: str, sep: str = " ") -> str:
-    """The names of the lines that enclose `ref`: every line above it with a smaller indent, outermost first.
-
-    A dialog gives its children their meaning ("Manage your data" over a "Confirm choices" button), while the lines
-    beside a ref belong to other controls, so a test about the dialog a control sits in uses this, not the lines
-    around it.
-
-    `sep`: the word rules scan the result as one text and want the default space. A reader that has to tell the
-    directly enclosing container from the ones further out passes a separator ("Application form | Resume"), because
-    the last name is the only one that encloses the ref itself."""
-    lines = text.splitlines()
-    index = next((i for i, line in enumerate(lines) if f"[{ref}]" in line), None)
-    if index is None:
-        return ""
-    indent = len(lines[index]) - len(lines[index].lstrip())
-    names = []
-    for j in range(index - 1, -1, -1):
-        line = lines[j]
-        if not line.strip():
-            continue
-        level = len(line) - len(line.lstrip())
-        if level < indent:
-            indent = level
-            name = line_name(line)
-            if name:
-                names.append(name)
-            if indent == 0:
-                break
-    return sep.join(reversed(names))
-
-
-def field_beside(text: str, ref: str, span: int = 2) -> Optional[str]:
-    """The name (or role) of a form field in the same container as `ref`, or None.
-
-    The container is the nearest line that encloses `ref`, with everything under it. A page with no structure at all
-    has none — in `filter=interactive` plain div nesting is flattened, so a repeatable entry arrives as a flat list —
-    and there the `span` lines above and below stand in for it.
-
-    The delete rule asks this: a field in the same container means the control removes an answer of the candidate,
-    which the model must not be left to weigh up from a window of lines that cannot express containment."""
-    lines = text.splitlines()
-    index = next((i for i, line in enumerate(lines) if f"[{ref}]" in line), None)
-    if index is None:
-        return None
-    parent = next((j for j in range(index - 1, -1, -1)
-                   if lines[j].strip() and _indent(lines[j]) < _indent(lines[index])), None)
-    if parent is None:
-        picked = range(max(0, index - span), min(len(lines), index + span + 1))
-    else:
-        end = next((j for j in range(parent + 1, len(lines))
-                    if lines[j].strip() and _indent(lines[j]) <= _indent(lines[parent])), len(lines))
-        picked = range(parent + 1, end)
-    for j in picked:
-        match = ELEMENT_RE.match(lines[j].rstrip())
-        if j != index and match and match.group("role").lower() in FIELD_ROLES:
-            return line_name(lines[j]) or match.group("role").lower()
-    return None
-
-
-def widget_ancestor(text: str, ref: str) -> Optional[str]:
-    """The name of the nearest picker, list or menu that encloses `ref` (its role when it has no name), or None.
-
-    A control inside a listbox, menu, tree or grid closes that widget and sends no form: a date picker's "Done",
-    a multi-select's "Apply". The word rules ask this before they refuse a final word. `dialog` is
-    deliberately not a widget role: the real Submit of an Easy Apply dialog, and of every modal application form,
-    sits inside one."""
-    lines = text.splitlines()
-    index = next((i for i, line in enumerate(lines) if f"[{ref}]" in line), None)
-    if index is None:
-        return None
-    indent = len(lines[index]) - len(lines[index].lstrip())
-    for j in range(index - 1, -1, -1):
-        line = lines[j]
-        if not line.strip():
-            continue
-        level = len(line) - len(line.lstrip())
-        if level >= indent:
-            continue
-        indent = level
-        match = ELEMENT_RE.match(line.rstrip())
-        if match and match.group("role").lower() in WIDGET_ROLES:
-            return line_name(line) or match.group("role").lower()
-        if indent == 0:
-            break
-    return None
-
-
-def consent_control(text: str, ref: str, name: str) -> bool:
-    """A cookie or consent dialog control: its own name, or the dialog it sits in."""
-    around = ancestor_names(text, ref)
-    return bool(X.COOKIE.find(name) or X.COOKIE.find(around) or X.CMP.find(name) or X.CMP.find(around))
-
-
-def consent_offers_nothing_else(text: str, ref: str) -> bool:
-    """True when the consent dialog around `ref` offers no choice but this control: a dialog found (the nearest
-    enclosing line that is a dialog, or whose name has a cookie or consent-platform word) and, among its other lines,
-    no tick or radio button, no button or other non-link control at all, and no link with a private-choice word
-    (X.PRIVATE) or a consent-platform word (X.CMP). Anything unclear is False, so the caller keeps refusing."""
-    lines = text.splitlines()
-    index = next((i for i, line in enumerate(lines) if f"[{ref}]" in line), None)
-    if index is None:
-        return False
-    indent = _indent(lines[index])
-    top = None
-    for j in range(index - 1, -1, -1):
-        if not lines[j].strip() or _indent(lines[j]) >= indent:
-            continue
-        indent = _indent(lines[j])
-        match = ELEMENT_RE.match(lines[j].rstrip())
-        name = line_name(lines[j])
-        if (match and match.group("role").lower() in ("dialog", "alertdialog")) or X.COOKIE.find(name) or X.CMP.find(name):
-            top = j
-            break
-        if indent == 0:
-            break
-    if top is None:
-        return False
-    end = next((j for j in range(top + 1, len(lines)) if lines[j].strip() and _indent(lines[j]) <= _indent(lines[top])),
-               len(lines))
-    for other, item in parse_refs("\n".join(lines[top + 1:end])).items():
-        if other == ref:
-            continue
-        role, name = item["role"], item["name"]
-        if role in TICK_ROLES or item["attrs"].get("type") in ("checkbox", "radio") or role in CLICKABLE_ROLES - {"link"}:
-            return False
-        if role == "link" and (X.PRIVATE.find(name) or X.CMP.find(name)):
-            return False
-    return True
-
-
-def subtree_names(text: str, ref: str) -> list[str]:
-    """The name of `ref` and the names of the lines inside it (the lines right below it with a deeper indent).
-
-    Google's account list puts the name and the email address inside an unnamed link:
-        link [ref_1]
-         generic "Alex Example" [ref_17]
-         generic "alex@example.com" [ref_18]
-    Only read_page with filter "all" shows the lines inside; the interactive view shows "link [ref_1]" alone."""
-    lines = text.splitlines()
-    best: list[str] = []
-    # A read with a ref_id is appended to the page already saved, so the same ref can stand in the file twice: once
-    # from the interactive view, with nothing inside it, and once from the "all" read that shows its lines. Take the
-    # richest of them, never only the first.
-    for index in (i for i, line in enumerate(lines) if f"[{ref}]" in line):
-        indent = len(lines[index]) - len(lines[index].lstrip())
-        names = [line_name(lines[index])]
-        for line in lines[index + 1:]:
-            if not line.strip() or len(line) - len(line.lstrip()) <= indent:
-                break
-            names.append(line_name(line))
-        names = [n for n in names if n.strip()]
-        if len(names) > len(best):
-            best = names
-    return best
-
-
-def listbox_suggestion(text: str, ref: str, name: str) -> bool:
-    """True when `ref` is a suggestion of a listbox that shows its own name as child text, with no refused word:
-    `listbox > option > button "City" > generic "City"` (only generic lines may stand between and inside them).
-
-    Only a read with filter "all" shows that structure. The same ref can stand in the file twice (see subtree_names): a
-    read with a ref_id is appended, so the last copy is the newest and it alone decides. A newer copy that is flat,
-    stands elsewhere or has another name therefore refuses. A name or line that may be cut (an ellipsis, or the 100 characters of
-    read_page) hides its end, so it never passes. Anything unclear is False, and the caller keeps refusing."""
-    lines = text.splitlines()
-    at = next((i for i in reversed(range(len(lines)))
-               if (match := ELEMENT_RE.match(lines[i].rstrip())) and match.group("ref") == ref), None)
-    if at is None or line_name(lines[at]) != name:
-        return False
-    inner = []
-    for line in lines[at + 1:]:
-        if not line.strip() or _indent(line) <= _indent(lines[at]):
-            break
-        match = ELEMENT_RE.match(line.rstrip())
-        if not match or match.group("role").lower() != "generic":
-            return False
-        inner.append(line_name(line))
-    inner = [n for n in inner if n.strip()]
-    if any(len(n) >= 100 or n.endswith(("\u2026", "...")) for n in [name, *inner]):
-        return False
-
-    def squeeze(s: str) -> str:
-        return "".join(s.split())  # textContent joins two spans with no space
-
-    if squeeze(name) not in (squeeze("".join(inner)), *map(squeeze, inner)):
-        return False
-    words = " ".join([name, *inner])
-    if X.FINAL.find(words) or X.APPLY.find(words) or X.DELETE.find(words):
-        return False
-    indent, wanted = _indent(lines[at]), ["option", "listbox"]
-    for line in reversed(lines[:at]):
-        if not line.strip() or _indent(line) >= indent:
-            continue
-        indent = _indent(line)
-        match = ELEMENT_RE.match(line.rstrip())
-        role = match.group("role").lower() if match else ""
-        if role == wanted[0]:
-            wanted.pop(0)
-            if not wanted:
-                return True
-        elif role != "generic":
-            return False
-    return False
-
-
 def tab_context(text: str) -> tuple[Optional[int], dict[int, dict]]:
     """(executed tab id, {tab id: {title, url}}) from the Tab Context block of a tool result."""
     executed = EXECUTED_RE.search(text)
@@ -1505,16 +1185,6 @@ def tab_context(text: str) -> tuple[Optional[int], dict[int, dict]]:
                 title = title[1:-1]
             tabs[int(match.group(1))] = {"title": title, "url": match.group(3)}
     return (int(executed.group(1)) if executed else None), tabs
-
-
-def page_url(text: str, tab: Any) -> Optional[str]:
-    """URL of `tab` as the Tab Context block of a tool result reports it."""
-    _executed, tabs = tab_context(text)
-    try:
-        entry = tabs.get(int(tab))
-    except (TypeError, ValueError):
-        return None
-    return entry["url"] if entry else None
 
 
 def parse_tabs_context(text: str) -> list[dict]:
@@ -1562,64 +1232,9 @@ def tool_text(tool_response: Any) -> str:
     return str(tool_response)
 
 
-def snapshot_path(run_dir: Path, tab: Any) -> Path:
-    return snap_dir(run_dir) / f"tab_{tab_key(tab)}.txt"
-
-
+# stays here, unlike snapshot_path: known_refs and known_items below use it, and aa_lib must not import snapshot at module level
 def refs_path(run_dir: Path, tab: Any) -> Path:
     return snap_dir(run_dir) / f"tab_{tab_key(tab)}.refs.json"
-
-
-def snapshot_text(run_dir: Path, tab: Any) -> str:
-    path = snapshot_path(run_dir, tab)
-    return path.read_text(encoding="utf-8") if path.exists() else ""
-
-
-def snapshot_refs(run_dir: Path, tab: Any) -> dict:
-    return read_json(refs_path(run_dir, tab), {})
-
-
-CODE_FIELD_RE = re.compile(r"^\s*(textbox|spinbutton|heading)\b")
-
-
-def wall_evidence(text: str, refs: dict, signup: bool = True) -> bool:
-    """The page asks for a password or a one-time code (a field or a heading), or, with `signup`, has sign-up words:
-    evidence of an account wall. The sticky `wall_seen` uses signup=False: a "Register" link is on many job pages."""
-    if 'type="password"' in text or any((i.get("attrs") or {}).get("type") == "password" for i in refs.values()):
-        return True
-    for line in text.splitlines():
-        if (CODE_FIELD_RE.match(line) and X.CODE_ASK.find(line)) or (signup and X.SIGNUP.find(line)):
-            return True
-    return False
-
-
-def final_items(refs: dict, filled: bool, text: str = "") -> list[tuple[str, dict]]:
-    """(name, item) of visible final controls (Submit and similar in any listed language; Apply after a fill).
-    A control with no name of its own takes the names inside it (`text` is the page): LinkedIn and Ashby put
-    "Submit application" in a child of a nameless button."""
-    found = []
-    for ref, item in refs.items():
-        name = item.get("name") or ""
-        if item.get("marker"):
-            continue  # an [AA alert] banner can quote the page ("Submit failed"); it is no button
-        if item.get("role") not in CLICKABLE_ROLES - CHOICE_ROLES:
-            continue
-        if not name.strip() and text:
-            name = " ".join(subtree_names(text, ref))[:300]
-        if not name.strip():
-            name = item.get("inside") or ""  # kept from an "all" read: the interactive read has no child lines
-        if text and consent_control(text, ref, name):
-            continue  # a cookie panel's "Confirm My Choices" is no application button
-        if text and widget_ancestor(text, ref):
-            continue  # a picker's "Done" closes a widget, not the application
-        if X.FINAL.find(name) or (filled and X.APPLY.find(name)):
-            found.append((name, item))
-    return found
-
-
-def final_controls(refs: dict, filled: bool, text: str = "") -> list[str]:
-    """Names of visible final controls (see final_items)."""
-    return [name for name, _item in final_items(refs, filled, text)]
 
 
 def check_result(run_dir: Path, state: dict, job: dict, result: Optional[dict]) -> tuple[str, list[str]]:
@@ -1632,13 +1247,15 @@ def check_result(run_dir: Path, state: dict, job: dict, result: Optional[dict]) 
         if str(result.get("blocker") or "").startswith(CLOSED):
             return "CLOSED", [result["blocker"]]
         return "BLOCKED", [result.get("blocker") or "blocked"]
+    import snapshot as S  # inside the function: snapshot imports this module
+
     tab_state = state.get("tabs", {}).get(tab_key(job["tab"]), {})
-    if X.SUBMITTED.find(without_values(snapshot_text(run_dir, job["tab"]))):
+    page = S.load(run_dir, job["tab"])
+    if X.SUBMITTED.find(without_values(page.text)):
         return "ALARM", ["The last page snapshot shows a submission message. Check this job now."]
     # The values of the fields are split off the names (parse_refs) and never reach this verdict, so empty fields cannot be checked here.
     # What can be checked: the worker either reached the step with the final button, or it says why not.
-    refs = snapshot_refs(run_dir, job["tab"])
-    items = final_items(refs, True, snapshot_text(run_dir, job["tab"]))
+    items = S.final_items(page, True)
     finals = [name for name, _item in items]
     # "nothing done" is judged on the worker's own work, never on `filled`: that flag also comes from the shape of a
     # page, and a job page with search boxes set it (run 2026-11-18, BAE: parked at "Apply now" with no form seen)

@@ -40,6 +40,7 @@ L: Any = None  # aa_lib
 J: Any = None  # judge
 X: Any = None  # lexicon
 W: Any = None  # workspace
+S: Any = None  # snapshot
 
 PREFIX = "mcp__claude-in-chrome__"
 WORKER_TOOLS = {"navigate", "read_page", "form_input", "computer", "browser_batch", "file_upload", "tabs_context_mcp"}
@@ -76,7 +77,7 @@ ALLOW = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecisi
 
 def load_modules() -> None:
     """Import the ohmyjob modules (they fix their paths at import, so OHMYJOB_WORKSPACE must be set first)."""
-    global L, J, X, W
+    global L, J, X, W, S
     import importlib
 
     import workspace
@@ -85,8 +86,9 @@ def load_modules() -> None:
     import aa_lib
     import judge
     import lexicon
+    import snapshot
 
-    L, J, X, W = aa_lib, judge, lexicon, workspace
+    L, J, X, W, S = aa_lib, judge, lexicon, workspace, snapshot
 
 
 class Deny(Exception):
@@ -132,7 +134,7 @@ class Ctx:
         self.agent_id = agent_id
         self.dirty = False
         self.wait = 0.0  # seconds to hold this call before it runs (the first page load of a worker)
-        self._refs: dict[str, dict] = {}
+        self._pages: dict[str, Any] = {}  # tab key -> loaded snapshot
 
     def entry(self, tab: Any) -> Optional[dict]:
         try:
@@ -191,11 +193,12 @@ class Ctx:
             L.track_google(entry, url)
         self.dirty = True
 
-    def refs(self, tab: Any) -> dict:
+    def page(self, tab: Any) -> Any:
+        """The saved page of `tab` (text and refs), loaded once per Ctx."""
         key = L.tab_key(tab)
-        if key not in self._refs:
-            self._refs[key] = L.snapshot_refs(self.run_dir, tab)
-        return self._refs[key]
+        if key not in self._pages:
+            self._pages[key] = S.load(self.run_dir, tab)
+        return self._pages[key]
 
     def filled(self, tab: Any) -> bool:
         """True once this tab showed an application form: a fill outside a search box, an upload, or a page with
@@ -258,7 +261,7 @@ class Ctx:
         refs_file = L.refs_path(self.run_dir, tab)
         if refs_file.exists():
             refs_file.unlink()
-        self._refs.pop(L.tab_key(tab), None)
+        self._pages.pop(L.tab_key(tab), None)
         self.dirty = True
 
     def focus(self, tab: Any) -> Optional[str]:
@@ -347,7 +350,7 @@ def judge_failed(kind: str, payload: dict, error: str) -> str:
 def element(ctx: Ctx, tab: Any, ref: Optional[str]) -> dict:
     if not ref:
         raise Deny("Click and fill only by a ref from read_page.")
-    item = ctx.refs(tab).get(ref)
+    item = ctx.page(tab).refs.get(ref)
     if item is None:
         raise Deny(f"Unknown ref {ref}. Call read_page alone (not in browser_batch) first, then use its refs.")
     return item
@@ -360,7 +363,7 @@ def enter_in_search_list(ctx: Ctx, tab: Any, keys: str) -> bool:
     """Enter or Return alone, while the focus is on a combobox or a search box: a search list commits on it. A plain
     text box stays refused, because Enter there submits a form. A worker's key action only (a foreign caller keeps
     the old rule)."""
-    focused = ctx.refs(tab).get(ctx.focus_ref(tab) or "") or {}
+    focused = ctx.page(tab).refs.get(ctx.focus_ref(tab) or "") or {}
     return keys.strip().lower() in ("enter", "return") and focused.get("role") in ("combobox", "searchbox")
 
 
@@ -441,9 +444,9 @@ def park_order(ctx: Ctx, tab: Any, parked: str) -> str:
     return parked if ctx.acted(tab) else NOTHING_FILLED
 
 
-def consent_banner(snapshot: str, ref: str, name: str) -> bool:
+def consent_banner(page: Any, ref: str, name: str) -> bool:
     """A cookie or consent dialog: the control's own name, or the dialog it sits in. See check_click_name."""
-    return L.consent_control(snapshot, ref, name)
+    return page.consent_control(ref, name)
 
 
 def sticky_tab(ctx: Ctx, tab: Any) -> bool:
@@ -475,11 +478,11 @@ def start_apply_link(ctx: Ctx, tab: Any, ref: str, item: dict) -> Optional[str]:
     entry = ctx.entry(tab) or {}
     if item.get("role") != "link" or not L.navigable_href(href) or ctx.acted(tab) or entry.get("sticky"):
         return None
-    snapshot = L.snapshot_text(ctx.run_dir, tab)
-    inside = " ".join(L.subtree_names(snapshot, ref))[:300]
+    page = ctx.page(tab)
+    inside = " ".join(page.subtree_names(ref))[:300]
     if not X.APPLY.find(f"{item.get('name') or ''} {inside}"):
         return None
-    if 'type="file"' in snapshot or any((i.get("attrs") or {}).get("type") == "file" for i in ctx.refs(tab).values()):
+    if 'type="file"' in page.text or any((i.get("attrs") or {}).get("type") == "file" for i in page.refs.values()):
         return None
     here = ctx.url(tab) or ""
     # a browser reads a backslash as a slash: "/\www.indeed.com/x" is "//www.indeed.com/x"
@@ -497,7 +500,7 @@ def start_apply_link(ctx: Ctx, tab: Any, ref: str, item: dict) -> Optional[str]:
 def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     name = item.get("name") or ""
     role = item.get("role") or ""
-    snapshot = L.snapshot_text(ctx.run_dir, tab)
+    page = ctx.page(tab)
     attrs = item.get("attrs") or {}
     # a name the extension wrote itself (bridge.js, "[icon] " or "[text] "): no allow comes from it, and `excused` below
     # sends the click to the Haiku check. For a guess off an icon the final and Apply refusals stand down too; a name
@@ -510,7 +513,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # button whose text sits in a span (Vuetify and friends) arrives here without a name, or with only part of it
     # ("Review" over a child "and submit"). Take the names inside it, as check_google_click does: a nameless
     # control takes them as its name, and the final and Apply tests read the own name plus the inside text.
-    inside = " ".join(L.subtree_names(snapshot, ref))[:300]
+    inside = " ".join(page.subtree_names(ref))[:300]
     if not name.strip():
         name = inside
     scan = f"{name} {inside}"
@@ -525,7 +528,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # a tick (no option): only a tick skips rules 2 and 10 to 13, because an option in an action list can still be
     # "Withdraw application". Rules 1, 3, 7 and 9 keep the wider `choice` ("Acknowledge/Confirm" is an option).
     tick = role in L.TICK_ROLES or attrs.get("type") in ("checkbox", "radio")
-    context = L.context_names(snapshot, ref)
+    context = page.context_names(ref)
     consent = X.CONSENT.find(name)
     # A cookie or consent dialog is judged before the word lists below: its save button often carries a final word
     # ("Confirm choices", "Save"), and refusing it leaves the dialog over the page with no way past it.
@@ -533,8 +536,8 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # neighbours, while the name of the dialog around a button does. The evidence for the allow below is narrow on
     # purpose: "cookie" has to be in the control's own name, because a dialog named "Apply to Crumbl Cookies" is an
     # application, and only a phrase of a consent dialog counts from the dialog around it.
-    around = L.ancestor_names(snapshot, ref)
-    banner = consent_banner(snapshot, ref, name)
+    around = page.ancestor_names(ref)
+    banner = consent_banner(page, ref, name)
     # a page of an OAuth server (its address without the query) asks for a sign-in permission: no click but a choice
     if not choice and L.OAUTH_URL_RE.search(re.split(r"[?#]", ctx.url(tab) or "")[0]):
         raise Deny(f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'.")
@@ -551,11 +554,11 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
             return  # a toggle of the dialog: the worker turns the options off, and no tick sends anything
         if consent:
             # "Accept all" is the only way past a dialog that offers nothing else: no private choice, no toggle, no
-            # other button (L.consent_offers_nothing_else). Not a guessed name, not after a fill, and not a name with a
+            # other button (S.consent_offers_nothing_else). Not a guessed name, not after a fill, and not a name with a
             # final or delete word beside the consent phrase. Any doubt keeps the refusal.
             if not (name.strip() and not icon and not filled and not X.DELETE.find(scan)
                     and not X.FINAL.find(X.norm(scan).replace(X.CMP.find(X.norm(scan)) or "\0", " "))
-                    and L.consent_offers_nothing_else(snapshot, ref)):
+                    and page.consent_offers_nothing_else(ref)):
                 raise Deny("This is a cookie or consent dialog. Click its most private choice (Reject all, Decline, Only "
                            "necessary). If it offers none, turn its options off and then save (Confirm choices, Save).")
             L.log(ctx.run_dir, "consent-dialog", tab=int(tab), name=name[:60], only_choice=True)
@@ -593,21 +596,21 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # the Haiku check below decides. A delete word asks as well, because the answer is evidence the check reads
     # ("In a picker or list"), as for a sign-up name, and a chip's "Remove" inside a tag list is the one delete that
     # is meant to pass.
-    widget = L.widget_ancestor(snapshot, ref) if (word or apply_hit or remove or signup) else None
+    widget = page.widget_ancestor(ref) if (word or apply_hit or remove or signup) else None
     if word and not widget and not guess and not consent_pass:
         raise Deny(f"'{name}' is a final control ('{word}'). Do not click it. "
                    + park_order(ctx, tab, "Stop here with status 'parked'."))
     # a <button> without a type attribute is a submit button as well. The one hard refusal for a guessed name: the page
     # itself says the button submits the form. A name from child text counts the same here, with one way out: a
-    # suggestion of a listbox with no type attribute (L.listbox_suggestion), which the Haiku check then decides about.
+    # suggestion of a listbox with no type attribute (S.listbox_suggestion), which the Haiku check then decides about.
     # The extension's own "[icon] " Google name is the other exception (the literal, not a Google word anywhere in the
     # name, and never the same words as child text): an icon-only Google logo is a sign-in option, not a form submit,
     # and the Haiku check below decides about it.
     if role == "button" and (not name.strip() or child or guess and X.norm(name) != X.norm(X.GOOGLE_NAME)) \
             and (attrs.get("type") == "submit" or filled and attrs.get("type") not in ("button", "reset")) \
-            and not (child and "type" not in attrs and L.listbox_suggestion(snapshot, ref, name)):
+            and not (child and "type" not in attrs and page.listbox_suggestion(ref, name)):
         own_names = 1 if item.get("name") else 0  # subtree_names counts the control's own name as well
-        named_inside = child or len(L.subtree_names(snapshot, ref)) > own_names
+        named_inside = child or len(page.subtree_names(ref)) > own_names
         raise Deny("This is a submit button without a name (or named only from its icon or from the text inside it)"
                    + ("" if named_inside else ", and nothing inside it is named either") + ". If you have not "
                    "read this page with filter 'all' yet, call read_page alone with filter 'all' and the ref_id of its "
@@ -641,7 +644,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # The structure decides a form entry, not the model's reading of the lines around the control: a ±2 line window
     # cannot say what encloses what, and in the flattened interactive view a repeatable entry has no structure at all.
     # A field in the same container (or in the window, where there is no container) means the click removes an answer.
-    field = L.field_beside(snapshot, ref) if remove else None
+    field = page.field_beside(ref) if remove else None
     if field:
         raise Deny(f"'{name}' sits beside the form field '{field}', so it removes an answer. Do not click it. "
                    + park_order(ctx, tab, "If this is the step with the final button, stop here with status 'parked'."))
@@ -679,7 +682,7 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
         # `delete`: the word rule's own decision, so nothing downstream re-derives it from the name cut at 300.
         payload = {"name": name[:300], "role": role, "context": context[:600], "host": ctx.host(tab) or "unknown",
                    "filled": filled or ("unknown" if sticky else False), "widget": bool(widget), "icon": icon,
-                   "container": L.ancestor_names(snapshot, ref, " | ")[-300:], "delete": bool(remove),
+                   "container": page.ancestor_names(ref, " | ")[-300:], "delete": bool(remove),
                    **({"child": True} if child else {})}
         result = ctx.judged_click(payload)
         if result.get("verdict") != "allow":
@@ -698,8 +701,8 @@ def check_google_click(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     role = item.get("role") or ""
     if L.GOOGLE_CHALLENGE_RE.search(ctx.url(tab) or ""):
         raise Deny("Google asks for a password, a code or a check. Stop with status 'blocked'.")
-    refs = ctx.refs(tab)
-    inside = L.subtree_names(L.snapshot_text(ctx.run_dir, tab), ref)
+    refs = ctx.page(tab).refs
+    inside = ctx.page(tab).subtree_names(ref)
     if any(L.EMAIL_RE.search(n) for n in inside):
         # the account entry: the link that holds the email address, or the email text itself
         if ctx.counter(tab, "google_clicks") >= 1:
@@ -799,13 +802,13 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
             raise Deny(problem)
         if "…" in url:
             prefix = url.split("…")[0].rstrip("?")
-            full = {h for h in L.HREF_RE.findall(L.snapshot_text(ctx.run_dir, tab)) if h.startswith(prefix)}
+            full = {h for h in L.HREF_RE.findall(ctx.page(tab).text) if h.startswith(prefix)}
             if "://" not in prefix or len(full) != 1:
                 raise Deny("This link is shortened in your view. Read the link with read_page and its ref_id to see its full address.")
             url = full.pop()
             if L.url_problem(url) or not re.match(r"^https?://", url, re.I):
                 raise Deny("Navigate only to http or https addresses.")
-        if (ctx.entry(tab) or {}).get("sticky") and X.SUBMITTED.find(L.without_values(L.snapshot_text(ctx.run_dir, tab))):
+        if (ctx.entry(tab) or {}).get("sticky") and X.SUBMITTED.find(L.without_values(ctx.page(tab).text)):
             # /continue-applying: the candidate may have sent this application by hand and left the tab open
             raise Deny("This page says the application was sent. Do not start it again: stop with status 'blocked', "
                        "blocker 'already submitted'.")
@@ -835,7 +838,7 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
     if short == "file_upload":
         if google:
             raise Deny("No uploads on Google pages.")
-        problem = marker_problem(ctx.refs(tab).get(ti.get("ref") or "") or {})
+        problem = marker_problem(ctx.page(tab).refs.get(ti.get("ref") or "") or {})
         if problem:
             raise Deny(problem)
         expected = ctx.pdf_for(tab)
@@ -891,7 +894,7 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
                 return {**ti, "scale": 0.5}
             return None
         if action == "hover" and ti.get("ref"):
-            problem = marker_problem(ctx.refs(tab).get(ti["ref"]) or {})
+            problem = marker_problem(ctx.page(tab).refs.get(ti["ref"]) or {})
             if problem:
                 raise Deny(problem)
         if action in SAFE_COMPUTER:
@@ -915,7 +918,7 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
             if google or signin:
                 raise Deny("Do not type on Google pages.")
             text = str(ti.get("text") or "")
-            focused = ctx.refs(tab).get(ctx.focus_ref(tab) or "") or {}
+            focused = ctx.page(tab).refs.get(ctx.focus_ref(tab) or "") or {}
             # a line break is allowed in a multi-line text box only; a tab and every other control character never
             if L.CONTROL_CHAR_RE.search(text.replace("\n", "") if multiline_box(focused) else text):
                 raise Deny("No line breaks, tabs or other control characters in a type action (they go out as key presses), "
@@ -967,12 +970,12 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
             check_click_name(ctx, tab, ti["ref"], item)
             # a toggle of a cookie or consent dialog is no answer to the application
             answer = role in L.TICK_ROLES or role == "option" or (item.get("attrs") or {}).get("type") in ("checkbox", "radio")
-            if answer and not consent_banner(L.snapshot_text(ctx.run_dir, tab), ti["ref"], item.get("name") or ""):
+            if answer and not consent_banner(ctx.page(tab), ti["ref"], item.get("name") or ""):
                 ctx.mark_acted(tab)
             if role in L.TICK_ROLES:  # an answer given by a click is a fill
                 log_fill(ctx, tab, ti["ref"], item, item.get("name"))
             elif role == "option":  # the answer of the dropdown that was clicked open before
-                asked = ctx.refs(tab).get(ctx.focus_ref(tab) or "") or {}
+                asked = ctx.page(tab).refs.get(ctx.focus_ref(tab) or "") or {}
                 if asked.get("role") != "option" and asked and not L.is_search_field(asked):
                     log_fill(ctx, tab, ctx.focus_ref(tab), asked, item.get("name"))
             ctx.set_focus(tab, role, ti["ref"])
@@ -1393,11 +1396,11 @@ def check_progress(state: dict, short: str, ti: dict, text: str, page_saved: boo
     url = (state.get("tab_urls") or {}).get(tk, "")
 
     def fingerprint() -> str:
-        snap = L.snapshot_text(run_dir, tab_id)
-        return L.page_fingerprint(snap, url) if snap else ""
+        snap = S.snapshot_text(run_dir, tab_id)
+        return S.page_fingerprint(snap, url) if snap else ""
 
     def first_fill(ref: Optional[str]) -> bool:
-        item = L.snapshot_refs(run_dir, tab_id).get(ref or "", {})
+        item = S.snapshot_refs(run_dir, tab_id).get(ref or "", {})
         pair = [fingerprint(), item.get("name", ref or "")]
         if pair not in wd.get("fills", []):
             wd.setdefault("fills", []).append(pair)
@@ -1417,7 +1420,7 @@ def check_progress(state: dict, short: str, ti: dict, text: str, page_saved: boo
             return False
         ref = ti.get("ref")
         if ref:
-            item = L.snapshot_refs(run_dir, tab_id).get(ref, {})
+            item = S.snapshot_refs(run_dir, tab_id).get(ref, {})
             if item.get("role") in L.CHOICE_ROLES or item.get("role") == "menuitem":
                 pair = [fingerprint(), item.get("name", "")]
                 if pair not in wd.get("choices", []):
@@ -1805,49 +1808,6 @@ def guard(inp: dict) -> None:
 # --------------------------------------------------------------------------- snapshot
 
 
-def save_page(run_dir: Path, tab: Any, text: str, partial: bool) -> bool:
-    """Save a read_page result as the tab's page and refs. False for an error (nothing saved)."""
-    refs = L.parse_refs(text)
-    if not refs and "Tab Context:" not in text:
-        return False  # an error, not a page: keep the last page and its refs (a page without refs, such as "submitted", is saved)
-    path = L.snapshot_path(run_dir, tab)
-    old_refs = L.snapshot_refs(run_dir, tab)
-    questions = L.question_labels(text)
-    here = (L.page_url(text, tab) or "").split("#")[0]  # `inside` is carried within one page only
-    for ref, item in refs.items():
-        # a question learned from an "all" read survives a read without label lines, while the ref names the same element
-        before = old_refs.get(ref) or {}
-        if ref in questions:
-            item["label"] = questions[ref]
-        elif before.get("label") and (before.get("role"), before.get("name")) == (item["role"], item["name"]):
-            item["label"] = before["label"]
-        # a nameless button keeps its child names (LinkedIn's and Ashby's Submit): only an "all" read lists them, and
-        # the interactive read that ends a park has no lines inside a control. The finish gate reads them.
-        if not item["name"].strip() and item["role"] in L.CLICKABLE_ROLES:
-            inside = " ".join(L.subtree_names(text, ref))[:300]
-            if inside:
-                item["inside"], item["inside_url"] = inside, here
-            elif before.get("inside") and before.get("role") == item["role"] and not before.get("name") \
-                    and here and before.get("inside_url") == here:
-                # a click keeps the refs of the page before until the next read: the same ref on another page
-                # is another control
-                item["inside"], item["inside_url"] = before["inside"], here
-    if partial and path.exists():
-        # keep the whole page first: the labels and questions around a ref are looked up there (first match)
-        text = path.read_text(encoding="utf-8") + "\n" + text
-    else:
-        # a full read replaces the page: delete the old refs first, so that a failed write never leaves them to judge
-        # the clicks on the new page
-        L.refs_path(run_dir, tab).unlink(missing_ok=True)
-    L.write_text(path, text)
-    if partial:
-        merged = L.snapshot_refs(run_dir, tab)
-        merged.update(refs)
-        refs = merged
-    L.write_json(L.refs_path(run_dir, tab), refs)
-    return True
-
-
 def observe_tabs(state: dict, tabs: dict[int, dict], run_dir: Optional[Path] = None) -> bool:
     """Record the URL and title of every tab that a tool result lists. A tab whose title starts
     with "[AA from N]" (the helper extension) and that job tab N opened becomes its sign-in tab."""
@@ -1920,12 +1880,12 @@ def record_foreign(short: str, ti: dict, text: str) -> None:
     except (TypeError, ValueError):
         return
     if short in ("read_page", "find"):
-        refs = L.parse_refs(text)
+        refs = S.parse_refs(text)
         partial = short == "find" or bool(ti.get("ref_id"))
         if refs:
             L.save_foreign_refs(tab, refs, partial=partial)
         state = L.foreign_state(tab)
-        url = L.page_url(text, tab)
+        url = S.page_url(text, tab)
         new = {**state, **({"url": url} if url else {})}
         if not partial:
             new["used"] = False
@@ -1957,7 +1917,7 @@ def snapshot(inp: dict) -> None:
         changed = False
         page_saved = False
         if short == "read_page" and ti.get("tabId") is not None:
-            page_saved = save_page(run_dir, ti["tabId"], text, partial=bool(ti.get("ref_id")))
+            page_saved = S.save_page(run_dir, ti["tabId"], text, partial=bool(ti.get("ref_id")))
             if inp.get("agent_type") == L.WORKER:
                 compact = L.compact_page(text, ti.get("filter") or "interactive", cut_options=not ti.get("ref_id"))
                 if compact != text:
@@ -1989,14 +1949,13 @@ def snapshot(inp: dict) -> None:
             changed = True
         entry = state.get("tabs", {}).get(L.tab_key(ti["tabId"])) if page_saved else None
         if entry is not None:
-            if not entry.get("filled") and L.looks_like_form(L.snapshot_refs(run_dir, ti["tabId"])):
+            if not entry.get("filled") and L.looks_like_form(S.snapshot_refs(run_dir, ti["tabId"])):
                 # the tab shows an application form, also one that the site filled: Apply is final from now on
                 entry["filled"] = True
                 entry["filled_host"] = L.host_of(state["tab_urls"].get(L.tab_key(ti["tabId"])))
                 changed = True
             # a password field or a one-time-code ask (not sign-up words: a "Register" link is on many job pages)
-            if not entry.get("wall_seen") and L.wall_evidence(L.snapshot_text(run_dir, ti["tabId"]),
-                                                                L.snapshot_refs(run_dir, ti["tabId"]), signup=False):
+            if not entry.get("wall_seen") and S.wall_evidence(S.load(run_dir, ti["tabId"]), signup=False):
                 entry["wall_seen"] = True  # sticky on this host: a reload can replace this page before the report
                 entry["wall_host"] = L.host_of(state["tab_urls"].get(L.tab_key(ti["tabId"])))
                 changed = True
