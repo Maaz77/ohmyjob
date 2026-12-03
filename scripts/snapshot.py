@@ -15,6 +15,7 @@ purpose in which copy they take; each says so:
   last copy:    listbox_suggestion
 Two indent rules also stand side by side, and neither is a slip: `_indent` (aa_lib) counts spaces only, `_depth`
 counts any whitespace. Each reader keeps the rule it always had."""
+
 from __future__ import annotations
 
 import hashlib
@@ -123,8 +124,13 @@ def page_fingerprint(snapshot_text: str, url: str) -> str:
     parts = urlsplit(url or "")
     host_path = (parts.hostname or "") + (parts.path or "")
     refs = parse_refs(snapshot_text)
-    fields = sorted({item["name"] for item in refs.values()
-                     if item.get("role") in (L.TYPE_ROLES | L.TICK_ROLES) and item.get("name")})
+    fields = sorted(
+        {
+            item["name"]
+            for item in refs.values()
+            if item.get("role") in (L.TYPE_ROLES | L.TICK_ROLES) and item.get("name")
+        }
+    )
     headings = sorted({item["name"] for item in refs.values() if item.get("role") == "heading" and item.get("name")})
     blob = host_path + "\0" + "\0".join(fields) + "\0" + "\0".join(headings)
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()
@@ -259,13 +265,21 @@ class Snapshot:
         index = self._first(ref)
         if index is None:
             return None
-        parent = next((j for j in range(index - 1, -1, -1)
-                       if lines[j].strip() and L._indent(lines[j]) < L._indent(lines[index])), None)
+        parent = next(
+            (j for j in range(index - 1, -1, -1) if lines[j].strip() and L._indent(lines[j]) < L._indent(lines[index])),
+            None,
+        )
         if parent is None:
             picked = range(max(0, index - span), min(len(lines), index + span + 1))
         else:
-            end = next((j for j in range(parent + 1, len(lines))
-                        if lines[j].strip() and L._indent(lines[j]) <= L._indent(lines[parent])), len(lines))
+            end = next(
+                (
+                    j
+                    for j in range(parent + 1, len(lines))
+                    if lines[j].strip() and L._indent(lines[j]) <= L._indent(lines[parent])
+                ),
+                len(lines),
+            )
             picked = range(parent + 1, end)
         for j in picked:
             match = L.ELEMENT_RE.match(lines[j].rstrip())
@@ -323,21 +337,34 @@ class Snapshot:
             indent = L._indent(lines[j])
             match = L.ELEMENT_RE.match(lines[j].rstrip())
             name = line_name(lines[j])
-            if (match and match.group("role").lower() in ("dialog", "alertdialog")) or X.COOKIE.find(name) or X.CMP.find(name):
+            if (
+                (match and match.group("role").lower() in ("dialog", "alertdialog"))
+                or X.COOKIE.find(name)
+                or X.CMP.find(name)
+            ):
                 top = j
                 break
             if indent == 0:
                 break
         if top is None:
             return False
-        end = next((j for j in range(top + 1, len(lines))
-                    if lines[j].strip() and L._indent(lines[j]) <= L._indent(lines[top])), len(lines))
-        for other, item in parse_refs("\n".join(lines[top + 1:end])).items():
+        end = next(
+            (
+                j
+                for j in range(top + 1, len(lines))
+                if lines[j].strip() and L._indent(lines[j]) <= L._indent(lines[top])
+            ),
+            len(lines),
+        )
+        for other, item in parse_refs("\n".join(lines[top + 1 : end])).items():
             if other == ref:
                 continue
             role, name = item["role"], item["name"]
-            if role in L.TICK_ROLES or item["attrs"].get("type") in ("checkbox", "radio") \
-                    or role in L.CLICKABLE_ROLES - {"link"}:
+            if (
+                role in L.TICK_ROLES
+                or item["attrs"].get("type") in ("checkbox", "radio")
+                or role in L.CLICKABLE_ROLES - {"link"}
+            ):
                 return False
             if role == "link" and (X.PRIVATE.find(name) or X.CMP.find(name)):
                 return False
@@ -359,7 +386,7 @@ class Snapshot:
         for index in self._seen.get(ref, []):
             indent = _depth(lines[index])
             names = [line_name(lines[index])]
-            for line in lines[index + 1:]:
+            for line in lines[index + 1 :]:
                 if not line.strip() or _depth(line) <= indent:
                     break
                 names.append(line_name(line))
@@ -383,7 +410,7 @@ class Snapshot:
         if at is None or line_name(lines[at]) != name:
             return False
         inner = []
-        for line in lines[at + 1:]:
+        for line in lines[at + 1 :]:
             if not line.strip() or L._indent(line) <= L._indent(lines[at]):
                 break
             match = L.ELEMENT_RE.match(line.rstrip())
@@ -426,8 +453,9 @@ def load(run_dir: Path, tab: Any) -> Snapshot:
 def wall_evidence(page: Snapshot, signup: bool = True) -> bool:
     """The page asks for a password or a one-time code (a field or a heading), or, with `signup`, has sign-up words:
     evidence of an account wall. The sticky `wall_seen` uses signup=False: a "Register" link is on many job pages."""
-    if 'type="password"' in page.text or any((i.get("attrs") or {}).get("type") == "password"
-                                             for i in page.refs.values()):
+    if 'type="password"' in page.text or any(
+        (i.get("attrs") or {}).get("type") == "password" for i in page.refs.values()
+    ):
         return True
     for line in page.lines:
         if (CODE_FIELD_RE.match(line) and X.CODE_ASK.find(line)) or (signup and X.SIGNUP.find(line)):
@@ -487,8 +515,13 @@ def save_page(run_dir: Path, tab: Any, text: str, partial: bool) -> bool:
             inside = " ".join(page.subtree_names(ref))[:300]
             if inside:
                 item["inside"], item["inside_url"] = inside, here
-            elif before.get("inside") and before.get("role") == item["role"] and not before.get("name") \
-                    and here and before.get("inside_url") == here:
+            elif (
+                before.get("inside")
+                and before.get("role") == item["role"]
+                and not before.get("name")
+                and here
+                and before.get("inside_url") == here
+            ):
                 # a click keeps the refs of the page before until the next read: the same ref on another page
                 # is another control
                 item["inside"], item["inside_url"] = before["inside"], here

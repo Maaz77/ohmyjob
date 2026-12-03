@@ -136,15 +136,14 @@ fi
 WARM_PDF="$WORKSPACE/.ohmyjob/Template.warm.pdf"
 WARM_CV_PDF="$WORKSPACE/.ohmyjob/Template-CV.warm.pdf"
 warmup() {
-  local lua="$1" tmp out rc name
+  local lua="$1" tmp out name
   tmp="$(mktemp -d "$WORKSPACE/.ohmyjob/w.XXXXXX")" || return 1
   mkdir -p "$tmp/Default_Resume_Files"
   cp "$TEMPLATES/ohmyjob.json" "$tmp/ohmyjob.json"
   for name in Template Template-CV; do
     cp "$TEMPLATES/$name.yaml" "$tmp/Default_Resume_Files/$name.yaml"
-    rc=0
     out="$(OHMYJOB_WORKSPACE="$tmp" OHMYJOB_DATA="$DATA" OHMYJOB_LUALATEX="$lua" "$DATA/venv/bin/python" "$SCRIPTS/resume_build.py" build \
-           "$tmp/Default_Resume_Files/$name.yaml" --out "$tmp/$name.pdf" 2>&1)" || rc=$?
+           "$tmp/Default_Resume_Files/$name.yaml" --out "$tmp/$name.pdf" 2>&1)" || true
     case "$out" in
       "OK "*) ;;
       *) rm -rf "$tmp"; say "warm-up build of $name with ${lua:-lualatex}: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"

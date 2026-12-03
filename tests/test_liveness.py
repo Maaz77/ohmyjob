@@ -5,6 +5,7 @@ and "Quillon Systems" of the fictional Alex Example workspace), `fetch` is repla
 pj.py / aa.py in a subprocess whose `liveness.fetch` is a stub that answers from a JSON table (the same trick test_pj uses
 for the compile).
 """
+
 from __future__ import annotations
 
 import json
@@ -15,15 +16,14 @@ import sys
 import threading
 from pathlib import Path
 
+import liveness as LV
 import pytest
+from conftest import Env
+from liveness import Reply, Verdict
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
-sys.path.insert(0, str(SCRIPTS))
 PAGES = REPO / "tests" / "fixtures" / "liveness"
-
-import liveness as LV  # noqa: E402
-from liveness import Reply, Verdict  # noqa: E402
 
 LI = "https://www.linkedin.com/jobs/view/4399000001"
 LI_FINAL = "https://www.linkedin.com/jobs/view/operations-analyst-at-lumenfield-logistics-4399000001"
@@ -34,8 +34,12 @@ EMPLOYER = "https://careers.quillon.example/jobs/project-coordinator-48213"
 # through liveness.fetch: HTTP 200, no redirect. The Lever and Greenhouse pages answer a made-up posting id on a
 # public board (no known closed posting was available): see the audit in scripts/liveness.py.
 REAL_LINKEDIN = {"4453875402": "closed", "4454194482": "closed", "4467574932": "open", "4486909828": "open"}
-LINKEDIN_FILE = {"4453875402": "linkedin_closed_4453875402.html", "4454194482": "linkedin_closed_4454194482.html",
-                 "4467574932": "linkedin_open_4467574932.html", "4486909828": "linkedin_open_4486909828.html"}
+LINKEDIN_FILE = {
+    "4453875402": "linkedin_closed_4453875402.html",
+    "4454194482": "linkedin_closed_4454194482.html",
+    "4467574932": "linkedin_open_4467574932.html",
+    "4486909828": "linkedin_open_4486909828.html",
+}
 CLOSED_ID, OPEN_ID = "4453875402", "4467574932"
 LEVER_ID = "00000000-0000-4000-8000-000000000000"
 LEVER = f"https://jobs.lever.co/palantir/{LEVER_ID}"  # recorded: HTTP 404
@@ -83,7 +87,9 @@ def test_a_description_that_says_no_longer_accepting_applications_is_not_closed(
     body = page(LINKEDIN_FILE[OPEN_ID])
     marker = '<div class="show-more-less-html__markup'
     assert marker in body
-    injected = body.replace(marker, "<p>We are no longer accepting applications from recruitment agencies.</p>" + marker, 1)
+    injected = body.replace(
+        marker, "<p>We are no longer accepting applications from recruitment agencies.</p>" + marker, 1
+    )
     injected = injected.replace("</section>", "<p>No longer accepting applications</p></section>", 1)
     assert injected.lower().count("no longer accepting applications") == 2
     assert LV.classify(li_url(OPEN_ID), li_reply(OPEN_ID, injected)) == Verdict("open", "ok")
@@ -92,7 +98,9 @@ def test_a_description_that_says_no_longer_accepting_applications_is_not_closed(
 def test_markup_of_the_banner_quoted_inside_a_description_is_not_closed():
     body = page(LINKEDIN_FILE[OPEN_ID])
     quoted = '&lt;figcaption class="closed-job__flavor--closed"&gt;No longer accepting applications&lt;/figcaption&gt;'
-    injected = body.replace('<div class="show-more-less-html__markup', f"<p>{quoted}</p>" + '<div class="show-more-less-html__markup', 1)
+    injected = body.replace(
+        '<div class="show-more-less-html__markup', f"<p>{quoted}</p>" + '<div class="show-more-less-html__markup', 1
+    )
     assert quoted in injected and LV.classify(li_url(OPEN_ID), li_reply(OPEN_ID, injected)).outcome == "open"
 
 
@@ -107,8 +115,14 @@ def test_both_the_banner_element_and_its_words_are_needed():
     assert LV.classify(li_url(CLOSED_ID), li_reply(CLOSED_ID, body)).outcome == "closed"
 
 
-@pytest.mark.parametrize("final", ["https://www.linkedin.com/signup/cold-join", "https://www.linkedin.com/authwall?x=1",
-                                   "https://www.linkedin.com/uas/login"])
+@pytest.mark.parametrize(
+    "final",
+    [
+        "https://www.linkedin.com/signup/cold-join",
+        "https://www.linkedin.com/authwall?x=1",
+        "https://www.linkedin.com/uas/login",
+    ],
+)
 def test_linkedin_sign_in_wall_is_unknown_even_when_its_page_says_closed(final):
     """The wall page is constructed (LinkedIn answered the real fetches without one); it carries the closed banner on purpose."""
     out = LV.classify(LI, Reply(200, final, page("linkedin_signup_wall.html")))
@@ -119,12 +133,19 @@ def test_linkedin_sign_in_wall_is_unknown_even_when_its_page_says_closed(final):
 @pytest.mark.parametrize("status", [999, 429, 403, 401, 404, 410, 500, 503])
 def test_linkedin_refused_or_odd_status_is_unknown_never_closed(status):
     """LinkedIn rate-limits: a refusal is doubt. Not even 404 or 410 counts as closed there, whatever the body says."""
-    assert LV.classify(li_url(CLOSED_ID), Reply(status, li_url(CLOSED_ID), page(LINKEDIN_FILE[CLOSED_ID]))).outcome == "unknown"
+    assert (
+        LV.classify(li_url(CLOSED_ID), Reply(status, li_url(CLOSED_ID), page(LINKEDIN_FILE[CLOSED_ID]))).outcome
+        == "unknown"
+    )
 
 
 def test_linkedin_redirect_off_the_job_page_is_unknown():
-    assert LV.classify(LI, Reply(200, "https://www.linkedin.com/jobs/search/?keywords=x", page(LINKEDIN_FILE[CLOSED_ID]))) \
-        .outcome == "unknown"
+    assert (
+        LV.classify(
+            LI, Reply(200, "https://www.linkedin.com/jobs/search/?keywords=x", page(LINKEDIN_FILE[CLOSED_ID]))
+        ).outcome
+        == "unknown"
+    )
 
 
 # --------------------------------------------------------------------------- the classifier: other hosts
@@ -142,17 +163,24 @@ def test_lever_three_outcomes():
 
 def test_lever_404_needs_a_posting_address_on_lever():
     """A 404 on the board page, on a look-alike host or on a non-posting path is not evidence."""
-    for url in ("https://jobs.lever.co/palantir", "https://jobs.lever.co/palantir/not-an-id",
-                f"https://notlever.co/palantir/{LEVER_ID}", f"https://lever.co.evil.example/palantir/{LEVER_ID}"):
+    for url in (
+        "https://jobs.lever.co/palantir",
+        "https://jobs.lever.co/palantir/not-an-id",
+        f"https://notlever.co/palantir/{LEVER_ID}",
+        f"https://lever.co.evil.example/palantir/{LEVER_ID}",
+    ):
         assert LV.classify(url, Reply(404, url, page("lever_404.html"))).outcome == "unknown", url
     eu = f"https://jobs.eu.lever.co/palantir/{LEVER_ID}"
     assert LV.classify(eu, Reply(404, eu, page("lever_404.html"))).outcome == "closed"
 
 
 def test_greenhouse_three_outcomes():
-    assert LV.classify(GREENHOUSE, Reply(200, GREENHOUSE_MOVED, page("greenhouse_error_board_discord.html"))) \
-        == Verdict("closed", "greenhouse-closed-redirect")
-    assert LV.classify(GREENHOUSE_OPEN, Reply(200, GREENHOUSE_OPEN, page("greenhouse_open_discord.html"))) == Verdict("open", "ok")
+    assert LV.classify(
+        GREENHOUSE, Reply(200, GREENHOUSE_MOVED, page("greenhouse_error_board_discord.html"))
+    ) == Verdict("closed", "greenhouse-closed-redirect")
+    assert LV.classify(GREENHOUSE_OPEN, Reply(200, GREENHOUSE_OPEN, page("greenhouse_open_discord.html"))) == Verdict(
+        "open", "ok"
+    )
     assert LV.classify(GREENHOUSE, Reply(503, GREENHOUSE, "")).outcome == "unknown"
     assert LV.classify(GREENHOUSE, Reply(200, "https://job-boards.greenhouse.io/login", "")).outcome == "unknown"
 
@@ -164,8 +192,13 @@ def test_greenhouse_redirect_needs_a_posting_address_and_the_error_flag():
     assert LV.classify(GREENHOUSE, Reply(200, board, page("greenhouse_error_board_discord.html"))).outcome == "open"
     assert LV.classify(GREENHOUSE, Reply(200, GREENHOUSE + "?error=true", "")).outcome == "open"
     # the board that sends a missing id to the company's own site: left alone (observed for another real board)
-    assert LV.classify("https://boards.greenhouse.io/figma/jobs/1234567",
-                       Reply(200, "https://www.figma.com/careers/", "<h1>Careers</h1>")).outcome == "unknown"
+    assert (
+        LV.classify(
+            "https://boards.greenhouse.io/figma/jobs/1234567",
+            Reply(200, "https://www.figma.com/careers/", "<h1>Careers</h1>"),
+        ).outcome
+        == "unknown"
+    )
     fake = "https://greenhouse.io.evil.example/discord/jobs/1234567"
     assert LV.classify(fake, Reply(200, "https://greenhouse.io.evil.example/discord?error=true", "")).outcome == "open"
 
@@ -178,8 +211,10 @@ def test_410_is_closed_on_any_host_but_404_is_not():
 
 def test_words_on_a_page_are_never_evidence_on_another_host():
     """No text rule exists for other hosts: pages that say closed in their headings, title or text stay open."""
-    says = ('<html><head><title>This job is no longer available</title></head><body><h1>No longer accepting applications</h1>'
-            "<h2>The position has been filled</h2><p>This job has expired and is closed.</p></body></html>")
+    says = (
+        "<html><head><title>This job is no longer available</title></head><body><h1>No longer accepting applications</h1>"
+        "<h2>The position has been filled</h2><p>This job has expired and is closed.</p></body></html>"
+    )
     assert LV.classify(EMPLOYER, Reply(200, EMPLOYER, says)) == Verdict("open", "ok")
     assert LV.classify(LEVER_OPEN, Reply(200, LEVER_OPEN, says)).outcome == "open"
     assert LV.classify(GREENHOUSE_OPEN, Reply(200, GREENHOUSE_OPEN, says)).outcome == "open"
@@ -192,7 +227,9 @@ def test_other_host_refusals_are_unknown(status):
 
 def test_sign_in_wall_and_redirect_to_another_site_are_unknown():
     for final in ("https://careers.quillon.example/login?next=/jobs/1", "https://sso.other.example/start"):
-        assert LV.classify(EMPLOYER, Reply(410, final, "")).outcome == "unknown"  # even a 410 behind a wall or another site
+        assert (
+            LV.classify(EMPLOYER, Reply(410, final, "")).outcome == "unknown"
+        )  # even a 410 behind a wall or another site
     assert LV.classify(LEVER, Reply(404, "https://jobs.lever.co/sign-in", "")).outcome == "unknown"
 
 
@@ -204,7 +241,10 @@ def test_a_page_that_cannot_be_read_is_not_closed():
 def test_the_closed_note_names_the_closing_and_the_date():
     for code in LV.CLOSED_TEXT:
         text = LV.note(code, "2026-11-13")
-        assert text.startswith("Deleted 2026-11-13: posting closed (liveness check 2026-11-13: ") and LV.CLOSED_TEXT[code] in text
+        assert (
+            text.startswith("Deleted 2026-11-13: posting closed (liveness check 2026-11-13: ")
+            and LV.CLOSED_TEXT[code] in text
+        )
 
 
 # --------------------------------------------------------------------------- check(): outcomes, politeness, deadline
@@ -243,7 +283,9 @@ def test_the_three_outcomes_for_linkedin_and_another_host(quick, monkeypatch):
         "https://www.linkedin.com/jobs/view/4399000003": TimeoutError("timed out"),
         LEVER: Reply(404, LEVER, page("lever_404.html")),
         LEVER_OPEN: Reply(200, LEVER_OPEN, page("lever_open_palantir.html")),
-        f"https://jobs.lever.co/palantir/{'1' * 8}-1111-4111-8111-{'1' * 12}": Reply(200, "https://jobs.lever.co/sign-in", "<h1>Sign in</h1>"),
+        f"https://jobs.lever.co/palantir/{'1' * 8}-1111-4111-8111-{'1' * 12}": Reply(
+            200, "https://jobs.lever.co/sign-in", "<h1>Sign in</h1>"
+        ),
     }
     stub(monkeypatch, answers)
     jobs = [(f"k{i}", url) for i, url in enumerate(answers)]
@@ -318,8 +360,16 @@ def test_the_time_budget_ends_the_check_and_the_rest_is_unknown(quick, monkeypat
 
 
 def test_addresses_that_are_not_a_named_http_site_are_never_fetched(quick, monkeypatch):
-    bad = ["file:///etc/passwd", "http://127.0.0.1/admin", "http://localhost/x", "https://10.0.0.1/jobs/1",
-           "ftp://careers.quillon.example/x", "https://user:pw@careers.quillon.example/x", "", "not a url"]
+    bad = [
+        "file:///etc/passwd",
+        "http://127.0.0.1/admin",
+        "http://localhost/x",
+        "https://10.0.0.1/jobs/1",
+        "ftp://careers.quillon.example/x",
+        "https://user:pw@careers.quillon.example/x",
+        "",
+        "not a url",
+    ]
     asked = stub(monkeypatch, {})
     out = LV.check([(str(i), u) for i, u in enumerate(bad)])
     assert asked == [] and {v.code for v in out.values()} == {"bad-url"}
@@ -380,7 +430,7 @@ def test_fetch_uses_the_scrapers_session_headers_and_a_timeout(monkeypatch):
 
 # --------------------------------------------------------------------------- the call sites, in a subprocess
 
-STUB_RUNNER = '''import json, sys
+STUB_RUNNER = """import json, sys
 import liveness
 from liveness import Reply
 table = json.load(open(sys.argv[2], encoding="utf-8"))
@@ -396,7 +446,7 @@ liveness.fetch = fake
 liveness.PAUSE_SECONDS = liveness.PAUSE_LINKEDIN_SECONDS = 0
 import importlib
 importlib.import_module(sys.argv[1]).main(sys.argv[3:])
-'''
+"""
 
 
 class Site:
@@ -411,8 +461,10 @@ class Site:
             self.env.pop(name, None)
 
     def serve(self, table: dict) -> None:
-        self.table.write_text(json.dumps({u: {**a, "page": str(PAGES / a["page"])} if "page" in a else a
-                                          for u, a in table.items()}), encoding="utf-8")
+        self.table.write_text(
+            json.dumps({u: {**a, "page": str(PAGES / a["page"])} if "page" in a else a for u, a in table.items()}),
+            encoding="utf-8",
+        )
         Path(str(self.table) + ".calls").unlink(missing_ok=True)
 
     def calls(self) -> list[str]:
@@ -420,8 +472,13 @@ class Site:
         return log.read_text(encoding="utf-8").split() if log.exists() else []
 
     def run(self, module: str, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(self.tmp / "runner.py"), module, str(self.table), *args],
-                              capture_output=True, text=True, env=self.env, cwd=self.root)
+        return subprocess.run(
+            [sys.executable, str(self.tmp / "runner.py"), module, str(self.table), *args],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            cwd=self.root,
+        )
 
 
 def tracker_rows(root: Path) -> dict:
@@ -442,17 +499,18 @@ OPEN_EMPLOYER = {"status": 200, "page": "lever_open_palantir.html"}
 @pytest.fixture
 def prep(workspace, tmp_path):
     """Two jobs of the fixture workspace at Found, a tracker, and both resume PDFs the screening needs."""
-    sys.path.insert(0, str(REPO / "tests"))
-    import test_pj
-
-    env = test_pj.Env(workspace, tmp_path)
+    env = Env(workspace, tmp_path)
     env.folder(LUMEN, "Lumenfield Logistics", "Operations Analyst")
     env.row(LUMEN, "Lumenfield Logistics", "Operations Analyst", "Found")
     env.folder(QUILLON, "Quillon Systems", "Project Coordinator", url=QUILLON_JOB)
     env.row(QUILLON, "Quillon Systems", "Project Coordinator", "Found", url=QUILLON_JOB)
     md = next((workspace / "Applications").glob(f"{QUILLON}_*")) / "job.md"
-    md.write_text(md.read_text(encoding="utf-8").replace(f"- Job URL: {QUILLON_JOB}\n",
-                                                         f"- Job URL: {QUILLON_JOB}\n- Apply URL: {QUILLON_APPLY}\n"), encoding="utf-8")
+    md.write_text(
+        md.read_text(encoding="utf-8").replace(
+            f"- Job URL: {QUILLON_JOB}\n", f"- Job URL: {QUILLON_JOB}\n- Apply URL: {QUILLON_APPLY}\n"
+        ),
+        encoding="utf-8",
+    )
     site = Site(workspace, tmp_path)
     site.env["PYTHONPATH"] = f"{env.fakedir}{os.pathsep}{SCRIPTS}"
     return site, env
@@ -468,13 +526,17 @@ def test_prep_start_deletes_a_closed_found_job_before_any_worker_and_lists_it(pr
     site.serve({LI: CLOSED_LI, QUILLON_APPLY: OPEN_EMPLOYER})
     start = start_json(site.run("pj", "start"))
     assert (start["screen"], start["build"]) == (1, 0)  # one worker for the open job, none for the closed one
-    assert len(start["deleted"]) == 1 and start["deleted"][0].startswith("Lumenfield Logistics | Operations Analyst: Deleted ")
+    assert len(start["deleted"]) == 1 and start["deleted"][0].startswith(
+        "Lumenfield Logistics | Operations Analyst: Deleted "
+    )
     assert "posting closed" in start["deleted"][0] and "liveness check" in start["deleted"][0]
     row = tracker_rows(site.root)[LUMEN]
     assert row["Status"] == "Deleted" and "posting closed" in row["Notes"] and "liveness check 20" in row["Notes"]
     assert not list((site.root / "Applications").glob(f"{LUMEN}_*"))  # folder gone, after the row was saved
     assert tracker_rows(site.root)[QUILLON]["Status"] == "Found"
-    assert [w[0] for w in env.workers(env.pj("assign-screen", env=site.env))] == [QUILLON]  # no brief for the closed job
+    assert [w[0] for w in env.workers(env.pj("assign-screen", env=site.env))] == [
+        QUILLON
+    ]  # no brief for the closed job
     summary = env.pj("end", env=site.env)
     assert "- START Lumenfield Logistics | Operations Analyst: Deleted " in summary
     assert "Deletion check OK" in summary and "Folder check OK" in summary
@@ -491,8 +553,9 @@ def test_prep_start_checks_the_apply_url_when_a_job_has_one(prep):
 
 def test_prep_start_keeps_a_job_whose_check_timed_out_or_hit_a_sign_in_wall(prep):
     site, _env = prep
-    site.serve({LI: {"raise": "timed out"},
-                QUILLON_APPLY: {"status": 410, "url": "https://careers.quillon.example/sign-in"}})
+    site.serve(
+        {LI: {"raise": "timed out"}, QUILLON_APPLY: {"status": 410, "url": "https://careers.quillon.example/sign-in"}}
+    )
     start = start_json(site.run("pj", "start"))
     assert (start["screen"], start["build"], start["deleted"]) == (2, 0, [])
     rows = tracker_rows(site.root)
@@ -517,12 +580,26 @@ def test_prep_start_deletes_a_closed_matched_job_with_its_yaml(prep):
 
 def test_prep_start_does_not_check_a_job_it_just_dropped_as_a_duplicate(prep):
     site, env = prep
-    env.folder("4399000002", "Lumenfield Logistics", "Operations Analyst-copy", url="https://www.linkedin.com/jobs/view/4399000002")
-    env.row("4399000002", "Lumenfield Logistics", "Operations Analyst", "Found", url="https://www.linkedin.com/jobs/view/4399000002")
+    env.folder(
+        "4399000002",
+        "Lumenfield Logistics",
+        "Operations Analyst-copy",
+        url="https://www.linkedin.com/jobs/view/4399000002",
+    )
+    env.row(
+        "4399000002",
+        "Lumenfield Logistics",
+        "Operations Analyst",
+        "Found",
+        url="https://www.linkedin.com/jobs/view/4399000002",
+    )
     site.serve({LI: OPEN_LI, "https://www.linkedin.com/jobs/view/4399000002": OPEN_LI, QUILLON_APPLY: OPEN_EMPLOYER})
     start_json(site.run("pj", "start"))
     dup = "https://www.linkedin.com/jobs/view/4399000002"
-    assert tracker_rows(site.root)["4399000002"]["Status"] == "Deleted" and "duplicate" in tracker_rows(site.root)["4399000002"]["Notes"]
+    assert (
+        tracker_rows(site.root)["4399000002"]["Status"] == "Deleted"
+        and "duplicate" in tracker_rows(site.root)["4399000002"]["Notes"]
+    )
     assert dup not in site.calls() and LI in site.calls()
 
 
@@ -545,8 +622,15 @@ def apply(workspace, tmp_path):
         (job / "Alex_Example_Resume.pdf").write_bytes(b"%PDF-1.4\n% test resume\n")
         company, role = job.name.split("_")[1:]
         url = LI if job.name.startswith(LUMEN) else QUILLON_JOB
-        tr.add_row({"Job URL": url, "Status": "Resume Built", "Company": company.replace("-", " "),
-                    "Job Title": role.replace("-", " "), "Location": "Berlin, Germany"})
+        tr.add_row(
+            {
+                "Job URL": url,
+                "Status": "Resume Built",
+                "Company": company.replace("-", " "),
+                "Job Title": role.replace("-", " "),
+                "Location": "Berlin, Germany",
+            }
+        )
     tr.save()
     return Site(workspace, tmp_path)
 
@@ -559,7 +643,9 @@ def test_apply_start_deletes_a_closed_resume_built_job_without_a_tab_and_lists_i
     assert start["linkedin_sign_in_check"] is False  # the closed LinkedIn job no longer asks for the sign-in check
     row = tracker_rows(apply.root)[LUMEN]
     assert row["Status"] == "Deleted" and "posting closed" in row["Notes"] and "liveness check 20" in row["Notes"]
-    assert not list((apply.root / "Applications").glob(f"{LUMEN}_*"))  # a folder with a built PDF goes too, after the save
+    assert not list(
+        (apply.root / "Applications").glob(f"{LUMEN}_*")
+    )  # a folder with a built PDF goes too, after the save
     state = json.loads(next((apply.root / ".ohmyjob" / "run" / "apply").glob("*/state.json")).read_text())
     assert list(state["jobs"]) == [j["folder"] for j in start["jobs"]]  # no tab, no brief, no worker for the closed job
     out = apply.run("aa", "finish")

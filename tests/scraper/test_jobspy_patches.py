@@ -8,6 +8,7 @@
 3. The search term tag on JobSpy's progress log lines was cosmetic (a log format of the old app); this script runs
    JobSpy with verbose=0 and prints its own summary, so it is not kept.
 """
+
 import logging
 
 from bs4 import BeautifulSoup

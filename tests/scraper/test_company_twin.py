@@ -1,4 +1,5 @@
 """Company names, filters, cross-board twins, folder names and job.md."""
+
 from datetime import date, timedelta
 
 import pytest
@@ -7,13 +8,32 @@ import aa_lib as L
 import scrape_core as C
 
 
-@pytest.mark.parametrize("name,expected", [
-    ("Acme Inc.", "acme"), ("Acme, LLC", "acme"), ("Acme Ltd", "acme"), ("Acme Limited", "acme"),
-    ("Acme GmbH", "acme"), ("Acme GmbH & Co. KG", "acme"), ("Acme AG", "acme"), ("Acme S.A.", "acme"),
-    ("Acme B.V.", "acme"), ("Acme N.V.", "acme"), ("Acme AB", "acme"), ("Acme AS", "acme"), ("Acme Oy", "acme"),
-    ("Acme Pty Ltd", "acme"), ("Acme SAS", "acme"), ("Acme Corp.", "acme"), ("The Acme Group", "acme"),
-    ("Café Müller GmbH", "cafe muller"), ("AS", "as"), ("Ltd", "ltd"), ("Zoë  Systems", "zoe systems"),
-])
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("Acme Inc.", "acme"),
+        ("Acme, LLC", "acme"),
+        ("Acme Ltd", "acme"),
+        ("Acme Limited", "acme"),
+        ("Acme GmbH", "acme"),
+        ("Acme GmbH & Co. KG", "acme"),
+        ("Acme AG", "acme"),
+        ("Acme S.A.", "acme"),
+        ("Acme B.V.", "acme"),
+        ("Acme N.V.", "acme"),
+        ("Acme AB", "acme"),
+        ("Acme AS", "acme"),
+        ("Acme Oy", "acme"),
+        ("Acme Pty Ltd", "acme"),
+        ("Acme SAS", "acme"),
+        ("Acme Corp.", "acme"),
+        ("The Acme Group", "acme"),
+        ("Café Müller GmbH", "cafe muller"),
+        ("AS", "as"),
+        ("Ltd", "ltd"),
+        ("Zoë  Systems", "zoe systems"),
+    ],
+)
 def test_company_key_strips_legal_suffixes(name, expected):
     assert C.company_key(name) == expected
 
@@ -46,11 +66,19 @@ def test_filters_are_empty_by_default_and_work():
     none = C.Filters({}, lemmas)
     assert none.reason({"title": "Staff Nurse", "company": "X", "job_level": "Director"}) is None
     assert none.excluded_company("Anyone") is None
-    f = C.Filters({"exclude_companies": ["Example Staffing"], "exclude_seniority_level": ["director", "intern"],
-                   "filter_title_terms": ["sales"]}, lemmas)
+    f = C.Filters(
+        {
+            "exclude_companies": ["Example Staffing"],
+            "exclude_seniority_level": ["director", "intern"],
+            "filter_title_terms": ["sales"],
+        },
+        lemmas,
+    )
     assert f.excluded_company("Example Staffing GmbH") == "Example Staffing"
     assert f.reason({"title": "Director of Operations", "company": "A"}) == "level"
-    assert f.reason({"title": "Analyst", "company": "A", "job_level": "Internship"}) is None  # "intern" is not "internship"
+    assert (
+        f.reason({"title": "Analyst", "company": "A", "job_level": "Internship"}) is None
+    )  # "intern" is not "internship"
     assert f.reason({"title": "Analyst Intern (m/f/d)", "company": "A"}) == "level"
     assert f.reason({"title": "Sales Analyst", "company": "A"}) == "term"
     assert f.reason({"title": "Salesforce Analyst", "company": "A"}) is None
@@ -75,7 +103,10 @@ def test_google_term_follows_recency():
 
 
 def test_folder_name_follows_the_fixture_pattern():
-    assert C.folder_name("4399000001", "Lumenfield Logistics", "Operations Analyst") == "4399000001_Lumenfield-Logistics_Operations-Analyst"
+    assert (
+        C.folder_name("4399000001", "Lumenfield Logistics", "Operations Analyst")
+        == "4399000001_Lumenfield-Logistics_Operations-Analyst"
+    )
     assert C.folder_name("9123", "Café / Ünï", "") == "9123_Café-Ünï_Unknown"  # accents stay, path characters go
     assert C.folder_name("1", "Acme", 'Dev (m/w/d): "Core"') == "1_Acme_Dev-(mwd)-Core"
     assert len(C.folder_name("9123", "x" * 300, "y" * 90).encode()) <= 200
@@ -83,12 +114,20 @@ def test_folder_name_follows_the_fixture_pattern():
 
 
 def test_job_md_is_read_by_the_other_tools():
-    text = C.job_md({
-        "title": "Data Analyst: Growth", "company": "Acme", "url": "https://x.example/jobs/1?id=2",
-        "apply_url": "https://careers.acme.example/42", "source": "indeed", "found": "2026-11-03 09:00",
-        "posted": "2026-11-02", "location": "Berlin, Germany", "employment": "Full-time",
-        "description": "Intro\n# Not a section\n## Neither\nWhat you do:\n- a thing",
-    })
+    text = C.job_md(
+        {
+            "title": "Data Analyst: Growth",
+            "company": "Acme",
+            "url": "https://x.example/jobs/1?id=2",
+            "apply_url": "https://careers.acme.example/42",
+            "source": "indeed",
+            "found": "2026-11-03 09:00",
+            "posted": "2026-11-02",
+            "location": "Berlin, Germany",
+            "employment": "Full-time",
+            "description": "Intro\n# Not a section\n## Neither\nWhat you do:\n- a thing",
+        }
+    )
     ov = L.job_overview(text)
     assert ov["Job Title"] == "Data Analyst: Growth" and ov["Job URL"] == "https://x.example/jobs/1?id=2"
     assert ov["Apply URL"] == "https://careers.acme.example/42" and ov["Source"] == "indeed"
@@ -97,15 +136,40 @@ def test_job_md_is_read_by_the_other_tools():
     body = L.job_description(text)
     assert "What you do:" in body and "### Not a section" in body and "#### Neither" in body
     titles = [t for _l, t, _s, _e in L.md_sections(text)]
-    assert titles == ["Job Discovery & Scoring", "1. Overview", "2. Job Description", "Not a section", "Neither",
-                      "3. Match Reasoning and Discussions", "Why Matched?", "Gaps?"]
+    assert titles == [
+        "Job Discovery & Scoring",
+        "1. Overview",
+        "2. Job Description",
+        "Not a section",
+        "Neither",
+        "3. Match Reasoning and Discussions",
+        "Why Matched?",
+        "Gaps?",
+    ]
     bare = C.job_md({"title": "t", "company": "c", "url": "https://u", "source": "s", "found": "f"})
     assert "- Apply URL:" not in bare and "- Listed via:" not in bare
     ov = L.job_overview(bare)
-    assert (ov["Date Posted"], ov["Location"], ov["Employment type"]) == ("Not available", "Not specified", "Not specified")
+    assert (ov["Date Posted"], ov["Location"], ov["Employment type"]) == (
+        "Not available",
+        "Not specified",
+        "Not specified",
+    )
     assert "No description available." in L.job_description(bare)
-    assert L.job_overview(C.job_md({"title": "t", "company": "c", "url": "https://u", "source": "freehire", "found": "f",
-                                    "listed_via": "greenhouse"}))["Listed via"] == "greenhouse"
+    assert (
+        L.job_overview(
+            C.job_md(
+                {
+                    "title": "t",
+                    "company": "c",
+                    "url": "https://u",
+                    "source": "freehire",
+                    "found": "f",
+                    "listed_via": "greenhouse",
+                }
+            )
+        )["Listed via"]
+        == "greenhouse"
+    )
 
 
 def test_lemmas_use_the_accented_word():
@@ -136,7 +200,10 @@ def test_exact_index_entries_do_not_use_the_empty_location_wildcard():
 
 
 def test_canonical_linkedin():
-    assert C.canonical_linkedin("https://de.linkedin.com/jobs/view/data-analyst-at-acme-123?x=1") == "https://de.linkedin.com/jobs/view/123"
+    assert (
+        C.canonical_linkedin("https://de.linkedin.com/jobs/view/data-analyst-at-acme-123?x=1")
+        == "https://de.linkedin.com/jobs/view/123"
+    )
     assert C.canonical_linkedin("https://www.linkedin.com/jobs/view/123") == "https://www.linkedin.com/jobs/view/123"
     assert C.canonical_linkedin("https://example.com/jobs/view/a-123") == "https://example.com/jobs/view/a-123"
 
@@ -147,25 +214,33 @@ def test_exclusions_match_whole_words_not_lemmas():
     assert f.reason({"title": "Staff Analyst"}) == "level"
 
 
-@pytest.mark.parametrize("title, description, why", [
-    ("Data Analyst", "Great role. Contact our HR manager on Telegram @hr_jobs to start.", "off-platform contact"),
-    ("Data Entry Clerk", "A one-time training fee of $50 is required.", "asks the applicant for money"),
-    ("Remote Assistant", "You will deposit a check and forward the balance.", "check or crypto payment"),
-    ("Sales Rep", "This is a commission-only role. Be your own boss!", "commission-only or MLM"),
-    ("Sales Rep", "Earn up to $2,000 per week from home.", "commission-only or MLM"),
-    ("Analyst", "To apply, send your CV to hiring.team@gmail.com", "apply through a personal email"),
-    ("$$ EASY MONEY $$", "Real job.", "junk title"),
-    ("Data Analyst 🚀🔥", "Real job.", "junk title"),
-])
+@pytest.mark.parametrize(
+    "title, description, why",
+    [
+        ("Data Analyst", "Great role. Contact our HR manager on Telegram @hr_jobs to start.", "off-platform contact"),
+        ("Data Entry Clerk", "A one-time training fee of $50 is required.", "asks the applicant for money"),
+        ("Remote Assistant", "You will deposit a check and forward the balance.", "check or crypto payment"),
+        ("Sales Rep", "This is a commission-only role. Be your own boss!", "commission-only or MLM"),
+        ("Sales Rep", "Earn up to $2,000 per week from home.", "commission-only or MLM"),
+        ("Analyst", "To apply, send your CV to hiring.team@gmail.com", "apply through a personal email"),
+        ("$$ EASY MONEY $$", "Real job.", "junk title"),
+        ("Data Analyst 🚀🔥", "Real job.", "junk title"),
+    ],
+)
 def test_junk_postings_are_flagged(title, description, why):
     assert C.junk_reason({"title": title, "description": description}) == why
 
 
-@pytest.mark.parametrize("description", [
-    "", None, "Do the work.\nBring SQL.",
-    "Build dashboards for our WhatsApp Business API team. Salary 60k plus commission. We pay for training and equipment.",
-    "Send your application to jobs@acme.com. We run a background check.",
-    "Day rate of £500 per day. Work from home two days a week.",
-])
+@pytest.mark.parametrize(
+    "description",
+    [
+        "",
+        None,
+        "Do the work.\nBring SQL.",
+        "Build dashboards for our WhatsApp Business API team. Salary 60k plus commission. We pay for training and equipment.",
+        "Send your application to jobs@acme.com. We run a background check.",
+        "Day rate of £500 per day. Work from home two days a week.",
+    ],
+)
 def test_real_postings_are_not_junk(description):
     assert C.junk_reason({"title": "Senior Data Analyst (m/w/d)", "description": description}) is None

@@ -1,5 +1,6 @@
 """scripts/pii_gate.sh: searches contents and file names, skips only the root's .git/.venv/tmp and the caches, and
 refuses to run without ripgrep."""
+
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,8 +23,13 @@ def repo(tmp_path):
 
 def gate(repo, path_env=None):
     env = {"PATH": path_env if path_env is not None else f"{Path(shutil.which('rg')).parent}:/usr/bin:/bin"}
-    return subprocess.run(["bash", str(repo / "scripts" / "pii_gate.sh"), str(repo.parent / "terms.txt")],
-                          capture_output=True, text=True, env=env, timeout=60)
+    return subprocess.run(
+        ["bash", str(repo / "scripts" / "pii_gate.sh"), str(repo.parent / "terms.txt")],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
 
 
 def test_a_clean_repo_passes(repo):
@@ -67,8 +73,13 @@ def test_without_ripgrep_it_exits_2_and_names_it(repo, tmp_path):
     empty.mkdir()
     for tool in ("grep", "mktemp", "rm", "dirname", "sed"):
         (empty / tool).symlink_to(shutil.which(tool))
-    proc = subprocess.run([bash, str(repo / "scripts" / "pii_gate.sh"), str(repo.parent / "terms.txt")],
-                          capture_output=True, text=True, env={"PATH": str(empty)}, timeout=60)
+    proc = subprocess.run(
+        [bash, str(repo / "scripts" / "pii_gate.sh"), str(repo.parent / "terms.txt")],
+        capture_output=True,
+        text=True,
+        env={"PATH": str(empty)},
+        timeout=60,
+    )
     assert proc.returncode == 2
     assert "ripgrep" in proc.stderr and proc.stderr.count("\n") == 1
 

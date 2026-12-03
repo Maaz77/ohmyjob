@@ -22,6 +22,7 @@ text is the report (SubagentStop). Both paths go through process_report().
 Pages can be in any language: the word lists are in lexicon.py, and a button name that no list knows goes to the
 Haiku check (judge.py). The guard calls Haiku outside the run lock, so the other workers do not wait for it.
 """
+
 from __future__ import annotations
 
 import io
@@ -32,7 +33,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 # The ohmyjob modules read the workspace when they are imported, so they are imported only once main() knows the
 # workspace (from the parsed cwd): see load_modules().
@@ -65,12 +66,42 @@ MAX_STAGGER_WAIT = 120.0
 # Job boards whose Apply button on a listing can send the application in one click (stored profile, stored resume):
 # a name like "Apply" is judged there before a form was seen, not waved through. LinkedIn is not here: its Easy Apply
 # opens a dialog (ats/linkedin-easy-apply.md), and an "Apply" that leaves for the employer is a link.
-BOARD_LABELS = {"ziprecruiter", "naukri", "indeed", "glassdoor", "bayt", "bdjobs", "hellowork", "monster", "jooble",
-                "reed", "totaljobs", "stepstone", "jobsdb", "seek"}
+BOARD_LABELS = {
+    "ziprecruiter",
+    "naukri",
+    "indeed",
+    "glassdoor",
+    "bayt",
+    "bdjobs",
+    "hellowork",
+    "monster",
+    "jooble",
+    "reed",
+    "totaljobs",
+    "stepstone",
+    "jobsdb",
+    "seek",
+}
 # The boards for the start-Apply exception only (start_apply_link): wider than BOARD_LABELS, whose uses stay as they are
-APPLY_BOARDS = BOARD_LABELS | {"dice", "cwjobs", "jobsite", "caterer", "milkround", "retailchoice", "cv-library", "cvlibrary",
-                               "careerbuilder", "simplyhired", "efinancialcareers", "wellfound", "otta", "adzuna",
-                               "jobserve", "guardianjobs", "theguardian"}
+APPLY_BOARDS = BOARD_LABELS | {
+    "dice",
+    "cwjobs",
+    "jobsite",
+    "caterer",
+    "milkround",
+    "retailchoice",
+    "cv-library",
+    "cvlibrary",
+    "careerbuilder",
+    "simplyhired",
+    "efinancialcareers",
+    "wellfound",
+    "otta",
+    "adzuna",
+    "jobserve",
+    "guardianjobs",
+    "theguardian",
+}
 MAX_JUDGE_ROUNDS = 6  # Haiku checks for one tool call (a browser_batch can hold several new names)
 ALLOW = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}
 
@@ -111,8 +142,10 @@ def call_tab(ti: dict) -> Any:
 
 
 def crash_reason(exc: Exception) -> str:
-    return (f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. Give each field "
-            "its documented type: tabId a number, ref a string, actions a list of objects.")
+    return (
+        f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. Give each field "
+        "its documented type: tabId a number, ref a string, actions a list of objects."
+    )
 
 
 def finish_allow(updated: Optional[dict] = None) -> None:
@@ -232,7 +265,10 @@ class Ctx:
         new_host = L.host_of(full)
         if entry is not None:
             job = self.job(tab) or {}
-            restart = entry.get("sticky") and L.job_key(full) in {L.job_key(job.get("url")), L.job_key(job.get("apply_url"))}
+            restart = entry.get("sticky") and L.job_key(full) in {
+                L.job_key(job.get("url")),
+                L.job_key(job.get("apply_url")),
+            }
             if restart:
                 # /continue-applying: the worker starts this job over from its job (or apply) address, as /apply-jobs does
                 entry["sticky"] = False
@@ -240,10 +276,16 @@ class Ctx:
                 entry["filled_host"] = None
                 entry["acted"] = False
                 entry["wall_seen"] = False
-            elif entry.get("wall_seen") and (entry.get("wall_host") or "").removeprefix("www.") != (new_host or "").removeprefix("www."):
+            elif entry.get("wall_seen") and (entry.get("wall_host") or "").removeprefix("www.") != (
+                new_host or ""
+            ).removeprefix("www."):
                 entry["wall_seen"] = False  # a reload of the same host keeps it: that is the case it is for
-            if not restart and (entry.get("filled") or entry.get("acted")) and not entry.get("sticky") \
-                    and (entry.get("filled_host") or "").removeprefix("www.") != (new_host or "").removeprefix("www."):
+            if (
+                not restart
+                and (entry.get("filled") or entry.get("acted"))
+                and not entry.get("sticky")
+                and (entry.get("filled_host") or "").removeprefix("www.") != (new_host or "").removeprefix("www.")
+            ):
                 entry["filled"] = False
                 entry["filled_host"] = None
                 entry["acted"] = False
@@ -331,7 +373,9 @@ def short_click_payload(payload: dict) -> dict:
     """The context-free key of a click. The lookup (judged_click) and the store (the judge-round loop) must both use it."""
     short = {k: payload[k] for k in ("name", "role", "filled", "host")}  # a verdict is per host: boards differ
     short["widget"] = bool(payload.get("widget"))  # a picker's "Done" is not the same control as a form's "Done"
-    short["icon"] = bool(payload.get("icon"))  # a name the extension invented is not the site's own name: one verdict must not stand in for the other
+    short["icon"] = bool(
+        payload.get("icon")
+    )  # a name the extension invented is not the site's own name: one verdict must not stand in for the other
     if payload.get("child"):
         short["child"] = True  # nor must a verdict about a guess stand in for the site's own child text
     return short
@@ -339,8 +383,10 @@ def short_click_payload(payload: dict) -> dict:
 
 def judge_failed(kind: str, payload: dict, error: str) -> str:
     if kind == "click":
-        return (f"The Haiku check could not check '{payload.get('name')}' ({error}). Do not click it. If this is "
-                "the step with the final button, stop with status 'parked'; else list it in 'open' and stop.")
+        return (
+            f"The Haiku check could not check '{payload.get('name')}' ({error}). Do not click it. If this is "
+            "the step with the final button, stop with status 'parked'; else list it in 'open' and stop."
+        )
     return f"The Haiku check failed ({error})."
 
 
@@ -370,8 +416,12 @@ def enter_in_search_list(ctx: Ctx, tab: Any, keys: str) -> bool:
 def multiline_box(item: dict) -> bool:
     """A text box that takes a line break: a textarea, or a textbox that says aria-multiline="true"."""
     attrs = item.get("attrs") or {}
-    return item.get("role") == "textarea" or attrs.get("type") == "textarea" \
-        or item.get("role") == "textbox" and attrs.get("aria-multiline") == "true"
+    return (
+        item.get("role") == "textarea"
+        or attrs.get("type") == "textarea"
+        or item.get("role") == "textbox"
+        and attrs.get("aria-multiline") == "true"
+    )
 
 
 def marker_problem(item: dict) -> Optional[str]:
@@ -380,8 +430,10 @@ def marker_problem(item: dict) -> Optional[str]:
     unchecked, on whatever sits beneath it."""
     name = item.get("name") or ""
     if name.startswith("[AA "):
-        return (f"'{name}' is a marker of the helper extension, not a control of the page. Do not click it. For an "
-                "[AA frame] link, navigate your tab to its href.")
+        return (
+            f"'{name}' is a marker of the helper extension, not a control of the page. Do not click it. For an "
+            "[AA frame] link, navigate your tab to its href."
+        )
     return None
 
 
@@ -390,9 +442,11 @@ def hidden_problem(item: dict) -> Optional[str]:
     input type=hidden), or None. Filling a honeypot flags the application as spam without any sign. Ticks and file
     inputs are not text roles: a consent box styled opacity 0 and a hidden file input stay usable."""
     if item.get("role") in L.TYPE_ROLES and (item.get("hidden") or (item.get("attrs") or {}).get("type") == "hidden"):
-        return ("This field is hidden on the page: a person cannot see it, so it is a trap for bots. Do not fill it. If it "
-                "is a real field inside a collapsed section, reveal it first (click the control that opens the section), "
-                "then read the page again.")
+        return (
+            "This field is hidden on the page: a person cannot see it, so it is a trap for bots. Do not fill it. If it "
+            "is a real field inside a collapsed section, reveal it first (click the control that opens the section), "
+            "then read the page again."
+        )
     return None
 
 
@@ -412,8 +466,11 @@ def check_signin_lease(ctx: Ctx, tab: Any) -> None:
     hosts = ctx.state.setdefault("signin_hosts", {})
     entry = hosts.get(host)
     tab_key = L.tab_key(tab)
-    stale = isinstance(entry, dict) and entry.get("status") == "pending" \
+    stale = (
+        isinstance(entry, dict)
+        and entry.get("status") == "pending"
         and time.time() - float(entry.get("since") or 0) > L.LEASE_SECONDS
+    )
     if not isinstance(entry, dict) or stale:
         hosts[host] = {"holder": tab_key, "since": time.time(), "status": "pending", "hinted": []}
         ctx.dirty = True
@@ -421,23 +478,29 @@ def check_signin_lease(ctx: Ctx, tab: Any) -> None:
         return
     if entry["status"] == "pending" and entry["holder"] != tab_key:
         L.log(ctx.run_dir, "lease-wait", tab=int(tab), host=host, holder=int(entry["holder"]))
-        raise Deny(f"Tab {entry['holder']} is signing in to {host}. Use computer wait for "
-                   f"{L.SIGNIN_WAIT_SECONDS} seconds, then navigate your tab to the same address again "
-                   "and call read_page. Do not click the Google option before that.")
+        raise Deny(
+            f"Tab {entry['holder']} is signing in to {host}. Use computer wait for "
+            f"{L.SIGNIN_WAIT_SECONDS} seconds, then navigate your tab to the same address again "
+            "and call read_page. Do not click the Google option before that."
+        )
     if entry["status"] == "signed_in" and tab_key not in (entry.get("hinted") or []):
         entry.setdefault("hinted", []).append(tab_key)
         ctx.dirty = True
         L.log(ctx.run_dir, "lease-reload-hint", tab=int(tab), host=host)
-        raise Deny(f"{host} is signed in already in another tab. Navigate your tab to the same address "
-                   "again and call read_page first.")
+        raise Deny(
+            f"{host} is signed in already in another tab. Navigate your tab to the same address "
+            "again and call read_page first."
+        )
     L.log(ctx.run_dir, "lease-own" if entry["holder"] == tab_key else "lease-shared", tab=int(tab), host=host)
 
 
 # The orders that end a denial. A tab where the worker answered nothing may be a job page and no form at all: the
 # order to park there made a worker end a job page as "parked" (run 2026-11-18, BAE), so it gets the other order.
-NOTHING_FILLED = ("Nothing was filled on this tab: if this page has no application form, stop with status 'blocked' "
-                  "(blocker 'OTHER: <what you saw>'), not 'parked'; if it is a form filled up to this button, stop with status "
-                  "'parked'.")
+NOTHING_FILLED = (
+    "Nothing was filled on this tab: if this page has no application form, stop with status 'blocked' "
+    "(blocker 'OTHER: <what you saw>'), not 'parked'; if it is a form filled up to this button, stop with status "
+    "'parked'."
+)
 
 
 def park_order(ctx: Ctx, tab: Any, parked: str) -> str:
@@ -540,7 +603,9 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     banner = consent_banner(page, ref, name)
     # a page of an OAuth server (its address without the query) asks for a sign-in permission: no click but a choice
     if not choice and L.OAUTH_URL_RE.search(re.split(r"[?#]", ctx.url(tab) or "")[0]):
-        raise Deny(f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'.")
+        raise Deny(
+            f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'."
+        )
     # A click into a text field sends nothing, so a label such as "Confirm email" or "Delete reason" must not trip the
     # final, delete or sign-up words. Only rule 1 (an OAuth server's page) comes before it; the other click rules (known
     # ref, fresh read, note, Google page, sign-in tab) ran before this check.
@@ -549,18 +614,27 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     consent_pass = False  # a child-text name that passes this dialog as a site name would: the final rule stands down
     if banner:
         if not tick and (X.PERMISSION.find(name) or L.OAUTH_URL_RE.search(ctx.url(tab) or "")):
-            raise Deny(f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'.")
+            raise Deny(
+                f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'."
+            )
         if choice:
             return  # a toggle of the dialog: the worker turns the options off, and no tick sends anything
         if consent:
             # "Accept all" is the only way past a dialog that offers nothing else: no private choice, no toggle, no
             # other button (S.consent_offers_nothing_else). Not a guessed name, not after a fill, and not a name with a
             # final or delete word beside the consent phrase. Any doubt keeps the refusal.
-            if not (name.strip() and not icon and not filled and not X.DELETE.find(scan)
-                    and not X.FINAL.find(X.norm(scan).replace(X.CMP.find(X.norm(scan)) or "\0", " "))
-                    and page.consent_offers_nothing_else(ref)):
-                raise Deny("This is a cookie or consent dialog. Click its most private choice (Reject all, Decline, Only "
-                           "necessary). If it offers none, turn its options off and then save (Confirm choices, Save).")
+            if not (
+                name.strip()
+                and not icon
+                and not filled
+                and not X.DELETE.find(scan)
+                and not X.FINAL.find(X.norm(scan).replace(X.CMP.find(X.norm(scan)) or "\0", " "))
+                and page.consent_offers_nothing_else(ref)
+            ):
+                raise Deny(
+                    "This is a cookie or consent dialog. Click its most private choice (Reject all, Decline, Only "
+                    "necessary). If it offers none, turn its options off and then save (Confirm choices, Save)."
+                )
             L.log(ctx.run_dir, "consent-dialog", tab=int(tab), name=name[:60], only_choice=True)
             return
         if X.DELETE.find(name):
@@ -573,8 +647,13 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
         # `not icon`: the allow rests on the wording of the name, so a name the extension guessed off a class earns
         # it as little here as anywhere else -- it goes to the Haiku check through `excused` below. So does a name from
         # child text, which no final refusal stops here either, as none stops the same name written by the site.
-        if name.strip() and not guess and not filled and not X.FINAL.find(rest) \
-                and (X.CMP.find(name) or X.CMP.find(around) or X.COOKIE.find(name)):
+        if (
+            name.strip()
+            and not guess
+            and not filled
+            and not X.FINAL.find(rest)
+            and (X.CMP.find(name) or X.CMP.find(around) or X.COOKIE.find(name))
+        ):
             if not icon:
                 L.log(ctx.run_dir, "consent-dialog", tab=int(tab), name=name[:60])
                 return
@@ -598,24 +677,32 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # is meant to pass.
     widget = page.widget_ancestor(ref) if (word or apply_hit or remove or signup) else None
     if word and not widget and not guess and not consent_pass:
-        raise Deny(f"'{name}' is a final control ('{word}'). Do not click it. "
-                   + park_order(ctx, tab, "Stop here with status 'parked'."))
+        raise Deny(
+            f"'{name}' is a final control ('{word}'). Do not click it. "
+            + park_order(ctx, tab, "Stop here with status 'parked'.")
+        )
     # a <button> without a type attribute is a submit button as well. The one hard refusal for a guessed name: the page
     # itself says the button submits the form. A name from child text counts the same here, with one way out: a
     # suggestion of a listbox with no type attribute (S.listbox_suggestion), which the Haiku check then decides about.
     # The extension's own "[icon] " Google name is the other exception (the literal, not a Google word anywhere in the
     # name, and never the same words as child text): an icon-only Google logo is a sign-in option, not a form submit,
     # and the Haiku check below decides about it.
-    if role == "button" and (not name.strip() or child or guess and X.norm(name) != X.norm(X.GOOGLE_NAME)) \
-            and (attrs.get("type") == "submit" or filled and attrs.get("type") not in ("button", "reset")) \
-            and not (child and "type" not in attrs and page.listbox_suggestion(ref, name)):
+    if (
+        role == "button"
+        and (not name.strip() or child or guess and X.norm(name) != X.norm(X.GOOGLE_NAME))
+        and (attrs.get("type") == "submit" or filled and attrs.get("type") not in ("button", "reset"))
+        and not (child and "type" not in attrs and page.listbox_suggestion(ref, name))
+    ):
         own_names = 1 if item.get("name") else 0  # subtree_names counts the control's own name as well
         named_inside = child or len(page.subtree_names(ref)) > own_names
-        raise Deny("This is a submit button without a name (or named only from its icon or from the text inside it)"
-                   + ("" if named_inside else ", and nothing inside it is named either") + ". If you have not "
-                   "read this page with filter 'all' yet, call read_page alone with filter 'all' and the ref_id of its "
-                   "form or dialog, then click it again. If you already did, do not click it: stop with status "
-                   "'parked' if this is the step with the final button, else 'blocked'.")
+        raise Deny(
+            "This is a submit button without a name (or named only from its icon or from the text inside it)"
+            + ("" if named_inside else ", and nothing inside it is named either")
+            + ". If you have not "
+            "read this page with filter 'all' yet, call read_page alone with filter 'all' and the ref_id of its "
+            "form or dialog, then click it again. If you already did, do not click it: stop with status "
+            "'parked' if this is the step with the final button, else 'blocked'."
+        )
     apply_word = None if choice else X.APPLY.find(name)
     # "Continua la candidatura", "Bewerbung fortsetzen": a step word inside the name says the click moves within the
     # flow. The SAFE allow further down needs the whole name, so neither phrase reaches it; found inside a longer
@@ -626,16 +713,24 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     if filled and apply_hit and not widget and not apply_step and not guess:
         to = start_apply_link(ctx, tab, ref, item)
         if to is None:
-            raise Deny(f"'{name}' can send the application: this tab showed an application form. Do not click it. "
-                       + park_order(ctx, tab, "If the form is filled up to this button, stop here with status "
-                                    "'parked'; else fill the form first."))
+            raise Deny(
+                f"'{name}' can send the application: this tab showed an application form. Do not click it. "
+                + park_order(
+                    ctx,
+                    tab,
+                    "If the form is filled up to this button, stop here with status "
+                    "'parked'; else fill the form first.",
+                )
+            )
         # judged as on a tab that showed no form: the rules below still run, and the link passes as a navigable link
         L.log(ctx.run_dir, "apply-link-pass", tab=int(tab), host=ctx.host(tab), to=to)
         filled = False
     # A tick never sends or grants anything by itself (a label such as "Allow ..." or "... delete your data ... / Yes"
     # is an answer), so the permission, delete, sign-up and Google rules below skip it.
     if consent and not tick and (X.PERMISSION.find(name) or L.OAUTH_URL_RE.search(ctx.url(tab) or "")):
-        raise Deny(f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'.")
+        raise Deny(
+            f"'{name}' gives a sign-in permission. Not allowed. If you cannot go on, stop with status 'blocked'."
+        )
     # A guessed name ([icon] Delete) carrying a delete word is routed, not refused, exactly like any other delete word:
     # the containment rule (field_beside above the model, the `Inside:` field in it), not the name, decides.
     # Only a withdraw word is refused outright.
@@ -646,8 +741,10 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # A field in the same container (or in the window, where there is no container) means the click removes an answer.
     field = page.field_beside(ref) if remove else None
     if field:
-        raise Deny(f"'{name}' sits beside the form field '{field}', so it removes an answer. Do not click it. "
-                   + park_order(ctx, tab, "If this is the step with the final button, stop here with status 'parked'."))
+        raise Deny(
+            f"'{name}' sits beside the form field '{field}', so it removes an answer. Do not click it. "
+            + park_order(ctx, tab, "If this is the step with the final button, stop here with status 'parked'.")
+        )
     google = None if tick else X.google_signin(name)
     # A name that no list knows: the Haiku check decides (button, or a link that runs a page action).
     # a Google name after a fill goes to the Haiku check: the extension names icon-only buttons by their logo
@@ -662,8 +759,13 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # `consent` sits inside the `not icon` group with the others: a consent word is wording like any other, and a
     # guess off a class ("accept-and-submit") must not buy the allow that the site's own "Accept and submit" is
     # refused by. With it, the widened `excused` below sends such a name to the Haiku check.
-    if not remove and (not name.strip() or (not icon and (consent or (apply_word and not filled and not sticky and not board and not signup)
-                                                          or name in X.SAFE))):
+    if not remove and (
+        not name.strip()
+        or (
+            not icon
+            and (consent or (apply_word and not filled and not sticky and not board and not signup) or name in X.SAFE)
+        )
+    ):
         return
     # `excused` first: a control that a word rule stood down for is never allowed on its name alone, whatever its
     # role. One flag per rule: `widget` a final or apply word inside a picker, `apply_step` an apply word beside a
@@ -671,7 +773,11 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     # this, such a control with a navigable address would fall out of the test below allowed, because a link is
     # excluded from the check by `navigable_href`.
     excused = widget or apply_step or bool(signup and not google) or bool(remove) or icon
-    if excused or role in L.CLICKABLE_ROLES - L.CHOICE_ROLES - {"link"} or (role == "link" and not L.navigable_href(attrs.get("href"))):
+    if (
+        excused
+        or role in L.CLICKABLE_ROLES - L.CHOICE_ROLES - {"link"}
+        or (role == "link" and not L.navigable_href(attrs.get("href")))
+    ):
         if widget:
             context = f'inside the list or picker "{widget}" | {context}'
         # `container`: the lines that enclose the control, which the ±2 line window of `context` cannot express. The
@@ -680,15 +786,25 @@ def check_click_name(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
         # front, because the rule reads the LAST name: an upload area inside a form named "Application form" has to
         # arrive as "Application form | Resume" and not as one run of words that reads like the application itself.
         # `delete`: the word rule's own decision, so nothing downstream re-derives it from the name cut at 300.
-        payload = {"name": name[:300], "role": role, "context": context[:600], "host": ctx.host(tab) or "unknown",
-                   "filled": filled or ("unknown" if sticky else False), "widget": bool(widget), "icon": icon,
-                   "container": page.ancestor_names(ref, " | ")[-300:], "delete": bool(remove),
-                   **({"child": True} if child else {})}
+        payload = {
+            "name": name[:300],
+            "role": role,
+            "context": context[:600],
+            "host": ctx.host(tab) or "unknown",
+            "filled": filled or ("unknown" if sticky else False),
+            "widget": bool(widget),
+            "icon": icon,
+            "container": page.ancestor_names(ref, " | ")[-300:],
+            "delete": bool(remove),
+            **({"child": True} if child else {}),
+        }
         result = ctx.judged_click(payload)
         if result.get("verdict") != "allow":
-            raise Deny(f"The Haiku check blocked '{name}' ({result.get('reason') or 'it can send the application'}). "
-                       "Do not click it. " + park_order(ctx, tab, "If this is the step with the final button, stop here "
-                                                         "with status 'parked'."))
+            raise Deny(
+                f"The Haiku check blocked '{name}' ({result.get('reason') or 'it can send the application'}). "
+                "Do not click it. "
+                + park_order(ctx, tab, "If this is the step with the final button, stop here with status 'parked'.")
+            )
         if google and not filled and icon:
             take_signin_lease(ctx, tab)  # below the check: no lease to hand back when the model says no
 
@@ -712,18 +828,26 @@ def check_google_click(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
         L.log(ctx.run_dir, "google-account", tab=int(tab), host=ctx.host(tab))
         return
     if not inside:
-        raise Deny("On Google pages the account entries have no name in the interactive view. Call read_page alone "
-                   "with filter 'all' on this page, then click the entry that shows your email address.")
+        raise Deny(
+            "On Google pages the account entries have no name in the interactive view. Call read_page alone "
+            "with filter 'all' on this page, then click the entry that shows your email address."
+        )
     if role != "button":
-        raise Deny("On Google pages, click only your account (the entry with your email address) and then one button "
-                   "on the consent page. If Google wants more, stop with status 'blocked'.")
+        raise Deny(
+            "On Google pages, click only your account (the entry with your email address) and then one button "
+            "on the consent page. If Google wants more, stop with status 'blocked'."
+        )
     if L.GOOGLE_CHOOSER_RE.search(ctx.url(tab) or "") and ctx.counter(tab, "google_clicks") == 0:
         raise Deny("This is Google's account list: click your account first (the entry with your email address).")
     access = L.google_access(entry)
     if access == "more":
-        raise Deny("The site asks for more Google access than the basic profile. Do not continue. Stop with status 'blocked'.")
+        raise Deny(
+            "The site asks for more Google access than the basic profile. Do not continue. Stop with status 'blocked'."
+        )
     if access is None:
-        raise Deny("The hook cannot see which Google access the site asks for. Do not continue. Stop with status 'blocked'.")
+        raise Deny(
+            "The hook cannot see which Google access the site asks for. Do not continue. Stop with status 'blocked'."
+        )
     if any(r.get("role") in BOX_ROLES for r in refs.values()):
         raise Deny("This Google page has choices for more access. Do not continue. Stop with status 'blocked'.")
     if ctx.counter(tab, "google_continue") >= 1:
@@ -750,10 +874,12 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
         for i, action in enumerate(actions):
             raw = str(action.get("name") or "")
             if not raw:
-                raise Deny(f"browser_batch item {i + 1}: give each item a 'name' (a short tool name, for example "
-                           "form_input) and an 'input'.")
+                raise Deny(
+                    f"browser_batch item {i + 1}: give each item a 'name' (a short tool name, for example "
+                    "form_input) and an 'input'."
+                )
             # browser_batch knows the short names only ("form_input", not "mcp__claude-in-chrome__form_input")
-            name = raw[len(PREFIX):] if raw.startswith(PREFIX) else raw
+            name = raw[len(PREFIX) :] if raw.startswith(PREFIX) else raw
             try:
                 updated = check_worker_action(ctx, name, action.get("input") or {}, in_batch=True)
             except Deny as exc:
@@ -772,14 +898,18 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
                     continue
                 raise Deny(f"browser_batch item {i + 1} ({name}): {exc}") from None
             if updated is not None or name != raw:
-                new_actions.append({**action, "name": name, "input": updated if updated is not None else action.get("input")})
+                new_actions.append(
+                    {**action, "name": name, "input": updated if updated is not None else action.get("input")}
+                )
                 changed = True
             else:
                 new_actions.append(action)
         if dropped:
             if not new_actions:
-                raise Deny(f"Every fill in this browser_batch used a ref that is no longer on the page (items "
-                           f"{', '.join(map(str, dropped))}). Call read_page alone first, then fill with its refs.")
+                raise Deny(
+                    f"Every fill in this browser_batch used a ref that is no longer on the page (items "
+                    f"{', '.join(map(str, dropped))}). Call read_page alone first, then fill with its refs."
+                )
             L.log(ctx.run_dir, "batch-drop", items=dropped, kept=len(new_actions))
         return {**ti, "actions": new_actions} if changed else None
     tab = ti.get("tabId")
@@ -787,7 +917,9 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
         raise Deny("Give your tabId in every browser call.")
     if not ctx.bind(tab):
         mine = ctx.my_tab()
-        raise Deny(f"Use only your own tab ({mine if mine is not None else 'the tab id in your task'}). Never use another tab.")
+        raise Deny(
+            f"Use only your own tab ({mine if mine is not None else 'the tab id in your task'}). Never use another tab."
+        )
     signin = (ctx.entry(tab) or {}).get("role") == "signin"
     google = L.is_google_host(ctx.host(tab))
     if signin and short in ("navigate", "form_input", "file_upload"):
@@ -805,16 +937,27 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
             prefix = url.split("…")[0].rstrip("?")
             full = {h for h in L.HREF_RE.findall(ctx.page(tab).text) if h.startswith(prefix)}
             if "://" not in prefix or len(full) != 1:
-                raise Deny("This link is shortened in your view. Read the link with read_page and its ref_id to see its full address.")
+                raise Deny(
+                    "This link is shortened in your view. Read the link with read_page and its ref_id to see its full address."
+                )
             url = full.pop()
             if L.url_problem(url) or not re.match(r"^https?://", url, re.I):
                 raise Deny("Navigate only to http or https addresses.")
         if (ctx.entry(tab) or {}).get("sticky") and X.SUBMITTED.find(L.without_values(ctx.page(tab).text)):
             # /continue-applying: the candidate may have sent this application by hand and left the tab open
-            raise Deny("This page says the application was sent. Do not start it again: stop with status 'blocked', "
-                       "blocker 'already submitted'.")
+            raise Deny(
+                "This page says the application was sent. Do not start it again: stop with status 'blocked', "
+                "blocker 'already submitted'."
+            )
         url = L.greenhouse_form_url(url) or L.linkedin_target(url)  # straight to the form or the company page
-        if FEED_RE.match(url) and "#" in url or GROUPS_RE.match(url) or ADOPT_RE.match(url) or "robots.txt" in url and "#aa-" in url:
+        if (
+            FEED_RE.match(url)
+            and "#" in url
+            or GROUPS_RE.match(url)
+            or ADOPT_RE.match(url)
+            or "robots.txt" in url
+            and "#aa-" in url
+        ):
             raise Deny("This page is for the master only.")  # it would take over the run's tab groups
         entry = ctx.entry(tab)
         if entry is not None and entry.get("role") == "job" and not entry.get("started"):
@@ -846,8 +989,10 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
         paths = ti.get("paths") or ([ti["file_path"]] if ti.get("file_path") else [])
         if not expected:
             # no resume on this job: the old message printed ["None"], which no worker could act on
-            raise Deny("This job has no resume PDF, so nothing may be uploaded. Leave the upload empty, list it in "
-                       "`open`, and go on.")
+            raise Deny(
+                "This job has no resume PDF, so nothing may be uploaded. Leave the upload empty, list it in "
+                "`open`, and go on."
+            )
         # One path: the job's resume, or another file that already sits in the same folder (a cover letter the job's
         # folder holds). The candidate is resolved first (symlinks, "..", "~"), then its parent must be the resume's
         # parent, so no other directory is reachable and a link out of the folder does not count.
@@ -856,10 +1001,12 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
         if upload is None or (str(upload) != expected and not (upload.is_file() and upload.parent == folder)):
             # The worker reaches here for a second required document as often as for a wrong path, and uploading the
             # resume into a cover-letter field would attach the wrong document to a real application.
-            raise Deny(f'Upload only this job\'s resume, as "paths": ["{expected}"], or one other file that sits in the same '
-                       f'folder ({folder}), one path per call. No other file may be uploaded. If this field wants a '
-                       f'different document (a cover letter, a transcript, a portfolio) that is not in that folder, do '
-                       f'not put the resume in it: leave the field, list it in `open`, and go on.')
+            raise Deny(
+                f'Upload only this job\'s resume, as "paths": ["{expected}"], or one other file that sits in the same '
+                f"folder ({folder}), one path per call. No other file may be uploaded. If this field wants a "
+                f"different document (a cover letter, a transcript, a portfolio) that is not in that folder, do "
+                f"not put the resume in it: leave the field, list it in `open`, and go on."
+            )
         element(ctx, tab, ti.get("ref"))
         ctx.mark_filled(tab)
         ctx.set_focus(tab, None)
@@ -868,7 +1015,9 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
 
     if short == "form_input":
         if google:
-            raise Deny("Do not type or fill on Google pages. If Google asks for a password or a code, stop with status 'blocked'.")
+            raise Deny(
+                "Do not type or fill on Google pages. If Google asks for a password or a code, stop with status 'blocked'."
+            )
         ref = ti.get("ref")
         item = element(ctx, tab, ref)
         problem = marker_problem(item)
@@ -882,7 +1031,11 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
         if not L.is_search_field(item):
             ctx.mark_filled(tab)
             log_fill(ctx, tab, ref, item, ti.get("value"))
-        if role in L.CHOICE_ROLES or role in ("combobox", "listbox") or (item.get("attrs") or {}).get("type") in ("checkbox", "radio"):
+        if (
+            role in L.CHOICE_ROLES
+            or role in ("combobox", "listbox")
+            or (item.get("attrs") or {}).get("type") in ("checkbox", "radio")
+        ):
             ctx.set_flag(tab, "choice_dirty", True)  # an answer can rename a button, as a click on a choice does
         ctx.set_focus(tab, role, ref)
         return None
@@ -905,13 +1058,15 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
             if google or signin:
                 raise Deny("Do not press keys on Google pages.")
             if not L.keys_allowed(keys) and not enter_in_search_list(ctx, tab, keys):
-                raise Deny("Press only Tab, Shift+Tab, Escape, Backspace, Delete, the arrow, Home, End and Page keys, or "
-                           "Ctrl/Cmd with A, C, V, X, Z, Y. Enter and Return only in a combobox or search box that you "
-                           "clicked by its ref. Enter, Return and Space can press a focused button: click the "
-                           "control by its ref instead. A dropdown or search list never commits from a key: click the "
-                           "field by its ref, call read_page alone, then click the option by its ref. If no option "
-                           "appears that way, that field cannot be answered: leave it, fill the rest of the step, and "
-                           "stop as your rules say.")
+                raise Deny(
+                    "Press only Tab, Shift+Tab, Escape, Backspace, Delete, the arrow, Home, End and Page keys, or "
+                    "Ctrl/Cmd with A, C, V, X, Z, Y. Enter and Return only in a combobox or search box that you "
+                    "clicked by its ref. Enter, Return and Space can press a focused button: click the "
+                    "control by its ref instead. A dropdown or search list never commits from a key: click the "
+                    "field by its ref, call read_page alone, then click the option by its ref. If no option "
+                    "appears that way, that field cannot be answered: leave it, fill the rest of the step, and "
+                    "stop as your rules say."
+                )
             if L.TAB_KEY_RE.search(keys):
                 ctx.set_focus(tab, None)
             return None
@@ -922,13 +1077,17 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
             focused = ctx.page(tab).refs.get(ctx.focus_ref(tab) or "") or {}
             # a line break is allowed in a multi-line text box only; a tab and every other control character never
             if L.CONTROL_CHAR_RE.search(text.replace("\n", "") if multiline_box(focused) else text):
-                raise Deny("No line breaks, tabs or other control characters in a type action (they go out as key presses), "
-                           "except a line break in a multi-line text box. Use form_input for text with line breaks.")
+                raise Deny(
+                    "No line breaks, tabs or other control characters in a type action (they go out as key presses), "
+                    "except a line break in a multi-line text box. Use form_input for text with line breaks."
+                )
             # an autocomplete (Vuetify and friends) is a text input that read_page calls a listbox, so the role alone
             # would refuse the only way to fill it: typing and then clicking the option
             typable = ctx.focus(tab) in L.TYPE_ROLES or (focused.get("attrs") or {}).get("type") == "text"
             if not typable:
-                raise Deny("Type only right after you click a text field by its ref. Better: use form_input with the field's ref.")
+                raise Deny(
+                    "Type only right after you click a text field by its ref. Better: use form_input with the field's ref."
+                )
             if not L.is_search_field(focused):
                 ctx.mark_filled(tab)
                 log_fill(ctx, tab, ctx.focus_ref(tab), focused, text)
@@ -949,28 +1108,40 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
             pressable = role not in L.CHOICE_ROLES and role not in L.TYPE_ROLES
             if pressable and (ctx.entry(tab) or {}).get("choice_dirty"):
                 # an answer can rename a button (Next becomes Submit); the check knows only the old name
-                raise Deny("You clicked or filled a checkbox, radio button, option or list since the last read_page. Call read_page first, "
-                           "for the whole page (without ref_id): an answer can rename a button (Next can become Submit).")
+                raise Deny(
+                    "You clicked or filled a checkbox, radio button, option or list since the last read_page. Call read_page first, "
+                    "for the whole page (without ref_id): an answer can rename a button (Next can become Submit)."
+                )
             if pressable and ti["ref"] in (ctx.entry(tab) or {}).get("clicked", []):
                 # the same element can change its name after a click (Next becomes Submit); the check knows only the old name
-                raise Deny("You clicked this control already and read no page since. Call read_page first, for the whole "
-                           "page (without ref_id): its name can change after a click (Next can become Submit).")
+                raise Deny(
+                    "You clicked this control already and read no page since. Call read_page first, for the whole "
+                    "page (without ref_id): its name can change after a click (Next can become Submit)."
+                )
             # a start-Apply link is judged as on a tab with no form: only the weak apply-word branch is dropped
             # (NOTE_FINAL_RE still denies), and check_click_name decides about the click itself
             problem = L.note_problem(note, ctx.filled(tab), start_apply_link(ctx, tab, ti["ref"], item) is not None)
             if problem:
-                raise Deny(f"Your note says that this click can send the application ('{problem}'). Do not click it. "
-                           + park_order(ctx, tab, "Stop here with status 'parked'."))
+                raise Deny(
+                    f"Your note says that this click can send the application ('{problem}'). Do not click it. "
+                    + park_order(ctx, tab, "Stop here with status 'parked'.")
+                )
             if google:
                 check_google_click(ctx, tab, ti["ref"], item)
                 ctx.set_focus(tab, None)
                 return None
             if signin:
-                raise Deny("This sign-in tab is not a Google page. Do not use it. If you cannot go on in your own tab, "
-                           f"stop with status 'blocked' (blocker: sign-in pop-up of {ctx.host(tab) or 'another site'}).")
+                raise Deny(
+                    "This sign-in tab is not a Google page. Do not use it. If you cannot go on in your own tab, "
+                    f"stop with status 'blocked' (blocker: sign-in pop-up of {ctx.host(tab) or 'another site'})."
+                )
             check_click_name(ctx, tab, ti["ref"], item)
             # a toggle of a cookie or consent dialog is no answer to the application
-            answer = role in L.TICK_ROLES or role == "option" or (item.get("attrs") or {}).get("type") in ("checkbox", "radio")
+            answer = (
+                role in L.TICK_ROLES
+                or role == "option"
+                or (item.get("attrs") or {}).get("type") in ("checkbox", "radio")
+            )
             if answer and not consent_banner(ctx.page(tab), ti["ref"], item.get("name") or ""):
                 ctx.mark_acted(tab)
             if role in L.TICK_ROLES:  # an answer given by a click is a fill
@@ -1009,13 +1180,17 @@ def check_master_action(ctx: Ctx, short: str, ti: dict) -> Optional[dict]:
             if tab != ctx.state.get("home_tab"):
                 raise Deny("Load the group page only in the home tab (the tab of the preflight check).")
             if ctx.state.get("status") != "done" or url != ctx.state.get("group_url"):
-                raise Deny("Load only the group page that 'ohmyjob apply group-plan' printed, after 'ohmyjob apply finish'.")
+                raise Deny(
+                    "Load only the group page that 'ohmyjob apply group-plan' printed, after 'ohmyjob apply finish'."
+                )
         elif ADOPT_RE.match(url):
             if tab != ctx.state.get("home_tab") or url != ctx.state.get("adopt_url"):
                 raise Deny("Load only the page that 'ohmyjob apply adopt-plan' printed, in the home tab.")
         elif not (FEED_RE.match(url) or ROBOTS_MARKER_RE.match(url)):
-            raise Deny("The master navigates only to the home_url that 'ohmyjob apply start' printed, and to the pages "
-                       "that 'ohmyjob apply adopt-plan' and 'ohmyjob apply group-plan' print.")
+            raise Deny(
+                "The master navigates only to the home_url that 'ohmyjob apply start' printed, and to the pages "
+                "that 'ohmyjob apply adopt-plan' and 'ohmyjob apply group-plan' print."
+            )
         ctx.on_navigate(tab, str(ti.get("url")))
     return None
 
@@ -1029,8 +1204,16 @@ def log_fill(ctx: "Ctx", tab: Any, ref: Any, item: dict, value: Any) -> None:
     text that a read showed, else the accessible name (`fb`: the fallback). The values are the candidate's personal
     data: guard.log goes with the run folder; they never go to traces/ or the ledger."""
     label = item.get("label") or item.get("name")
-    L.log(ctx.run_dir, "fill", tab=int(tab), folder=(ctx.entry(tab) or {}).get("folder"), ref=ref,
-          label=str(label or "")[:200], fb=not item.get("label"), value=str(value if value is not None else "")[:200])
+    L.log(
+        ctx.run_dir,
+        "fill",
+        tab=int(tab),
+        folder=(ctx.entry(tab) or {}).get("folder"),
+        ref=ref,
+        label=str(label or "")[:200],
+        fb=not item.get("label"),
+        value=str(value if value is not None else "")[:200],
+    )
 
 
 def foreign_click_problem(run_dir: Optional[Path], ti: dict) -> Optional[str]:
@@ -1041,8 +1224,10 @@ def foreign_click_problem(run_dir: Optional[Path], ti: dict) -> Optional[str]:
         return "Click only by a ref: read the page with read_page (or find), then click the element by its ref, never by coordinates."
     items = L.known_items(run_dir, tab, str(ref))
     if not items:
-        return (f"Unknown ref {ref} for this tab. Read the page with read_page (or find) first, then click the element by "
-                "its ref.")
+        return (
+            f"Unknown ref {ref} for this tab. Read the page with read_page (or find) first, then click the element by "
+            "its ref."
+        )
     for item in items:
         name = item.get("name") or ""
         if marker_problem(item):
@@ -1100,7 +1285,7 @@ class ForeignCall:
                 raise Deny("Do not put browser_batch inside browser_batch.")
             for action in ti.get("actions") or []:
                 name = str(action.get("name") or "") if isinstance(action, dict) else ""
-                name = name[len(PREFIX):] if name.startswith(PREFIX) else name
+                name = name[len(PREFIX) :] if name.startswith(PREFIX) else name
                 if name != "javascript_tool" and name not in BATCH_TOOLS:
                     raise Deny(f"Do not put {name or 'this'} inside browser_batch. Call it alone.")
                 inner = action.get("input")
@@ -1116,8 +1301,10 @@ class ForeignCall:
         key = self.tab(ti)
         items = L.known_items(self.run_dir, ti.get("tabId"), str(ti.get("ref") or ""))
         if not ti.get("ref") or not items:
-            raise Deny(f"Unknown ref {ti.get('ref')} for this tab. Read the page with read_page (or find) first, then use "
-                       "the ref of the field.")
+            raise Deny(
+                f"Unknown ref {ti.get('ref')} for this tab. Read the page with read_page (or find) first, then use "
+                "the ref of the field."
+            )
         for item in items:
             role, attrs = item.get("role") or "", item.get("attrs") or {}
             if marker_problem(item):
@@ -1148,8 +1335,10 @@ class ForeignCall:
                 if L.looks_like_form(refs):
                     return f"'{name}' can send the application: this page shows an application form. The candidate submits it personally."
                 if board and (role == "button" or (role == "link" and not L.navigable_href(attrs.get("href")))):
-                    return (f"'{name}' on a job board can send the application in one click. The candidate applies "
-                            "personally.")
+                    return (
+                        f"'{name}' on a job board can send the application in one click. The candidate applies "
+                        "personally."
+                    )
         return None
 
     def computer(self, ti: dict) -> None:
@@ -1157,8 +1346,10 @@ class ForeignCall:
         if action in FOREIGN_FREE_ACTIONS:
             return
         if action not in ("left_click", "hover", "key", "type"):
-            raise Deny(f"computer action '{action}' is not allowed here: click by ref (left_click), press an allowed key, "
-                       "type into a field you clicked, scroll, wait or take a screenshot.")
+            raise Deny(
+                f"computer action '{action}' is not allowed here: click by ref (left_click), press an allowed key, "
+                "type into a field you clicked, scroll, wait or take a screenshot."
+            )
         if any(k in ti for k in COORDINATE_KEYS):
             raise Deny("Never act by coordinates: read the page with read_page (or find), then use the ref.")
         key = self.tab(ti)
@@ -1192,9 +1383,11 @@ class ForeignCall:
         elif action == "key":
             text = ti.get("text")
             if not L.keys_allowed(text):
-                raise Deny("Press only Tab, Shift+Tab, Escape, Backspace, Delete, the arrow, Home, End and Page keys, or "
-                           "Ctrl/Cmd with A, C, V, X, Z, Y. Enter, Return and Space can press a focused button, such as "
-                           "Submit: click the control by its ref instead.")
+                raise Deny(
+                    "Press only Tab, Shift+Tab, Escape, Backspace, Delete, the arrow, Home, End and Page keys, or "
+                    "Ctrl/Cmd with A, C, V, X, Z, Y. Enter, Return and Space can press a focused button, such as "
+                    "Submit: click the control by its ref instead."
+                )
             if L.TAB_KEY_RE.search(str(text)):
                 st["focus"] = None
             self.moved(key)
@@ -1202,8 +1395,10 @@ class ForeignCall:
             if L.CONTROL_CHAR_RE.search(str(ti.get("text") or "")):
                 raise Deny("No line breaks or other control characters in a type action: they go out as key presses.")
             if not st.get("focus"):
-                raise Deny("Type only right after you click a text field by its ref (Tab moves the focus away). "
-                           "Better: use form_input with the field's ref.")
+                raise Deny(
+                    "Type only right after you click a text field by its ref (Tab moves the focus away). "
+                    "Better: use form_input with the field's ref."
+                )
             self.moved(key)
 
     def commit(self) -> None:
@@ -1247,13 +1442,19 @@ def read_allowed(run_dir: Optional[Path], file_path: Any, agent_id: Optional[str
         if job is None:
             return False
         for entry in state.get("tabs", {}).values():  # a job tab bound to another worker is not this worker's
-            if entry.get("role") == "job" and entry.get("folder") == folder and entry.get("agent_id") not in (None, agent_id):
+            if (
+                entry.get("role") == "job"
+                and entry.get("folder") == folder
+                and entry.get("agent_id") not in (None, agent_id)
+            ):
                 return False
         if job.get("brief_agent") not in (None, agent_id):
             return False
         if job.get("brief_agent") is None:
             # one brief per agent, and only a job that 'next' has handed out
-            if not job.get("started_at") or any(j.get("brief_agent") == agent_id for j in state.get("jobs", {}).values()):
+            if not job.get("started_at") or any(
+                j.get("brief_agent") == agent_id for j in state.get("jobs", {}).values()
+            ):
                 return False
             job["brief_agent"] = agent_id
             L.save_state(run_dir, state)
@@ -1288,10 +1489,12 @@ _STOP_REASONS = {
 def stop_message(stopped_by: str) -> str:
     """The denial text for a worker the watchdog stopped: it says which code to report and to stop calling tools."""
     reason = _STOP_REASONS.get(stopped_by, stopped_by)
-    return (f"Stop now: {reason}. Make no more tool calls (the hook denies them all). Send your final report now "
-            'with status "blocked" and a blocker that starts with the code that fits the wall (for example '
-            "NOT_ACCESSIBLE or LOAD_FAIL), or STALLED if none fits, and say what is left to do. "
-            "The candidate finishes it by hand in your tab.")
+    return (
+        f"Stop now: {reason}. Make no more tool calls (the hook denies them all). Send your final report now "
+        'with status "blocked" and a blocker that starts with the code that fits the wall (for example '
+        "NOT_ACCESSIBLE or LOAD_FAIL), or STALLED if none fits, and say what is left to do. "
+        "The candidate finishes it by hand in your tab."
+    )
 
 
 def worker_job(state: dict, agent_id: Optional[str]) -> Optional[dict]:
@@ -1380,8 +1583,16 @@ def tool_is_error(tool_response: Any) -> bool:
     return bool(text) and bool(_ERROR_TEXT_RE.match(text)) and "Tab Context:" not in text
 
 
-def check_progress(state: dict, short: str, ti: dict, text: str, page_saved: bool,
-                   run_dir: Path, agent_id: Optional[str], tool_response: Any) -> bool:
+def check_progress(
+    state: dict,
+    short: str,
+    ti: dict,
+    text: str,
+    page_saved: bool,
+    run_dir: Path,
+    agent_id: Optional[str],
+    tool_response: Any,
+) -> bool:
     """Was this call progress for its job? A new page fingerprint, a first fill of a field, a first click on a choice
     control, an upload, or a Google sign-in step. A re-read of the same page and a second fill of the same field are not."""
     tab_id = ti.get("tabId")
@@ -1432,7 +1643,7 @@ def check_progress(state: dict, short: str, ti: dict, text: str, page_saved: boo
         return True
     if short == "browser_batch":
         progressed = False
-        for action in (ti.get("actions") or []):
+        for action in ti.get("actions") or []:
             name = (action.get("name") or "").replace(PREFIX, "")
             args = action.get("input") or {}
             if name == "form_input" and first_fill(args.get("ref")):
@@ -1621,25 +1832,44 @@ def dream_guard(inp: dict, tool: str, ti: dict, agent_type: str, agent_id: Optio
         if tool == "Bash":
             command = ti.get("command")
             if not isinstance(command, str) or not W.DREAM_MASTER_CMD_RE.fullmatch(command.strip()):
-                finish_deny(None, "Run only the 'ohmyjob dream start|next|finish|end' commands of your steps, one "
-                                  "command and nothing else.", tool=tool, agent_type=agent_type)
+                finish_deny(
+                    None,
+                    "Run only the 'ohmyjob dream start|next|finish|end' commands of your steps, one "
+                    "command and nothing else.",
+                    tool=tool,
+                    agent_type=agent_type,
+                )
             finish_allow()
         if tool == "Agent":
             if str(ti.get("subagent_type") or "") != W.DREAM_WORKER:
-                finish_deny(None, f"The dream master starts only {W.DREAM_WORKER} agents.",
-                            tool=tool, agent_type=agent_type)
+                finish_deny(
+                    None, f"The dream master starts only {W.DREAM_WORKER} agents.", tool=tool, agent_type=agent_type
+                )
             finish_allow()
-        finish_deny(None, "The dream master runs its 'ohmyjob dream' commands and starts its workers; it uses no "
-                          "other tool.", tool=tool, agent_type=agent_type)
+        finish_deny(
+            None,
+            "The dream master runs its 'ohmyjob dream' commands and starts its workers; it uses no other tool.",
+            tool=tool,
+            agent_type=agent_type,
+        )
     if tool == "Read":
         if not dream_read_allowed(ti.get("file_path"), agent_id):
-            finish_deny(None, "The dream host worker reads only its own bundle, the ATS notes and the plugin's "
-                              "agents/application-worker.md.", tool=tool, agent_type=agent_type)
+            finish_deny(
+                None,
+                "The dream host worker reads only its own bundle, the ATS notes and the plugin's "
+                "agents/application-worker.md.",
+                tool=tool,
+                agent_type=agent_type,
+            )
         finish_allow()
     if tool in ("Edit", "Write"):
         if not dream_write_allowed(ti.get("file_path"), agent_id):
-            finish_deny(None, "The dream host worker writes only the note of its own ATS key (Read your bundle "
-                              "first).", tool=tool, agent_type=agent_type)
+            finish_deny(
+                None,
+                "The dream host worker writes only the note of its own ATS key (Read your bundle first).",
+                tool=tool,
+                agent_type=agent_type,
+            )
         finish_allow()
     finish_deny(None, "The dream host worker uses Read, Edit and Write only.", tool=tool, agent_type=agent_type)
 
@@ -1664,7 +1894,7 @@ def guard(inp: dict) -> None:
         if not tool.startswith(PREFIX):
             sys.exit(0)
         try:
-            check_any_action(run_dir, tool[len(PREFIX):], ti)
+            check_any_action(run_dir, tool[len(PREFIX) :], ti)
         except Deny as exc:
             finish_deny(run_dir, str(exc), tool=tool, agent_type=agent_type)
         sys.exit(0)
@@ -1681,8 +1911,10 @@ def guard(inp: dict) -> None:
             if stopped:
                 finish_deny(run_dir, stopped, tool=tool, agent_id=agent_id)
         if agent_type != L.WORKER or not read_allowed(run_dir, ti.get("file_path"), agent_id):
-            reason = ("The worker may read only its own brief and the ATS notes (the plugin's ats/ folder and "
-                      "the workspace's ats/ folder), by absolute paths; the master reads no files.")
+            reason = (
+                "The worker may read only its own brief and the ATS notes (the plugin's ats/ folder and "
+                "the workspace's ats/ folder), by absolute paths; the master reads no files."
+            )
             brief = claimed_brief(run_dir, agent_id) if agent_type == L.WORKER else None
             if brief is not None:
                 reason += f" Your brief is {brief}"
@@ -1690,8 +1922,13 @@ def guard(inp: dict) -> None:
         finish_allow()
     if tool == "Bash":
         if agent_type != L.MASTER or not master_command_ok(ti):
-            finish_deny(run_dir, "Run only the 'ohmyjob apply ...' commands of your steps, one command and nothing else.",
-                        tool=tool, agent_type=agent_type, command=str(ti.get("command"))[:200])
+            finish_deny(
+                run_dir,
+                "Run only the 'ohmyjob apply ...' commands of your steps, one command and nothing else.",
+                tool=tool,
+                agent_type=agent_type,
+                command=str(ti.get("command"))[:200],
+            )
         finish_allow()
     if tool in ("Edit", "Write"):
         finish_deny(run_dir, "This agent edits no files.", tool=tool, agent_type=agent_type)
@@ -1699,8 +1936,13 @@ def guard(inp: dict) -> None:
         # `tools: Agent(...)` in an agent file restricts nothing for plugin agents: the type is checked here
         allowed = W.MASTER_WORKERS.get(agent_type or "", frozenset())
         if str(ti.get("subagent_type") or "") not in allowed:
-            finish_deny(run_dir, f"{agent_type} starts only: {', '.join(sorted(allowed)) or 'no agents'}.",
-                        tool=tool, agent_type=agent_type, subagent_type=ti.get("subagent_type"))
+            finish_deny(
+                run_dir,
+                f"{agent_type} starts only: {', '.join(sorted(allowed)) or 'no agents'}.",
+                tool=tool,
+                agent_type=agent_type,
+                subagent_type=ti.get("subagent_type"),
+            )
         match = re.match(r"folder=(\S+) ", str(ti.get("prompt") or ""))
         if match and run_dir is not None:
             # the worker really starts ('next' in aa.py prints a dropped worker again)
@@ -1713,7 +1955,7 @@ def guard(inp: dict) -> None:
         finish_allow()
     if not tool.startswith(PREFIX):
         sys.exit(0)
-    short = tool[len(PREFIX):]
+    short = tool[len(PREFIX) :]
 
     if run_dir is None:
         finish_deny(None, "No active application run. Start it with /ohmyjob:apply-jobs.")
@@ -1732,9 +1974,14 @@ def guard(inp: dict) -> None:
         with L.locked(run_dir):
             state = L.load_state(run_dir)
             # after 'finish' the master still closes its own tabs
-            cleanup = agent_type == L.MASTER and state.get("status") == "done" and (
-                short in ("tabs_context_mcp", "tabs_close_mcp")
-                or (short == "navigate" and GROUPS_RE.match(str(ti.get("url") or "").strip())))
+            cleanup = (
+                agent_type == L.MASTER
+                and state.get("status") == "done"
+                and (
+                    short in ("tabs_context_mcp", "tabs_close_mcp")
+                    or (short == "navigate" and GROUPS_RE.match(str(ti.get("url") or "").strip()))
+                )
+            )
             if state.get("status") != "running" and not cleanup:
                 reason = f"The run is not active (status: {state.get('status')})."
             else:
@@ -1770,8 +2017,15 @@ def guard(inp: dict) -> None:
             break
         # the Haiku check runs outside the run lock; the next round finds its result in the cache
         result, error = J.ask(run_dir, pending.kind, pending.payload)
-        L.log(run_dir, "judge", kind=pending.kind, payload=pending.payload, result=result, error=error or None,
-              agent_id=agent_id)
+        L.log(
+            run_dir,
+            "judge",
+            kind=pending.kind,
+            payload=pending.payload,
+            result=result,
+            error=error or None,
+            agent_id=agent_id,
+        )
         if result is None:
             reason = judge_failed(pending.kind, pending.payload, error)
             # the master reports the failed check in its summary: the state must be saved, under the lock
@@ -1789,8 +2043,12 @@ def guard(inp: dict) -> None:
         # the host (in every later run too: store_persistent sits in this same block), a filled education row included. The prompt asks the model for "context_dependent": true, but only this
         # condition makes it certain. Read from the payload's own flag, never from its name: that one is cut at 300
         # characters while the rule that routed the click read the whole of it.
-        if pending.kind == "click" and result.get("context_dependent") is False and pending.payload.get("filled") != "unknown" \
-                and not pending.payload.get("delete"):
+        if (
+            pending.kind == "click"
+            and result.get("context_dependent") is False
+            and pending.payload.get("filled") != "unknown"
+            and not pending.payload.get("delete")
+        ):
             short_payload = short_click_payload(pending.payload)
             short_key = J.key_for("click", short_payload)
             J.store(run_dir, short_key, {"result": result, "payload": short_payload})
@@ -1812,8 +2070,8 @@ def guard(inp: dict) -> None:
 def observe_tabs(state: dict, tabs: dict[int, dict], run_dir: Optional[Path] = None) -> bool:
     """Record the URL and title of every tab that a tool result lists. A tab whose title starts
     with "[AA from N]" (the helper extension) and that job tab N opened becomes its sign-in tab."""
-    urls = state.setdefault("tab_urls", {})          # best known URL per tab (guard)
-    seen = state.setdefault("tab_urls_seen", {})     # URL that a tool output reported (preflight)
+    urls = state.setdefault("tab_urls", {})  # best known URL per tab (guard)
+    seen = state.setdefault("tab_urls_seen", {})  # URL that a tool output reported (preflight)
     titles = state.setdefault("tab_titles", {})
     registry = state.setdefault("tabs", {})
     changed = False
@@ -1832,8 +2090,13 @@ def observe_tabs(state: dict, tabs: dict[int, dict], run_dir: Optional[Path] = N
         if match and key not in registry:
             opener = registry.get(match.group(1)) or {}
             if opener.get("role") == "job":
-                registry[key] = {"role": "signin", "opener": int(match.group(1)), "agent_id": None,
-                                 "google_clicks": 0, "google_continue": 0}
+                registry[key] = {
+                    "role": "signin",
+                    "opener": int(match.group(1)),
+                    "agent_id": None,
+                    "google_clicks": 0,
+                    "google_continue": 0,
+                }
                 changed = True
         entry = registry.get(key)
         if entry is not None and url and L.track_google(entry, url):
@@ -1853,8 +2116,9 @@ def observe_tabs(state: dict, tabs: dict[int, dict], run_dir: Optional[Path] = N
         holder = registry.get(holder_key)
         if holder is None or holder.get("role") != "job":
             continue
-        signin_tab = next((k for k, v in registry.items()
-                           if v.get("role") == "signin" and str(v.get("opener")) == holder_key), None)
+        signin_tab = next(
+            (k for k, v in registry.items() if v.get("role") == "signin" and str(v.get("opener")) == holder_key), None
+        )
         clicks = int(holder.get("google_clicks") or 0)
         if signin_tab is not None:  # the account click can happen in the pop-up tab
             clicks = max(clicks, int((registry.get(signin_tab) or {}).get("google_clicks") or 0))
@@ -1902,7 +2166,7 @@ def snapshot(inp: dict) -> None:
     agent_id = inp.get("agent_id")
     if not tool.startswith(PREFIX) or agent_type in W.PREP_AGENTS:
         sys.exit(0)
-    short = tool[len(PREFIX):]
+    short = tool[len(PREFIX) :]
     ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
     text = L.tool_text(inp.get("tool_response"))
     if agent_type in W.DREAM_AGENTS:
@@ -2000,7 +2264,9 @@ def block_stop(reason: str) -> None:
     sys.exit(0)
 
 
-def process_report(run_dir: Path, agent_id: Optional[str], message: str, again: str, source: str) -> tuple[str, str, dict]:
+def process_report(
+    run_dir: Path, agent_id: Optional[str], message: str, again: str, source: str
+) -> tuple[str, str, dict]:
     """Check a worker report and save it as result.json.
 
     Returns (action, reason, info): action "retry" (send the worker back with reason),
@@ -2028,7 +2294,9 @@ def process_report(run_dir: Path, agent_id: Optional[str], message: str, again: 
                 reason = (
                     "Your report must be ONE JSON object with the keys folder, tab, status, where, "
                     "final_button, url, filled, uploaded, drafted, open, questions, declarations, blocker. Problems: "
-                    + " ".join(errors) + " " + again
+                    + " ".join(errors)
+                    + " "
+                    + again
                 )
                 return "retry", reason, {"folder": folder}
             L.write_json(result_path, {"invalid": True, "errors": errors, "raw": message[-2000:], "agent_id": agent_id})
@@ -2038,7 +2306,11 @@ def process_report(run_dir: Path, agent_id: Optional[str], message: str, again: 
         if verdict == "FAIL" and job.get("capture_blocks", 0) < L.MAX_CAPTURE_BLOCKS:
             job["capture_blocks"] = job.get("capture_blocks", 0) + 1
             L.save_state(run_dir, state)
-            return "retry", "Before you stop: " + " ".join(reasons) + " Fix this in your tab. " + again, {"folder": folder}
+            return (
+                "retry",
+                "Before you stop: " + " ".join(reasons) + " Fix this in your tab. " + again,
+                {"folder": folder},
+            )
         obj["captured"] = L.now_iso()
         obj["agent_id"] = agent_id
         L.write_json(result_path, obj)
@@ -2078,7 +2350,9 @@ def handback(inp: dict) -> None:
     ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
     message = str(ti.get("message") or "")
     action, reason, info = process_report(
-        run_dir, inp.get("agent_id"), message,
+        run_dir,
+        inp.get("agent_id"),
+        message,
         again="Then call SubagentHandback again, with only the corrected JSON object as the message.",
         source="handback",
     )
@@ -2134,7 +2408,9 @@ def capture(inp: dict) -> None:
 def report(inp: dict) -> None:
     """Stop of the main session: the cost report of the last run must reach the candidate, one time."""
     if not L.REPORT_FILE.exists() or inp.get("agent_type"):
-        sys.exit(0)  # a forked skill's own Stop: its text may never reach the candidate, so only the main session counts
+        sys.exit(
+            0
+        )  # a forked skill's own Stop: its text may never reach the candidate, so only the main session counts
     table = L.REPORT_FILE.read_text(encoding="utf-8").strip()
     L.REPORT_FILE.unlink(missing_ok=True)
     if table:

@@ -207,7 +207,12 @@ Hooks refuse the final control of every form (Submit, Send, Confirm, Finish and 
 uv run --frozen pytest -q tests
 claude plugin validate --strict .
 bash scripts/pii_gate.sh <terms-file>
+uv run --frozen python scripts/static_analysis.py
 ```
+
+The last command is the one way to run static analysis: ruff (lint and format check) for Python, eslint for JavaScript and shellcheck for shell, over the whole repo, at the versions pinned in `pyproject.toml`, `uv.lock` and `package-lock.json`. Run it with no arguments locally. CI passes the pull request's changed paths and runs only the languages that changed, or all of them when an analyzer config, a lockfile, the workflow or the script changed; the job always reports a result. The JavaScript analyzer needs Node and runs `npm ci` itself each time, so eslint always matches the lockfile.
+
+To keep the ruff reformat commit out of `git blame`, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
 
 CI (`.github/workflows/ci.yml`) runs these, a real TinyTeX resume build and the extension tests, on every pull request to `main`.
 

@@ -48,7 +48,9 @@ REVIEWED_ROOTS = (W.PENDING_REVIEW, W.NEEDS_ATTENTION)  # a folder here means th
 OPEN_STATUSES = set(STATUSES) - TERMINAL_STATUSES
 
 FOLDER_ID_RE = re.compile(r"^(\d+)_")
-UNDO_BACKUPS = "Job_Tracker-*.pre-undo.xlsx"  # in .ohmyjob/backup/, written by undo-find-jobs; this round's close deletes them
+UNDO_BACKUPS = (
+    "Job_Tracker-*.pre-undo.xlsx"  # in .ohmyjob/backup/, written by undo-find-jobs; this round's close deletes them
+)
 
 
 def pending_questions() -> int:
@@ -177,7 +179,9 @@ def plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes
         if entry.root == W.APPLICATIONS:
             continue  # not reviewed yet
         move = entry if entry.root in REVIEWED_ROOTS else None
-        changes.append(Change(row, "Submitted", f"Reconciled {today}: folder found in {entry.root.name}/, marked Submitted", move))
+        changes.append(
+            Change(row, "Submitted", f"Reconciled {today}: folder found in {entry.root.name}/, marked Submitted", move)
+        )
 
     for row, older_status in duplicate_notes:
         stamp = f"the row previously exists with status={older_status}"
@@ -199,7 +203,13 @@ def compute_invariant(rows, changes, entries, final_resolved):
     folders_without_row = sorted(
         f for f in final_folders if f not in final_resolved or final_resolved[f]["_index"] not in submitted_ids
     )
-    return len(submitted_rows), len(final_folders), len(submitted_rows) == len(final_folders), rows_without_folder, folders_without_row
+    return (
+        len(submitted_rows),
+        len(final_folders),
+        len(submitted_rows) == len(final_folders),
+        rows_without_folder,
+        folders_without_row,
+    )
 
 
 def plan_digest(changes: list[Change]) -> str:
@@ -225,7 +235,10 @@ def build_report(apply_mode, applied, changes, unresolved, invariant, questions)
         elif c.new_status is None:
             continue
         elif c.move_entry is not None:
-            lines.append(who + f"{c.row['Status']} -> {c.new_status} (folder in {c.move_entry.root.name}/ moves to {W.SUBMITTED.name}/)")
+            lines.append(
+                who
+                + f"{c.row['Status']} -> {c.new_status} (folder in {c.move_entry.root.name}/ moves to {W.SUBMITTED.name}/)"
+            )
         elif c.new_status == "Submitted":
             lines.append(who + f"{c.row['Status']} -> Submitted (already in {W.SUBMITTED.name}/)")
         else:
@@ -236,12 +249,20 @@ def build_report(apply_mode, applied, changes, unresolved, invariant, questions)
         lines.append(f"Rows -> Submitted: {sum(1 for c in changes if c.new_status == 'Submitted')}")
         lines.append(f"Rows -> Deleted:   {sum(1 for c in changes if c.new_status == 'Deleted')}")
         lines.append(f"Folders moved:     {sum(1 for c in changes if c.move_entry is not None)}")
-        lines.append(f"Duplicate-row notes added: {sum(1 for c in changes if c.new_status is None and c.move_entry is None)}")
-        lines.append(f"Unanswered questions {'cleared' if applied else 'to clear'}: {questions}"
-                     + ("  (they are dropped with the round; a job that runs again asks again)" if questions else ""))
-    lines.append(f"Invariant: {count_rows} Submitted rows == {count_folders} Submitted folders  {'PASS' if passed else 'FAIL'}")
+        lines.append(
+            f"Duplicate-row notes added: {sum(1 for c in changes if c.new_status is None and c.move_entry is None)}"
+        )
+        lines.append(
+            f"Unanswered questions {'cleared' if applied else 'to clear'}: {questions}"
+            + ("  (they are dropped with the round; a job that runs again asks again)" if questions else "")
+        )
+    lines.append(
+        f"Invariant: {count_rows} Submitted rows == {count_folders} Submitted folders  {'PASS' if passed else 'FAIL'}"
+    )
     for r in rows_without_folder:
-        lines.append(f"  Submitted row without a folder in {W.SUBMITTED.name}/: sheet row {r['_index'] + 1}, {r['Company'] or '?'} - {r['Job Title'] or '?'}")
+        lines.append(
+            f"  Submitted row without a folder in {W.SUBMITTED.name}/: sheet row {r['_index'] + 1}, {r['Company'] or '?'} - {r['Job Title'] or '?'}"
+        )
     for f in folders_without_row:
         lines.append(f"  folder in {W.SUBMITTED.name}/ without a Submitted row: {f.name}")
     lines.append(f"Unresolved folders: {len(unresolved)}")
@@ -275,8 +296,10 @@ def apply_changes(tracker: Tracker, changes: list[Change]) -> None:
             # the tracker is saved already: the folders that stayed are listed, and the next run moves them
             left.append(f"{src.name} ({exc.strerror or exc})")
     if left:
-        print(f"WARNING {len(left)} folder(s) were not moved to Submitted/ and stay where they are; the next "
-              f"reconcile moves them: {', '.join(left)}")
+        print(
+            f"WARNING {len(left)} folder(s) were not moved to Submitted/ and stay where they are; the next "
+            f"reconcile moves them: {', '.join(left)}"
+        )
 
 
 def run(args) -> int:
@@ -293,8 +316,10 @@ def run(args) -> int:
     invariant = compute_invariant(rows, changes, entries, final_resolved)
 
     if args.apply and args.expect is not None and args.expect != plan_digest(changes):
-        fatal(f"The plan changed since the dry run (expected digest {args.expect}, now {plan_digest(changes)}). "
-              "Nothing was applied; run the dry run again.")
+        fatal(
+            f"The plan changed since the dry run (expected digest {args.expect}, now {plan_digest(changes)}). "
+            "Nothing was applied; run the dry run again."
+        )
     questions = pending_questions()
     applied = False
     if invariant[2] and args.apply and (changes or questions):
@@ -313,8 +338,11 @@ def run(args) -> int:
     print(build_report(args.apply, applied, changes, unresolved, invariant, questions))
     if backups:
         done = args.apply and invariant[2]
-        print(f"Undo-find-jobs tracker backups {'deleted' if done else 'to delete'} ({len(backups)}): "
-              + ", ".join(b.name for b in backups) + ("" if done else "  (reconcile --apply deletes them for good)"))
+        print(
+            f"Undo-find-jobs tracker backups {'deleted' if done else 'to delete'} ({len(backups)}): "
+            + ", ".join(b.name for b in backups)
+            + ("" if done else "  (reconcile --apply deletes them for good)")
+        )
     if not invariant[2]:
         return 2
     return 1 if unresolved else 0

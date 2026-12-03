@@ -1,4 +1,5 @@
 """Asks the real boards. Run by hand with `uv run --frozen pytest -m live tests/scraper`; never in the normal run."""
+
 import pytest
 
 import scrape
@@ -7,8 +8,14 @@ from workspace import SOURCES
 
 pytestmark = pytest.mark.live
 
-SEARCH = {"search_query": ["Data Analyst"], "location": "Berlin, Germany", "country": "germany",
-          "recency_days": 3, "results_per_term": 3, "uk_sponsor_only": False}
+SEARCH = {
+    "search_query": ["Data Analyst"],
+    "location": "Berlin, Germany",
+    "country": "germany",
+    "recency_days": 3,
+    "results_per_term": 3,
+    "uk_sponsor_only": False,
+}
 
 
 @pytest.mark.parametrize("board", SOURCES)

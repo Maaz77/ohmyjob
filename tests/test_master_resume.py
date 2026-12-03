@@ -1,4 +1,5 @@
 """`ohmyjob resume master`: the merged draft of the # Resume section, the PDF texts and --apply."""
+
 from __future__ import annotations
 
 import os
@@ -7,13 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
+from conftest import make_pdf
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "resume_build.py"
-sys.path.insert(0, str(ROOT / "scripts"))
-from test_pj import make_pdf  # noqa: E402
 
 
 def run(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -34,17 +33,33 @@ def test_merges_the_yamls_into_one_draft(workspace):
     assert draft.count("### BSc Business Administration | ") == 1
     bullet = "Led 3 analysts in moving daily route planning from spreadsheets to a shared **forecasting model**."
     assert draft.count(bullet) == 1
-    assert re.search(r"^### Senior Operations Analyst \| Harborline Freight Group \| Hamburg, Germany \| 2022 - Present$", draft, re.M)
+    assert re.search(
+        r"^### Senior Operations Analyst \| Harborline Freight Group \| Hamburg, Germany \| 2022 - Present$",
+        draft,
+        re.M,
+    )
     assert re.search(r"^- \*\*Analysis:\*\* Excel, SQL", draft, re.M)
-    assert "# " not in "\n".join(l for l in draft.splitlines()[1:] if re.match(r"^# ", l))  # one level-1 heading only
+    assert "# " not in "\n".join(
+        ln for ln in draft.splitlines()[1:] if re.match(r"^# ", ln)
+    )  # one level-1 heading only
 
 
 def test_same_job_in_two_files_becomes_one_entry_with_the_longer_bullet(workspace):
     base = yaml.safe_load((workspace / "Default_Resume_Files" / "Operations-Analyst.yaml").read_text())
-    job = {"role": "Analyst", "company": "Acme GmbH", "location": "Bonn", "dates": "2020 - 2021",
-           "bullets": ["Cut costs by 10% with a new forecasting report for planners."]}
-    other = {"role": "analyst", "company": "ACME GmbH", "location": "Bonn, Germany", "dates": "2020 – 2021",
-             "bullets": ["Cut costs by 10% with a new forecasting report for the planners.", "Trained 4 colleagues."]}
+    job = {
+        "role": "Analyst",
+        "company": "Acme GmbH",
+        "location": "Bonn",
+        "dates": "2020 - 2021",
+        "bullets": ["Cut costs by 10% with a new forecasting report for planners."],
+    }
+    other = {
+        "role": "analyst",
+        "company": "ACME GmbH",
+        "location": "Bonn, Germany",
+        "dates": "2020 – 2021",
+        "bullets": ["Cut costs by 10% with a new forecasting report for the planners.", "Trained 4 colleagues."],
+    }
     for name, entry in (("A-One", job), ("B-Two", other)):
         data = {**base, "experience": [entry]}
         (workspace / "Default_Resume_Files" / f"{name}.yaml").write_text(yaml.safe_dump(data, allow_unicode=True))
@@ -77,7 +92,11 @@ def test_fatal_without_a_usable_file(workspace):
     for path in (workspace / "Default_Resume_Files").glob("*"):
         path.unlink()
     proc = run(workspace)
-    assert proc.returncode == 1 and proc.stdout.startswith("FATAL: no usable resume file") and len(proc.stdout.splitlines()) == 1
+    assert (
+        proc.returncode == 1
+        and proc.stdout.startswith("FATAL: no usable resume file")
+        and len(proc.stdout.splitlines()) == 1
+    )
 
 
 def test_apply_replaces_only_the_resume_section_and_backs_up(workspace):
@@ -94,7 +113,10 @@ def test_apply_replaces_only_the_resume_section_and_backs_up(workspace):
     assert backup.read_text(encoding="utf-8") == before
     after = profile.read_text(encoding="utf-8")
     assert after.split("# Resume")[0] == before.split("# Resume")[0]
-    assert "# Follow Up Questions" + before.split("# Follow Up Questions")[1] == "# Follow Up Questions" + after.split("# Follow Up Questions")[1]
+    assert (
+        "# Follow Up Questions" + before.split("# Follow Up Questions")[1]
+        == "# Follow Up Questions" + after.split("# Follow Up Questions")[1]
+    )
     assert draft.strip() in after and "Musterstrasse" in after
     assert after.count("# Resume") == 1
 

@@ -1,4 +1,5 @@
 """scripts/reconcile.py: the new rule per folder location, dry run, --apply, exit codes and the invariant."""
+
 import json
 import os
 import shutil
@@ -7,13 +8,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from job_key import job_key
+from tracker import Tracker
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-
-from job_key import job_key  # noqa: E402
-from tracker import Tracker  # noqa: E402
-
 OTHER_URL = "https://jobs.example.com/careers/opening?id=42&utm_source=x"
 
 
@@ -23,7 +21,9 @@ def url(n):
 
 def run(workspace, *args):
     env = {**os.environ, "OHMYJOB_WORKSPACE": str(workspace)}
-    return subprocess.run([sys.executable, str(SCRIPTS / "reconcile.py"), *args], capture_output=True, text=True, env=env)
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / "reconcile.py"), *args], capture_output=True, text=True, env=env
+    )
 
 
 def make(workspace, rows):
@@ -165,7 +165,7 @@ def test_folder_without_a_leading_id_is_ignored(workspace):
 
 
 def test_duplicate_rows_are_left_untouched_and_exit_1(workspace):
-    t = make(workspace, [(url(1015), "Pending Review"), (url(1015), "Pending Review")])
+    make(workspace, [(url(1015), "Pending Review"), (url(1015), "Pending Review")])
     folder(workspace, "Pending-Review", 1015)
     r = run(workspace, "--apply")
     assert r.returncode == 1 and "ambiguous-row" in r.stdout
@@ -276,6 +276,7 @@ def rc(workspace, monkeypatch):
     for name in ("workspace", "reconcile"):
         sys.modules.pop(name, None)
     import reconcile
+
     yield reconcile
     for name in ("workspace", "reconcile"):
         sys.modules.pop(name, None)
@@ -373,7 +374,10 @@ def test_report_lines_show_sheet_rows_and_locations(workspace):
     folder(workspace, "Pending-Review", 1031)
     folder(workspace, "Submitted", 1032)
     out = run(workspace).stdout
-    assert "sheet row 2: Acme - Analyst: Pending Review -> Submitted (folder in Pending-Review/ moves to Submitted/)" in out
+    assert (
+        "sheet row 2: Acme - Analyst: Pending Review -> Submitted (folder in Pending-Review/ moves to Submitted/)"
+        in out
+    )
     assert "sheet row 3: Acme - Analyst: Pending Review -> Submitted (already in Submitted/)" in out
     assert "sheet row 4: Acme - Analyst: Found -> Deleted (no folder)" in out
 
@@ -390,7 +394,7 @@ def test_unexpected_error_is_fatal_not_exit_1(workspace, rc, monkeypatch, capsys
     assert exc.value.code == 3 and "FATAL: PermissionError" in capsys.readouterr().err
 
 
-def questions_file(workspace, items=('Which visa do you hold?',)):
+def questions_file(workspace, items=("Which visa do you hold?",)):
     path = workspace / ".ohmyjob" / "questions.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps([{"q": q, "jobs": ["Acme | Analyst"], "asked": "2026-01-01"} for q in items]))

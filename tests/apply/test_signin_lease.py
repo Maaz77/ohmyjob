@@ -3,19 +3,19 @@
 Two workers that sign in to one host at the same time lose each other's session, so the second one waits and then
 loads its page again. The lease lives in state["signin_hosts"][host] = {holder, since, status, hinted}.
 """
+
 from __future__ import annotations
 
-import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-import test_aa as T
-from test_aa import C, W
 
-import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
-import hooks  # noqa: E402
+import aa_lib as L
+import hooks
+import shutil
+from conftest import Base, C, W
 
 hooks.load_modules()  # hooks.py imports its modules when it runs as a hook; these tests call its functions directly
 
@@ -29,12 +29,14 @@ class TestLeaseRules(unittest.TestCase):
         self.run_dir.mkdir(parents=True)
 
     def tearDown(self):
-        T.shutil.rmtree(self.run_dir.parent, ignore_errors=True)
+        shutil.rmtree(self.run_dir.parent, ignore_errors=True)
 
     def ctx(self, tab: int, agent: str, **lease):
         state = {
-            "tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "job1"},
-                     "200": {"role": "job", "agent_id": "A2", "folder": "job2"}},
+            "tabs": {
+                "100": {"role": "job", "agent_id": "A1", "folder": "job1"},
+                "200": {"role": "job", "agent_id": "A2", "folder": "job2"},
+            },
             "tab_urls": {"100": URL, "200": URL},
             "signin_hosts": {HOST: dict(lease)} if lease else {},
         }
@@ -58,8 +60,9 @@ class TestLeaseRules(unittest.TestCase):
         hooks.check_signin_lease(ctx, 100)  # no Deny
 
     def test_a_lease_that_is_too_old_is_taken_over(self):
-        ctx, state = self.ctx(200, "A2", holder="100", since=time.time() - L.LEASE_SECONDS - 1,
-                              status="pending", hinted=[])
+        ctx, state = self.ctx(
+            200, "A2", holder="100", since=time.time() - L.LEASE_SECONDS - 1, status="pending", hinted=[]
+        )
         hooks.check_signin_lease(ctx, 200)
         self.assertEqual(state["signin_hosts"][HOST]["holder"], "200")
 
@@ -83,8 +86,10 @@ class TestSignInDone(unittest.TestCase):
 
     def state(self) -> dict:
         return {
-            "tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "job1", "google_clicks": 1},
-                     "150": {"role": "signin", "opener": 100, "agent_id": "A1", "google_clicks": 0}},
+            "tabs": {
+                "100": {"role": "job", "agent_id": "A1", "folder": "job1", "google_clicks": 1},
+                "150": {"role": "signin", "opener": 100, "agent_id": "A1", "google_clicks": 0},
+            },
             "tab_urls": {"100": URL},
             "signin_hosts": {HOST: {"holder": "100", "since": time.time(), "status": "pending", "hinted": []}},
         }
@@ -126,7 +131,7 @@ class TestGoogleTag(unittest.TestCase):
         self.assertNotIn("google_count", state["tabs"]["150"])
 
 
-class TestLeaseInTheRun(T.Base):
+class TestLeaseInTheRun(Base):
     """The lease in a real run: the second worker is denied, and the denial is no fault of its own (4.7)."""
 
     def sign_in_run(self) -> tuple[str, int, str, int]:
@@ -136,8 +141,13 @@ class TestLeaseInTheRun(T.Base):
         (folder, tab1, _b1), (folder2, tab2, _b2) = self.assign(101, 102)
         for tab, agent in ((tab1, "A1"), (tab2, "A2")):
             self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": URL}, W, agent))
-            self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                      f'button "Continue with Google" [ref_3]\n\nTab Context:\n- tab {tab}', W, agent)
+            self.post(
+                "read_page",
+                {"tabId": tab, "filter": "interactive"},
+                f'button "Continue with Google" [ref_3]\n\nTab Context:\n- tab {tab}',
+                W,
+                agent,
+            )
         self.assertAllowed(self.click(tab1, "ref_3", "A1", "Signs in with Google"))
         return folder, tab1, folder2, tab2
 

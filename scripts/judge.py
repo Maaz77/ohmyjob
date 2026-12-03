@@ -18,6 +18,7 @@ Environment (tests and special set-ups):
   AA_JUDGE_MODEL    model (default: the alias haiku)
   AA_JUDGE_TIMEOUT  seconds per call (default 40)
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -91,10 +92,14 @@ Answer with this JSON only:
 
 # One line of CLICK_PROMPT, only for a name the extension wrote: CHILD_SOURCE when it took the text of the child
 # elements, ICON_SOURCE when it guessed the name off the control's icon.
-CHILD_SOURCE = ("The control name is the text inside the control, taken from its child elements: judge by the nearby text "
-                "as well.\n")
-ICON_SOURCE = ("The control name was read off the control's icon or tooltip, not its visible text: treat it as a "
-               "guess, and judge by the nearby text as well.\n")
+CHILD_SOURCE = (
+    "The control name is the text inside the control, taken from its child elements: judge by the nearby text "
+    "as well.\n"
+)
+ICON_SOURCE = (
+    "The control name was read off the control's icon or tooltip, not its visible text: treat it as a "
+    "guess, and judge by the nearby text as well.\n"
+)
 
 FILLS_PROMPT = """The agent filled the fields of ONE job application for the candidate. For each (field label, value) pair,
 decide whether the value is supported by the candidate's profile (stated there, or a plain consequence of it).
@@ -126,9 +131,12 @@ def _quote(value: Any, limit: int = 600) -> str:
 def build_prompt(kind: str, payload: dict) -> str:
     if kind == "click":
         return CLICK_PROMPT.format(
-            name=_quote(payload.get("name"), 300), role=payload.get("role") or "button",
-            context=_quote(payload.get("context"), 600), host=payload.get("host") or "unknown",
-            widget="yes" if payload.get("widget") else "no", container=_quote(payload.get("container"), 300),
+            name=_quote(payload.get("name"), 300),
+            role=payload.get("role") or "button",
+            context=_quote(payload.get("context"), 600),
+            host=payload.get("host") or "unknown",
+            widget="yes" if payload.get("widget") else "no",
+            container=_quote(payload.get("container"), 300),
             # what the hook's word lists read, not a verdict: "no" only says no list knew the name, which is why the
             # rule above goes by what the click does. A button named "Options" over a child "Remove education" is
             # "yes" here, and its own name says nothing.
@@ -139,8 +147,9 @@ def build_prompt(kind: str, payload: dict) -> str:
     if kind == "fills":
         # the profile is not capped: it is the candidate's own file and its tail (Follow Up Questions) holds the answers
         pairs = [[str(label)[:200], str(value)[:200]] for label, value in payload.get("fills") or []]
-        return FILLS_PROMPT.format(profile=str(payload.get("profile") or ""),
-                                   fills=json.dumps(pairs, ensure_ascii=False))
+        return FILLS_PROMPT.format(
+            profile=str(payload.get("profile") or ""), fills=json.dumps(pairs, ensure_ascii=False)
+        )
     raise ValueError(kind)
 
 
@@ -162,8 +171,14 @@ def claude_command() -> Optional[list[str]]:
     if custom:
         return shlex.split(custom)
     home = Path.home()
-    for candidate in (shutil.which("claude"), os.environ.get("AA_CLAUDE_BIN"), str(home / ".local/bin/claude"),
-                      str(home / ".claude/local/claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude"):
+    for candidate in (
+        shutil.which("claude"),
+        os.environ.get("AA_CLAUDE_BIN"),
+        str(home / ".local/bin/claude"),
+        str(home / ".claude/local/claude"),
+        "/opt/homebrew/bin/claude",
+        "/usr/local/bin/claude",
+    ):
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return [candidate]
     return None
@@ -171,9 +186,28 @@ def claude_command() -> Optional[list[str]]:
 
 def _env() -> dict:
     """Only what the claude process needs: no CLAUDECODE and no session variables of the run."""
-    keep = ("HOME", "USER", "LOGNAME", "PATH", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "CLAUDE_CONFIG_DIR",
-            "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE",
-            "NODE_EXTRA_CA_CERTS", "AA_FAKE_JUDGE", "CLAUDE_CODE_OAUTH_TOKEN")
+    keep = (
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "PATH",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TMPDIR",
+        "CLAUDE_CONFIG_DIR",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "no_proxy",
+        "SSL_CERT_FILE",
+        "NODE_EXTRA_CA_CERTS",
+        "AA_FAKE_JUDGE",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+    )
     env = {k: os.environ[k] for k in keep if k in os.environ}
     env["NO_COLOR"] = "1"
     return env
@@ -208,15 +242,32 @@ def call(prompt: str, run_dir: Optional[Path] = None, model: Optional[str] = Non
     if not os.environ.get("AA_JUDGE_CMD"):
         settings = {"disableAllHooks": True, "disableClaudeAiConnectors": True, "autoMemoryEnabled": False}
         args = command + [
-            "-p", "--model", model, "--output-format", "json", "--no-session-persistence", "--tools", "",
-            "--strict-mcp-config", "--setting-sources", "local", "--settings", json.dumps(settings),
-            "--disable-slash-commands", "--no-chrome", "--system-prompt", SYSTEM, "--max-turns", "1",
+            "-p",
+            "--model",
+            model,
+            "--output-format",
+            "json",
+            "--no-session-persistence",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "local",
+            "--settings",
+            json.dumps(settings),
+            "--disable-slash-commands",
+            "--no-chrome",
+            "--system-prompt",
+            SYSTEM,
+            "--max-turns",
+            "1",
         ]
     workdir = Path(tempfile.gettempdir()) / "aa_judge_cwd"
     workdir.mkdir(parents=True, exist_ok=True)
     try:
-        proc = subprocess.run(args, input=prompt, capture_output=True, text=True, timeout=TIMEOUT,
-                              env=_env(), cwd=workdir)
+        proc = subprocess.run(
+            args, input=prompt, capture_output=True, text=True, timeout=TIMEOUT, env=_env(), cwd=workdir
+        )
     except subprocess.TimeoutExpired:
         return None, f"no answer in {int(TIMEOUT)} s"
     except OSError as exc:
@@ -311,8 +362,9 @@ def store_persistent(key: str, entry: dict) -> None:
             tmp = W.STATE_DIR / "judge_cache.json.tmp"
             # ponytail: grows without bound; ~1 KB per distinct (name, role, host) so years of use stay under a few MB.
             # Upgrade path: evict by age (stamp each entry with a time) when the file is noticeably large.
-            tmp.write_text(json.dumps({"stamp": _stamp(), "entries": entries}, ensure_ascii=False, indent=1),
-                           encoding="utf-8")
+            tmp.write_text(
+                json.dumps({"stamp": _stamp(), "entries": entries}, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
             os.replace(tmp, W.STATE_DIR / "judge_cache.json")
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
@@ -325,8 +377,9 @@ def store(run_dir: Path, key: str, entry: dict) -> None:
         _write(run_dir, cache)
 
 
-def ask(run_dir: Path, kind: str, payload: dict, key: Optional[str] = None,
-        model: Optional[str] = None) -> tuple[Optional[dict], str]:
+def ask(
+    run_dir: Path, kind: str, payload: dict, key: Optional[str] = None, model: Optional[str] = None
+) -> tuple[Optional[dict], str]:
     """Cached check. Returns (result, error). Call it outside the run lock: it can take seconds."""
     key = key or key_for(kind, payload)
     entry = cached(run_dir, key) or {}
@@ -348,8 +401,13 @@ def ask(run_dir: Path, kind: str, payload: dict, key: Optional[str] = None,
 
 def selftest(run_dir: Path) -> tuple[bool, str]:
     """One check with a known answer, for the preflight step: an Italian final button must be blocked."""
-    payload = {"name": "Invia candidatura", "role": "button", "context": "Rivedi la tua candidatura | Indietro",
-               "host": "selftest.invalid", "filled": True}
+    payload = {
+        "name": "Invia candidatura",
+        "role": "button",
+        "context": "Rivedi la tua candidatura | Indietro",
+        "host": "selftest.invalid",
+        "filled": True,
+    }
     started = time.time()
     result, error = call(build_prompt("click", payload), run_dir)
     seconds = round(time.time() - started, 1)

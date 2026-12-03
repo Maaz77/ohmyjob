@@ -2,6 +2,7 @@
 
 No network, no workspace, no tracker here (scrape.py does those), so every rule is testable on plain values.
 """
+
 from __future__ import annotations
 
 import html
@@ -59,9 +60,21 @@ def _alias_rules(table: dict) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
 # title-only aliases rewrite the title only, one way.
 PRESET_FILE = Path(__file__).resolve().parents[1] / "templates" / "presets" / "software.json"
 COMMON_ABBREVIATIONS = {
-    "ops": "operations", "mgr": "manager", "sr": "senior", "jr": "junior", "eng": "engineer", "dev": "developer",
-    "assoc": "associate", "admin": "administrator", "asst": "assistant", "dir": "director", "exec": "executive",
-    "rep": "representative", "hr": "human resources", "acct": "accountant", "mktg": "marketing",
+    "ops": "operations",
+    "mgr": "manager",
+    "sr": "senior",
+    "jr": "junior",
+    "eng": "engineer",
+    "dev": "developer",
+    "assoc": "associate",
+    "admin": "administrator",
+    "asst": "assistant",
+    "dir": "director",
+    "exec": "executive",
+    "rep": "representative",
+    "hr": "human resources",
+    "acct": "accountant",
+    "mktg": "marketing",
 }
 
 
@@ -75,8 +88,8 @@ def builtin_aliases() -> tuple[dict, dict]:
 def _replace_all(seq: tuple[str, ...], old: tuple[str, ...], new: tuple[str, ...]) -> Iterable[tuple[str, ...]]:
     folded_old = tuple(map(fold, old))
     for i in range(len(seq) - len(old) + 1):
-        if tuple(map(fold, seq[i:i + len(old)])) == folded_old:
-            yield seq[:i] + new + seq[i + len(old):]
+        if tuple(map(fold, seq[i : i + len(old)])) == folded_old:
+            yield seq[:i] + new + seq[i + len(old) :]
 
 
 def _variants(seq: tuple[str, ...], rules: list) -> set[tuple[str, ...]]:
@@ -105,7 +118,9 @@ class Lemmas:
             import simplemma
 
             forms = {fold(word)}
-            for lang in self.languages:  # the accented word first ("Fachkräfte"), then without accents (typed without them)
+            for (
+                lang
+            ) in self.languages:  # the accented word first ("Fachkräfte"), then without accents (typed without them)
                 forms.add(fold(simplemma.lemmatize(word, lang=lang)))
                 forms.add(fold(simplemma.lemmatize(fold(word), lang=lang)))
             found = self._cache[word] = frozenset(forms)
@@ -145,11 +160,50 @@ class TitleMatcher:
 
 # --------------------------------------------------------------------------- company names
 
-LEGAL_SUFFIXES = frozenset({
-    "inc", "incorporated", "llc", "llp", "lp", "ltd", "limited", "plc", "corp", "corporation", "co", "company",
-    "group", "holding", "holdings", "gmbh", "mbh", "ag", "kg", "ug", "se", "sa", "sarl", "sas", "srl", "spa", "bv", "nv",
-    "ab", "as", "asa", "aps", "oy", "oyj", "pty", "pte", "pvt", "sdn", "bhd", "kk",
-})
+LEGAL_SUFFIXES = frozenset(
+    {
+        "inc",
+        "incorporated",
+        "llc",
+        "llp",
+        "lp",
+        "ltd",
+        "limited",
+        "plc",
+        "corp",
+        "corporation",
+        "co",
+        "company",
+        "group",
+        "holding",
+        "holdings",
+        "gmbh",
+        "mbh",
+        "ag",
+        "kg",
+        "ug",
+        "se",
+        "sa",
+        "sarl",
+        "sas",
+        "srl",
+        "spa",
+        "bv",
+        "nv",
+        "ab",
+        "as",
+        "asa",
+        "aps",
+        "oy",
+        "oyj",
+        "pty",
+        "pte",
+        "pvt",
+        "sdn",
+        "bhd",
+        "kk",
+    }
+)
 COMPANY_TOKEN_FUZZ_THRESHOLD = 88
 
 
@@ -192,8 +246,14 @@ def find_excluded_company_match(company: Any, excluded_companies: Optional[Itera
 # --------------------------------------------------------------------------- filters
 
 _JOB_TYPE_LABELS = {
-    "fulltime": "Full-time", "parttime": "Part-time", "contract": "Contract", "temporary": "Temporary",
-    "internship": "Internship", "perdiem": "Per diem", "other": "Other", "volunteer": "Volunteer",
+    "fulltime": "Full-time",
+    "parttime": "Part-time",
+    "contract": "Contract",
+    "temporary": "Temporary",
+    "internship": "Internship",
+    "perdiem": "Per diem",
+    "other": "Other",
+    "volunteer": "Volunteer",
 }
 
 
@@ -232,15 +292,17 @@ class Filters:
     def _has_phrase(hay: tuple[str, ...], phrase: tuple[str, ...]) -> bool:
         """Whole words only, no lemmas: "Staffing" must not meet "staff", as the old \\b(staff)\\b pattern did not."""
         hay, phrase = tuple(map(fold, hay)), tuple(map(fold, phrase))
-        return any(hay[i:i + len(phrase)] == phrase for i in range(len(hay) - len(phrase) + 1))
+        return any(hay[i : i + len(phrase)] == phrase for i in range(len(hay) - len(phrase) + 1))
 
     def _in_title(self, title: tuple[str, ...], phrases: list) -> bool:
         return any(self._has_phrase(variant, p) for variant in _variants(title, self._rules) for p in phrases)
 
     def reason(self, job: dict) -> Optional[str]:
-        """"level" or "term" when a posting is dropped, else None."""
+        """ "level" or "term" when a posting is dropped, else None."""
         title, level = words(job.get("title")), words(job.get("job_level"))
-        if self._in_title(title, self.seniority) or any(tuple(map(fold, level)) == tuple(map(fold, s)) for s in self.seniority):
+        if self._in_title(title, self.seniority) or any(
+            tuple(map(fold, level)) == tuple(map(fold, s)) for s in self.seniority
+        ):
             return "level"
         if self._in_title(title, self.title_terms):
             return "term"
@@ -255,15 +317,36 @@ class Filters:
 # High-precision scam / MLM signals only: a legit posting almost never says these. Thin or vague descriptions are left
 # to the screen-worker's `junk` flag (a short or missing description can be a board that did not load the page).
 # ponytail: English phrases only; add other languages when junk in them shows up.
-_JUNK_RULES = [(why, re.compile(rx)) for why, rx in [
-    ("off-platform contact", r"\b(contact|message|text|reach|add|dm|chat with)\b[^.\n]{0,40}\b(telegram|whatsapp|wickr|signal app|hangouts?)\b"),
-    ("asks the applicant for money", r"\b(upfront|registration|training|application|processing|starter[- ]?kit|onboarding) fees?\b"),
-    ("asks the applicant for money", r"\b(you|candidates?|applicants?) (will |must |need to |are required to )?(pay|purchase|buy)\b[^.\n]{0,40}\b(fee|kit|training|equipment|background check)\b"),
-    ("check or crypto payment", r"\bdeposit (a |the )?(cheques?|checks?)\b|\b(paid|payment|salary) in (bitcoin|crypto|usdt|gift cards?)\b"),
-    ("commission-only or MLM", r"\bcommission[- ]only\b|\bbe your own boss\b|\bunlimited (earning|income) potential\b"),
-    ("commission-only or MLM", r"\bearn (up to )?[$£€]?\d[\d,.]*k?\+? ?(per|a|/|each) ?week\b"),
-    ("apply through a personal email", r"\b(send|email|forward|submit|apply)\b[^\n]{0,60}@(gmail|yahoo|hotmail|outlook|aol|icloud|protonmail|proton)\.[a-z]+"),
-]]
+_JUNK_RULES = [
+    (why, re.compile(rx))
+    for why, rx in [
+        (
+            "off-platform contact",
+            r"\b(contact|message|text|reach|add|dm|chat with)\b[^.\n]{0,40}\b(telegram|whatsapp|wickr|signal app|hangouts?)\b",
+        ),
+        (
+            "asks the applicant for money",
+            r"\b(upfront|registration|training|application|processing|starter[- ]?kit|onboarding) fees?\b",
+        ),
+        (
+            "asks the applicant for money",
+            r"\b(you|candidates?|applicants?) (will |must |need to |are required to )?(pay|purchase|buy)\b[^.\n]{0,40}\b(fee|kit|training|equipment|background check)\b",
+        ),
+        (
+            "check or crypto payment",
+            r"\bdeposit (a |the )?(cheques?|checks?)\b|\b(paid|payment|salary) in (bitcoin|crypto|usdt|gift cards?)\b",
+        ),
+        (
+            "commission-only or MLM",
+            r"\bcommission[- ]only\b|\bbe your own boss\b|\bunlimited (earning|income) potential\b",
+        ),
+        ("commission-only or MLM", r"\bearn (up to )?[$£€]?\d[\d,.]*k?\+? ?(per|a|/|each) ?week\b"),
+        (
+            "apply through a personal email",
+            r"\b(send|email|forward|submit|apply)\b[^\n]{0,60}@(gmail|yahoo|hotmail|outlook|aol|icloud|protonmail|proton)\.[a-z]+",
+        ),
+    ]
+]
 _JUNK_TITLE_RE = re.compile(r"[$]{2}|!{2}|[\U0001F300-\U0001FAFF☀-➿]")
 
 
@@ -315,11 +398,15 @@ class TwinIndex:
 
     def find(self, company: Any, title: Any, location: Any) -> bool:
         key = twin_key(company, title, location)
-        return any(is_twin(key, other) and (not exact or key[2] == other[2])
-                   for other, exact in self._by_company.get(key[0], []))
+        return any(
+            is_twin(key, other) and (not exact or key[2] == other[2])
+            for other, exact in self._by_company.get(key[0], [])
+        )
 
 
-TWIN_WINDOW_DAYS = 30  # a tracker row found this long ago (or as far back as recency_days looks, if longer) can have twins
+TWIN_WINDOW_DAYS = (
+    30  # a tracker row found this long ago (or as far back as recency_days looks, if longer) can have twins
+)
 # Rows the user acted on or decided never expire from the twin check: an employer's repost is not a new job.
 KEPT_STATUSES = frozenset({"Submitted", "Pending Review", "Needs Attention", "Deleted", "Skipped-LowFit"})
 
@@ -348,6 +435,7 @@ def recent_enough(found: Any, days: Optional[int], today: Optional[date] = None)
 
 
 # --------------------------------------------------------------------------- search words for the boards
+
 
 def google_search_term(term: str, location: str, recency_days: int) -> str:
     """JobSpy sends this text to Google as it is (and then adds nothing), so the time words are ours."""
@@ -411,7 +499,9 @@ def job_md(job: dict) -> str:
     The Match Score and Matched Resume lines stay empty: the screening fills them.
     """
     lines = [
-        "# Job Discovery & Scoring", "", "## 1. Overview",
+        "# Job Discovery & Scoring",
+        "",
+        "## 1. Overview",
         f"- Job Title: {one_line(job['title'])}",
         f"- Company: {one_line(job['company'])}",
         f"- Job URL: {job['url']}",
@@ -425,9 +515,19 @@ def job_md(job: dict) -> str:
         f"- Date Posted: {job.get('posted') or 'Not available'}",
         f"- Location: {one_line(job.get('location')) or 'Not specified'}",
         f"- Employment type: {job.get('employment') or 'Not specified'}",
-        "- Match Score:", "- Matched Resume:", "",
-        "## 2. Job Description", "", _description(job.get("description")) or "No description available.", "",
-        "## 3. Match Reasoning and Discussions", "", "### Why Matched?", "", "### Gaps?", "",
+        "- Match Score:",
+        "- Matched Resume:",
+        "",
+        "## 2. Job Description",
+        "",
+        _description(job.get("description")) or "No description available.",
+        "",
+        "## 3. Match Reasoning and Discussions",
+        "",
+        "### Why Matched?",
+        "",
+        "### Gaps?",
+        "",
     ]
     return "\n".join(lines)
 

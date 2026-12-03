@@ -4,6 +4,7 @@ The real `uv sync` and the real warm-up build with the system lualatex run once 
 other test puts fakes on PATH: uv (makes a venv whose python is the test interpreter), claude (prints a version),
 a lualatex that always fails, and a curl that serves fake installer scripts. The real installers never run.
 """
+
 import hashlib
 import json
 import os
@@ -19,7 +20,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.sh"
 REAL_LUALATEX = shutil.which("lualatex")
-SYSTEM_PATH = ":".join(dict.fromkeys(["/usr/bin", "/bin", *([str(Path(REAL_LUALATEX).parent)] if REAL_LUALATEX else [])]))
+SYSTEM_PATH = ":".join(
+    dict.fromkeys(["/usr/bin", "/bin", *([str(Path(REAL_LUALATEX).parent)] if REAL_LUALATEX else [])])
+)
 
 
 def _texmfhome() -> str:
@@ -187,6 +190,7 @@ def error_line(result: subprocess.CompletedProcess) -> str:
 
 # --------------------------------------------------------------------------- the real run (real uv, real lualatex)
 
+
 @pytest.fixture(scope="module")
 def real(tmp_path_factory):
     if not REAL_LUALATEX or not shutil.which("uv"):
@@ -215,7 +219,9 @@ def test_real_run_builds_everything(real):
     assert (e.ws / ".gitignore").read_text() == (ROOT / "templates" / "gitignore").read_text()
     assert (e.ws / "Profile.md").read_text() == (ROOT / "templates" / "Profile.md").read_text()
     for name in ("Template", "Template-CV"):
-        assert (e.ws / "Default_Resume_Files" / f"{name}.yaml").read_text() == (ROOT / "templates" / f"{name}.yaml").read_text()
+        assert (e.ws / "Default_Resume_Files" / f"{name}.yaml").read_text() == (
+            ROOT / "templates" / f"{name}.yaml"
+        ).read_text()
         pdf = (e.ws / "Default_Resume_Files" / f"{name}.pdf").read_bytes()
         assert pdf.startswith(b"%PDF")  # built from the template: the warm-up builds are the template builds
         assert not (e.ws / ".ohmyjob" / f"{name}.warm.pdf").exists()
@@ -232,8 +238,13 @@ def test_real_run_tracker_and_dispatcher(real):
     assert [c.value for c in sheet[1]][:3] == ["Job URL", "Status", "Company"]
     assert sheet.max_row == 1
     # bin/ohmyjob accepts the env.sh that bootstrap wrote
-    out = subprocess.run([str(ROOT / "bin" / "ohmyjob"), "resume", "--help"], capture_output=True, text=True,
-                         cwd=e.ws, env={**os.environ, "OHMYJOB_WORKSPACE": str(e.ws)})
+    out = subprocess.run(
+        [str(ROOT / "bin" / "ohmyjob"), "resume", "--help"],
+        capture_output=True,
+        text=True,
+        cwd=e.ws,
+        env={**os.environ, "OHMYJOB_WORKSPACE": str(e.ws)},
+    )
     assert out.returncode == 0, out.stdout + out.stderr
     assert "ohmyjob:" not in out.stdout.split("usage")[0]
 
@@ -241,7 +252,9 @@ def test_real_run_tracker_and_dispatcher(real):
 def test_real_run_env_sh_format(real):
     e, _ = real
     lines = (e.ws / ".ohmyjob" / "env.sh").read_text().splitlines()
-    assignments = dict(re.fullmatch(r"(OHMYJOB_[A-Z]+)='([^']*)'", line).groups() for line in lines if not line.startswith("#"))
+    assignments = dict(
+        re.fullmatch(r"(OHMYJOB_[A-Z]+)='([^']*)'", line).groups() for line in lines if not line.startswith("#")
+    )
     assert set(assignments) == {"OHMYJOB_PY", "OHMYJOB_UV", "OHMYJOB_DATA", "OHMYJOB_LUALATEX"}
     assert assignments["OHMYJOB_DATA"] == str(e.data)
     assert assignments["OHMYJOB_PY"] == f"{e.data}/venv/bin/python"
@@ -262,6 +275,7 @@ def test_real_run_is_idempotent(real):
 
 
 # --------------------------------------------------------------------------- fakes: consent flags
+
 
 def test_uv_missing_needs_consent(tmp_path, shared_home):
     e = Env(tmp_path, shared_home)  # no uv anywhere
@@ -325,7 +339,11 @@ def test_tinytex_install_with_flag(env_plain):
     ok(result)
     tlmgr = env.calls("tlmgr")
     assert len(tlmgr) == 2
-    listed = [l.strip() for l in (ROOT / "scripts" / "tex-packages.txt").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    listed = [
+        ln.strip()
+        for ln in (ROOT / "scripts" / "tex-packages.txt").read_text().splitlines()
+        if ln.strip() and not ln.startswith("#")
+    ]
     assert tlmgr[0] == "tlmgr update --self"  # first: a stale tlmgr cannot install
     tlmgr = tlmgr[1:]
     assert tlmgr[0] == "tlmgr install " + " ".join(listed)
@@ -366,7 +384,10 @@ def test_working_system_latex_means_no_tinytex(env):
 
 # --------------------------------------------------------------------------- version gate and arguments
 
-@pytest.mark.parametrize("version,passes", [("2.1.305", False), ("2.0.999", False), ("2.1.306", True), ("2.2.0", True), ("10.0.1", True)])
+
+@pytest.mark.parametrize(
+    "version,passes", [("2.1.305", False), ("2.0.999", False), ("2.1.306", True), ("2.2.0", True), ("10.0.1", True)]
+)
 def test_version_gate(env, version, passes):
     result = env.run(extra_env={"FAKE_CLAUDE_VERSION": version})
     if passes:
@@ -385,12 +406,19 @@ def test_missing_claude_only_warns(env):
 
 def test_arguments(env):
     assert "--data" in error_line(env.run(data=False))
-    assert "absolute" in error_line(subprocess.run(
-        ["bash", str(BOOTSTRAP), "--data", "rel", "--workspace", str(env.proj)], capture_output=True, text=True, env=env.env))
+    assert "absolute" in error_line(
+        subprocess.run(
+            ["bash", str(BOOTSTRAP), "--data", "rel", "--workspace", str(env.proj)],
+            capture_output=True,
+            text=True,
+            env=env.env,
+        )
+    )
     assert "unknown option" in error_line(env.run("--nope"))
 
 
 # --------------------------------------------------------------------------- settings merge
+
 
 def read_settings(env: Env) -> dict:
     return json.loads((env.proj / ".claude" / "settings.json").read_text())
@@ -462,6 +490,7 @@ def test_subagent_cap_is_the_default_fifty(env):
 
 # --------------------------------------------------------------------------- never overwrite
 
+
 def test_existing_files_are_never_overwritten(env):
     env.ws.mkdir(parents=True)
     own = {
@@ -501,12 +530,17 @@ def test_env_sh_is_rewritten_every_run(env):
 
 
 def test_workspace_cannot_be_the_plugin_folder(env):
-    result = subprocess.run(["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(ROOT)],
-                            capture_output=True, text=True, env=env.env)
+    result = subprocess.run(
+        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(ROOT)],
+        capture_output=True,
+        text=True,
+        env=env.env,
+    )
     assert "plugin folder" in error_line(result)
 
 
 # --------------------------------------------------------------------------- v2 layout: project folder + ohmyjob/
+
 
 def test_layout_in_the_project_folder(env):
     result = env.run()
@@ -514,14 +548,29 @@ def test_layout_in_the_project_folder(env):
     assert f"workspace: {env.ws}" in result.stdout
     assert sorted(p.name for p in env.proj.iterdir()) == [".claude", "ohmyjob"]
     names = {p.name for p in env.ws.iterdir()}
-    assert names == {"ohmyjob.json", "Profile.md", ".gitignore", "Job_Tracker.xlsx", "Default_Resume_Files",
-                     "Applications", "Pending-Review", "Needs-Attention", "Submitted", ".ohmyjob",
-                     "Worker_Limits.json", "ats"}
+    assert names == {
+        "ohmyjob.json",
+        "Profile.md",
+        ".gitignore",
+        "Job_Tracker.xlsx",
+        "Default_Resume_Files",
+        "Applications",
+        "Pending-Review",
+        "Needs-Attention",
+        "Submitted",
+        ".ohmyjob",
+        "Worker_Limits.json",
+        "ats",
+    }
     assert (env.proj / ".claude" / "CLAUDE.md").read_text() == (ROOT / "templates" / "CLAUDE.md").read_text()
     assert json.loads((env.ws / "Worker_Limits.json").read_text())["call_budget"] == 150
     assert list((env.ws / "ats").iterdir()) == []  # the user's learned notes land here (Dream writes them)
     assert sorted(p.name for p in (env.ws / "Default_Resume_Files").iterdir()) == [
-        "Template-CV.pdf", "Template-CV.yaml", "Template.pdf", "Template.yaml"]
+        "Template-CV.pdf",
+        "Template-CV.yaml",
+        "Template.pdf",
+        "Template.yaml",
+    ]
     assert (env.ws / "Profile.md").read_text().startswith("<!-- OHMYJOB-TEMPLATE:")
     for name in ("Template", "Template-CV"):
         assert (env.ws / "Default_Resume_Files" / f"{name}.yaml").read_text().startswith("# OHMYJOB-TEMPLATE:")
@@ -548,15 +597,21 @@ def test_template_files_are_never_overwritten(env):
     assert (env.ws / "Default_Resume_Files" / "Template.yaml").read_text() == "# mine\n"
     assert (env.ws / "Default_Resume_Files" / "Template.pdf").read_bytes() == b"mine"
     assert (env.ws / "Default_Resume_Files" / "Template-CV.yaml").read_text() == "# mine too\n"
-    assert (env.ws / "Default_Resume_Files" / "Template-CV.pdf").read_bytes().startswith(b"%PDF")  # only the missing one
+    assert (
+        (env.ws / "Default_Resume_Files" / "Template-CV.pdf").read_bytes().startswith(b"%PDF")
+    )  # only the missing one
     assert (env.ws / "Profile.md").read_text() == "# Candidate\n- Name: Real Person\n"
     assert not (env.ws / ".ohmyjob" / "Template.warm.pdf").exists()
 
 
 def test_running_inside_the_workspace_is_refused(env):
     ok(env.run())
-    result = subprocess.run(["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(env.ws)],
-                            capture_output=True, text=True, env=env.env)
+    result = subprocess.run(
+        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(env.ws)],
+        capture_output=True,
+        text=True,
+        env=env.env,
+    )
     assert "parent folder" in error_line(result)
     assert not (env.ws / "ohmyjob").exists()
 
@@ -574,28 +629,24 @@ def test_the_discovery_rule_finds_the_workspace_from_the_project_folder(env):
     ok(env.run())
     import importlib
 
-    sys.path.insert(0, str(ROOT / "scripts"))
-    try:
-        W = importlib.import_module("workspace")
-        assert W.find_workspace(env.proj) == env.ws
-        assert W.find_workspace(env.ws / "Applications") == env.ws
-        assert sorted(p.name for p in W.template_files(env.ws)) == ["Profile.md", "ohmyjob.json"]
-    finally:
-        sys.path.remove(str(ROOT / "scripts"))
+    W = importlib.import_module("workspace")
+    assert W.find_workspace(env.proj) == env.ws
+    assert W.find_workspace(env.ws / "Applications") == env.ws
+    assert sorted(p.name for p in W.template_files(env.ws)) == ["Profile.md", "ohmyjob.json"]
 
 
 def test_profile_template_shape_and_privacy():
     text = (ROOT / "templates" / "Profile.md").read_text()
     assert text.splitlines()[0] == "<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->"
-    headings = [l for l in text.splitlines() if l.startswith("# ")]
+    headings = [ln for ln in text.splitlines() if ln.startswith("# ")]
     assert headings == ["# Fit Preferences", "# Resume", "# Follow Up Questions", "# Work Authorization", "# Languages"]
     assert "HELD IN RESERVE" not in text and "# Candidate" not in text
     for field in ("Seniority / experience level", "What I'm looking for", "Dealbreakers"):
         assert f"- **{field}:**" in text
     questions = text.split("# Follow Up Questions", 1)[1]
-    items = [l for l in questions.splitlines() if re.match(r"\d+\. ", l)]
-    assert [int(l.split(".")[0]) for l in items] == list(range(1, len(items) + 1))
-    assert len(items) >= 15 and all("?" in l for l in items)
+    items = [ln for ln in questions.splitlines() if re.match(r"\d+\. ", ln)]
+    assert [int(ln.split(".")[0]) for ln in items] == list(range(1, len(items) + 1))
+    assert len(items) >= 15 and all("?" in ln for ln in items)
     placeholders = " ".join(items)
     for token in ("<company>", "<country>", "<skill>"):
         assert token in placeholders
@@ -603,10 +654,11 @@ def test_profile_template_shape_and_privacy():
     # the owner's own list never reaches the repo: given its path, no answer of it appears here
     private = os.environ.get("OHMYJOB_PRIVATE_QUESTIONS")
     if private and Path(private).exists():
+
         def norm(t):
             return " ".join(t.casefold().replace("\u2014", "-").strip(" .").split())
 
-        mine = {norm(l.split("? ", 1)[1]) for l in items if "? " in l}
+        mine = {norm(ln.split("? ", 1)[1]) for ln in items if "? " in ln}
         for line in Path(private).read_text(encoding="utf-8").splitlines():
             for sep in ("? ", "] ", ": "):
                 if sep in line:
@@ -619,8 +671,12 @@ def test_nested_workspaces_are_refused(env):
     ok(env.run())
     for start in (env.ws / "Applications", env.proj / "sub"):
         start.mkdir(exist_ok=True)
-        result = subprocess.run(["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(start)],
-                                capture_output=True, text=True, env=env.env)
+        result = subprocess.run(
+            ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(start)],
+            capture_output=True,
+            text=True,
+            env=env.env,
+        )
         assert str(env.proj) in error_line(result) or str(env.ws) in error_line(result)
     assert not (env.ws / "ohmyjob").exists() and not (env.proj / "sub" / "ohmyjob").exists()
 
@@ -628,8 +684,12 @@ def test_nested_workspaces_are_refused(env):
 def test_a_folder_named_ohmyjob_without_json_is_refused(env):
     bare = env.tmp / "elsewhere" / "ohmyjob"
     bare.mkdir(parents=True)
-    result = subprocess.run(["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(bare)],
-                            capture_output=True, text=True, env=env.env)
+    result = subprocess.run(
+        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(bare)],
+        capture_output=True,
+        text=True,
+        env=env.env,
+    )
     assert str(bare) in error_line(result)
     assert list(bare.iterdir()) == []
 
@@ -638,7 +698,11 @@ def test_a_v1_flat_workspace_is_refused(env):
     flat = env.tmp / "flat"
     flat.mkdir()
     (flat / "ohmyjob.json").write_text("{}")
-    result = subprocess.run(["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(flat)],
-                            capture_output=True, text=True, env=env.env)
+    result = subprocess.run(
+        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(flat)],
+        capture_output=True,
+        text=True,
+        env=env.env,
+    )
     assert str(flat) in error_line(result)
     assert not (flat / "ohmyjob").exists()

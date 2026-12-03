@@ -9,6 +9,7 @@ hook.sh picks this script by a text match, which is only a prefilter. The decisi
 agent_type, tool_name and cwd (never on text in tool_input): a call whose parsed agent is not a prep agent runs the
 rules of hooks.py instead. The guard has onFailure "block", so only the prep agents import the heavy modules.
 """
+
 import io
 import json
 import os
@@ -50,8 +51,10 @@ def main() -> None:
     except Exception as exc:  # never BaseException: SystemExit carries the decision
         if sys.argv[1:2] != ["guard"]:
             raise
-        sys.stderr.write(f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. "
-                         "Give each tool input field its documented type.\n")
+        sys.stderr.write(
+            f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. "
+            "Give each tool input field its documented type.\n"
+        )
         sys.exit(2)
 
 

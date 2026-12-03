@@ -7,6 +7,7 @@ trace file next to it. Dream (`/ohmyjob:dream`) reads those traces and writes th
 Everything here is redacted: no value the worker filled in, no answer it drafted, no email address, and no line of
 a page that holds a value of a `- Name|Email|Phone|Address|Location:` line of Profile.md.
 """
+
 from __future__ import annotations
 
 import collections
@@ -29,9 +30,9 @@ LEDGER_PATH = TRACES_DIR / "ledger.jsonl"
 DREAM_STATE = W.STATE_DIR / "dream" / "state.json"  # {"watermark": N}: the ledger lines the last dream read
 
 TRACE_MAX_BYTES = 20_000
-DREAM_HINT_TRACES = 10      # new traces before 'end' suggests a dream
-COSTLY_FACTOR = 2.0         # a parked job this much over the median of its ATS is a "costly_win"
-COSTLY_MIN_SAMPLES = 5      # fewer parked jobs of this ATS in the ledger: use COSTLY_TURNS_FALLBACK instead
+DREAM_HINT_TRACES = 10  # new traces before 'end' suggests a dream
+COSTLY_FACTOR = 2.0  # a parked job this much over the median of its ATS is a "costly_win"
+COSTLY_MIN_SAMPLES = 5  # fewer parked jobs of this ATS in the ledger: use COSTLY_TURNS_FALLBACK instead
 COSTLY_TURNS_FALLBACK = 60
 # A line without cost_usd is priced from its tokens with its own `model` when that names a price family. A line with
 # no usable model (written before `model` was recorded, 4335f69) gets this one: the worker was `model: sonnet` from
@@ -77,7 +78,9 @@ def _is_harness_blocker(blocker: str) -> bool:
     low = (blocker or "").casefold()
     if "google" in low and ("pop-up" in low or "popup" in low):
         return True
-    return any(h in low for h in ("hook", "guard")) and any(c in low for c in ("brief", "claude error", "authenticate", "refused"))
+    return any(h in low for h in ("hook", "guard")) and any(
+        c in low for c in ("brief", "claude error", "authenticate", "refused")
+    )
 
 
 def snapshot_has_password_or_signup(run_dir: Optional[Path], tab: Any) -> bool:
@@ -94,9 +97,16 @@ def account_wall_verified(run_dir: Optional[Path], state: dict, tab: Any) -> boo
     return bool(entry.get("wall_seen")) or snapshot_has_password_or_signup(run_dir, tab)
 
 
-def classify_outcome(verdict: str, code: str, blocker: str, has_result: bool, stopped_by: Any = None,
-                     judge_failure: bool = False, signin_step: Optional[str] = None,
-                     account_wall_verified: Optional[bool] = None) -> str:
+def classify_outcome(
+    verdict: str,
+    code: str,
+    blocker: str,
+    has_result: bool,
+    stopped_by: Any = None,
+    judge_failure: bool = False,
+    signin_step: Optional[str] = None,
+    account_wall_verified: Optional[bool] = None,
+) -> str:
     """What this job really was: parked, handoff, unverified_handoff, wall or harness."""
     if verdict == "ALARM" or judge_failure or _is_harness_blocker(blocker):
         return "harness"
@@ -125,8 +135,12 @@ def line_cost(line: dict) -> Optional[float]:
     tokens = line.get("tokens")
     if not tokens:
         return None
-    usage = {"input_tokens": tokens.get("input"), "cache_creation_input_tokens": tokens.get("cache_creation"),
-             "cache_read_input_tokens": tokens.get("cache_read"), "output_tokens": tokens.get("output")}
+    usage = {
+        "input_tokens": tokens.get("input"),
+        "cache_creation_input_tokens": tokens.get("cache_creation"),
+        "cache_read_input_tokens": tokens.get("cache_read"),
+        "output_tokens": tokens.get("output"),
+    }
     cost = L.usage_cost(usage, line.get("model") or "")
     return cost if cost is not None else L.usage_cost(usage, OLD_LINE_MODEL)
 
@@ -141,13 +155,20 @@ def classify_bin(outcome: str, ats: str, turns: Optional[int], cost: Optional[fl
         return "skip"
     if outcome != "parked":
         return "skip"
-    same = [line for line in ledger_lines
-            if line.get("ats") == ats and line.get("outcome") == "parked"
-            and line.get("turns") is not None and line_cost(line) is not None]
+    same = [
+        line
+        for line in ledger_lines
+        if line.get("ats") == ats
+        and line.get("outcome") == "parked"
+        and line.get("turns") is not None
+        and line_cost(line) is not None
+    ]
     if len(same) >= COSTLY_MIN_SAMPLES:
         median_turns = statistics.median([line["turns"] for line in same])
         median_cost = statistics.median([line_cost(line) for line in same])
-        if (turns is not None and turns > COSTLY_FACTOR * median_turns) or (cost is not None and cost > COSTLY_FACTOR * median_cost):
+        if (turns is not None and turns > COSTLY_FACTOR * median_turns) or (
+            cost is not None and cost > COSTLY_FACTOR * median_cost
+        ):
             return "costly_win"
     elif turns is not None and turns > COSTLY_TURNS_FALLBACK:
         return "costly_win"
@@ -163,7 +184,7 @@ def classify_bin(outcome: str, ats: str, turns: Optional[int], cost: Optional[fl
 def _log_entries(run_dir: Path) -> list[dict]:
     path = run_dir / "guard.log"
     out = []
-    for raw in (path.read_text(encoding="utf-8").splitlines() if path.exists() else []):
+    for raw in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
         try:
             out.append(json.loads(raw))
         except json.JSONDecodeError:
@@ -174,16 +195,20 @@ def _log_entries(run_dir: Path) -> list[dict]:
 def guard_denials(run_dir: Path, tab: Any) -> tuple[int, list[dict]]:
     """How often the guard denied a call of this tab, and the reasons (short)."""
     key = L.tab_key(tab)
-    events = [{"reason": (e.get("reason") or "")[:200], "tool": e.get("tool")}
-              for e in _log_entries(run_dir) if e.get("event") == "deny" and str(e.get("tab", "")) == key]
+    events = [
+        {"reason": (e.get("reason") or "")[:200], "tool": e.get("tool")}
+        for e in _log_entries(run_dir)
+        if e.get("event") == "deny" and str(e.get("tab", "")) == key
+    ]
     return len(events), events
 
 
 def has_judge_failure(run_dir: Path, tab: Any) -> bool:
     """A Haiku check of this tab failed: the job was blocked by this harness, not by the site."""
     key = L.tab_key(tab)
-    return any(e.get("event") == "judge" and e.get("error") and str(e.get("tab", "")) == key
-               for e in _log_entries(run_dir))
+    return any(
+        e.get("event") == "judge" and e.get("error") and str(e.get("tab", "")) == key for e in _log_entries(run_dir)
+    )
 
 
 def signin_info(run_dir: Path, tab: Any, state: dict) -> Optional[dict]:
@@ -192,8 +217,10 @@ def signin_info(run_dir: Path, tab: Any, state: dict) -> Optional[dict]:
     if not entries:
         return None
     key = L.tab_key(tab)
-    signin_tab = next((k for k, v in (state.get("tabs") or {}).items()
-                       if v.get("role") == "signin" and str(v.get("opener")) == key), None)
+    signin_tab = next(
+        (k for k, v in (state.get("tabs") or {}).items() if v.get("role") == "signin" and str(v.get("opener")) == key),
+        None,
+    )
     mine = {key} | ({signin_tab} if signin_tab else set())
     step_index, waited, host, own_option = 0, False, None, False
     for entry in entries:
@@ -278,7 +305,7 @@ def page_tail(text: str, max_lines: int = 60) -> str:
 
 def read_ledger() -> list[dict]:
     lines = []
-    for raw in (LEDGER_PATH.read_text(encoding="utf-8").splitlines() if LEDGER_PATH.exists() else []):
+    for raw in LEDGER_PATH.read_text(encoding="utf-8").splitlines() if LEDGER_PATH.exists() else []:
         if raw.strip():
             try:
                 lines.append(json.loads(raw))
@@ -305,7 +332,9 @@ def watermark() -> int:
 
 def dream_hint() -> Optional[str]:
     """The line that 'end' prints when enough new traces are waiting for a dream."""
-    new = sum(1 for line in read_ledger()[watermark():] if line.get("bin") in ("wall", "costly_win", "first_win", "harness"))
+    new = sum(
+        1 for line in read_ledger()[watermark() :] if line.get("bin") in ("wall", "costly_win", "first_win", "harness")
+    )
     if new >= DREAM_HINT_TRACES:
         return f"{new} new traces since the last dream: run /ohmyjob:dream"
     return None
@@ -342,8 +371,11 @@ def _folder_usage(agents: list[dict], folder: str, state: dict) -> dict:
         costs.append(L.usage_cost(rec["usage"], rec["model"]))
         for key in L.USAGE_KEYS:
             tokens[key] += rec["usage"].get(key, 0)
-    return {"turns": turns, "tokens": dict(tokens),
-            "cost": round(sum(costs), 4) if costs and None not in costs else None}
+    return {
+        "turns": turns,
+        "tokens": dict(tokens),
+        "cost": round(sum(costs), 4) if costs and None not in costs else None,
+    }
 
 
 def _tool_steps(agent_id: str, transcript_path: str) -> list[dict]:
@@ -393,26 +425,42 @@ def _tool_steps(agent_id: str, transcript_path: str) -> list[dict]:
     return steps
 
 
-def _write_trace(run_dir: Path, state: dict, entry: dict, result: Optional[dict], agents: list[dict],
-                 folder: str, denial_events: list[dict], tab: Any) -> str:
+def _write_trace(
+    run_dir: Path,
+    state: dict,
+    entry: dict,
+    result: Optional[dict],
+    agents: list[dict],
+    folder: str,
+    denial_events: list[dict],
+    tab: Any,
+) -> str:
     """One trace file for a job worth learning from; returns its name inside the traces folder."""
     trace = {
-        "id": entry["id"], "ats": entry["ats"], "host": entry["host"],
-        "verdict": entry["verdict"], "code": entry["code"], "blocker": entry["blocker"],
-        "outcome": entry["outcome"], "bin": entry["bin"],
+        "id": entry["id"],
+        "ats": entry["ats"],
+        "host": entry["host"],
+        "verdict": entry["verdict"],
+        "code": entry["code"],
+        "blocker": entry["blocker"],
+        "outcome": entry["outcome"],
+        "bin": entry["bin"],
         "where": result.get("where") if isinstance(result, dict) else None,
         "report": redact_result(result),
         "steps": [],
         "denials": [{"reason": redact_text(d["reason"]), "tool": d.get("tool")} for d in denial_events],
         "page_tail": redact_text(page_tail(S.snapshot_text(run_dir, tab))),
-        "signin": entry["signin"], "google": entry["google"],
+        "signin": entry["signin"],
+        "google": entry["google"],
     }
     for rec in agents:
         if rec["agent_type"] == L.WORKER and _worker_folder(rec, state) == folder:
             trace["steps"] += _tool_steps(rec["agent_id"], rec["transcript"])
     # a step holds the worker's own action summary, which can name a value it typed
-    trace["steps"] = [{key: redact_text(value) if isinstance(value, str) else value for key, value in step.items()}
-                      for step in trace["steps"]]
+    trace["steps"] = [
+        {key: redact_text(value) if isinstance(value, str) else value for key, value in step.items()}
+        for step in trace["steps"]
+    ]
     raw = json.dumps(trace, ensure_ascii=False)
     if len(raw.encode("utf-8")) > TRACE_MAX_BYTES:
         trace["steps"] = trace["steps"][:20] + trace["steps"][-60:]
@@ -426,8 +474,11 @@ def _write_trace(run_dir: Path, state: dict, entry: dict, result: Optional[dict]
 def _job_model(agents: list, state: dict, folder: str, job: dict) -> Optional[str]:
     """The full model id of the worker that started last (ids sort by chance, not by time); the job's own model
     ("haiku", or "sonnet" after a handover) only when no transcript names one."""
-    workers = [rec for rec in agents if rec["agent_type"] == L.WORKER and _worker_folder(rec, state) == folder
-               and rec.get("model")]
+    workers = [
+        rec
+        for rec in agents
+        if rec["agent_type"] == L.WORKER and _worker_folder(rec, state) == folder and rec.get("model")
+    ]
     if not workers:
         return job.get("model")
 
@@ -442,8 +493,7 @@ def _job_model(agents: list, state: dict, folder: str, job: dict) -> Optional[st
     return max(workers, key=lambda rec: str(rec.get("started") or ""))["model"]  # the string, when one cannot be parsed
 
 
-def write_ledger_and_traces(run_dir: Path, state: dict, transcript: Optional[str],
-                            master_id: Optional[str]) -> int:
+def write_ledger_and_traces(run_dir: Path, state: dict, transcript: Optional[str], master_id: Optional[str]) -> int:
     """One ledger line per job of this run, and a trace for the jobs worth learning from. Returns the line count."""
     ledger = read_ledger()
     agents = L.agent_usage(transcript, master_id)
@@ -466,10 +516,15 @@ def write_ledger_and_traces(run_dir: Path, state: dict, transcript: Optional[str
         signin = signin_info(run_dir, tab, state)
         step = (signin or {}).get("step")
         entry_tab = (state.get("tabs") or {}).get(L.tab_key(tab)) or {}
-        in_snapshot = any(X.google_signin(item.get("name") or "") and not item.get("marker")
-                          for item in S.snapshot_refs(run_dir, tab).values())
-        google = {"count": entry_tab.get("google_count", 0), "named": entry_tab.get("google_named", 0),
-                  "in_snapshot": in_snapshot}
+        in_snapshot = any(
+            X.google_signin(item.get("name") or "") and not item.get("marker")
+            for item in S.snapshot_refs(run_dir, tab).values()
+        )
+        google = {
+            "count": entry_tab.get("google_count", 0),
+            "named": entry_tab.get("google_named", 0),
+            "in_snapshot": in_snapshot,
+        }
         # the page had a Google option and no sign-in step ran: the worker missed it, it was no account wall
         if code == "ACCOUNT_WALL" and step in (None, "none") and (google["count"] > 0 or in_snapshot):
             code = "GOOGLE_MISSED"
@@ -480,26 +535,51 @@ def write_ledger_and_traces(run_dir: Path, state: dict, transcript: Optional[str
         result_path = L.job_dir(run_dir, folder) / "result.json"
         end = job.get("ended_at") or (result_path.stat().st_mtime if result_path.exists() else None)
         seconds = round(end - job["spawned_at"], 1) if job.get("spawned_at") and end else None
-        tokens = {"input": usage["tokens"].get("input_tokens", 0),
-                  "cache_creation": usage["tokens"].get("cache_creation_input_tokens", 0),
-                  "cache_read": usage["tokens"].get("cache_read_input_tokens", 0),
-                  "output": usage["tokens"].get("output_tokens", 0)}
-        outcome = classify_outcome(verdict, code, blocker, result is not None, stopped_by,
-                                   judge_failure=has_judge_failure(run_dir, tab), signin_step=step,
-                                   account_wall_verified=verified)
+        tokens = {
+            "input": usage["tokens"].get("input_tokens", 0),
+            "cache_creation": usage["tokens"].get("cache_creation_input_tokens", 0),
+            "cache_read": usage["tokens"].get("cache_read_input_tokens", 0),
+            "output": usage["tokens"].get("output_tokens", 0),
+        }
+        outcome = classify_outcome(
+            verdict,
+            code,
+            blocker,
+            result is not None,
+            stopped_by,
+            judge_failure=has_judge_failure(run_dir, tab),
+            signin_step=step,
+            account_wall_verified=verified,
+        )
         entry = {
-            "id": f"{run_dir.name}/{folder}", "run": run_dir.name, "date": L.today(),
-            "mode": "continue" if job.get("continue") else "apply", "source": "run",
-            "folder": folder, "company": job.get("company", ""), "title": job.get("title", ""),
+            "id": f"{run_dir.name}/{folder}",
+            "run": run_dir.name,
+            "date": L.today(),
+            "mode": "continue" if job.get("continue") else "apply",
+            "source": "run",
+            "folder": folder,
+            "company": job.get("company", ""),
+            "title": job.get("title", ""),
             "attempt": 1 + sum(1 for line in ledger if line.get("folder") == folder),
-            "url": url, "host": host, "ats": ats, "verdict": verdict,
-            "blocker": redact_text(blocker[:300]) if blocker else None, "code": code or None,
-            "outcome": outcome, "bin": classify_bin(outcome, ats, usage["turns"], usage["cost"], ledger),
-            "workers": max(1, sum(1 for rec in agents if rec["agent_type"] == L.WORKER
-                                  and _worker_folder(rec, state) == folder)),
-            "turns": usage["turns"], "tokens": tokens, "cost_usd": usage["cost"], "denials": denials,
-            "seconds": seconds, "calls": watchdog.get("calls", 0),
-            "progress_events": watchdog.get("progress", 0), "max_stall": watchdog.get("max_stall", 0),
+            "url": url,
+            "host": host,
+            "ats": ats,
+            "verdict": verdict,
+            "blocker": redact_text(blocker[:300]) if blocker else None,
+            "code": code or None,
+            "outcome": outcome,
+            "bin": classify_bin(outcome, ats, usage["turns"], usage["cost"], ledger),
+            "workers": max(
+                1, sum(1 for rec in agents if rec["agent_type"] == L.WORKER and _worker_folder(rec, state) == folder)
+            ),
+            "turns": usage["turns"],
+            "tokens": tokens,
+            "cost_usd": usage["cost"],
+            "denials": denials,
+            "seconds": seconds,
+            "calls": watchdog.get("calls", 0),
+            "progress_events": watchdog.get("progress", 0),
+            "max_stall": watchdog.get("max_stall", 0),
             "stopped_by": stopped_by,
             "model": _job_model(agents, state, folder, job),
             "handover": bool(job.get("handover")),
@@ -507,7 +587,9 @@ def write_ledger_and_traces(run_dir: Path, state: dict, transcript: Optional[str
             "fills_check": job.get("fills_check"),
             # a worker the watchdog gave up on still sent its report: the line says so
             "late_report": True if stopped_by == "idle" and result is not None else None,
-            "signin": signin, "google": google, "trace": None,
+            "signin": signin,
+            "google": google,
+            "trace": None,
         }
         if entry["bin"] in ("wall", "costly_win", "first_win", "harness"):
             entry["trace"] = _write_trace(run_dir, state, entry, result, agents, folder, denial_events, tab)

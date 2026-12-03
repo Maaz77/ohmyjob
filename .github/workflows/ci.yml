@@ -29,6 +29,26 @@ jobs:
       - name: Validate the plugin
         run: claude plugin validate --strict .
 
+  static-analysis:
+    name: Static analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0  # the changed paths need the base commit
+      - uses: astral-sh/setup-uv@v5.4.1
+      - uses: actions/setup-node@v4.1.0
+        with:
+          node-version: "22"
+      # always runs, so the check has a conclusion on every pull request; the script skips languages that did not change
+      - name: Analyze the languages this pull request changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mapfile -t changed < <(git diff --name-only "$BASE_SHA"...HEAD)
+          uv run --frozen python scripts/static_analysis.py "${changed[@]}"
+
   tests:
     name: Tests
     runs-on: ubuntu-24.04

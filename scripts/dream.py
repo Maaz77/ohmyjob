@@ -14,6 +14,7 @@ The notes live in the workspace (`ohmyjob/ats/`), never in the plugin: `start` c
 worker may change it. Nothing here uses git; `start` keeps one backup under `.ohmyjob/dream/backup/`, and `reject`
 restores it.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,21 +28,21 @@ import statistics
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 import aa_lib as L
 import ledger
 import workspace as W
 
-DREAM_DIR = W.STATE_DIR / "dream"          # state.json (the watermark) and the backup of the last dream
+DREAM_DIR = W.STATE_DIR / "dream"  # state.json (the watermark) and the backup of the last dream
 STATE_PATH = DREAM_DIR / "state.json"
 BACKUP_DIR = DREAM_DIR / "backup"
-RUN_BASE = W.DREAM_DIR                     # .ohmyjob/run/dream: the bundles and the results of the running dream
+RUN_BASE = W.DREAM_DIR  # .ohmyjob/run/dream: the bundles and the results of the running dream
 CURRENT = RUN_BASE / "CURRENT"
 REPORT_PATH = W.ROOT / "Dream_Report.md"
 
 NOTE_MAX_LINES = 40
-WORKER_SECONDS = 20 * 60   # a dream worker that runs longer is given up on, so 'next' can end
+WORKER_SECONDS = 20 * 60  # a dream worker that runs longer is given up on, so 'next' can end
 DREAM_BINS = ("wall", "costly_win", "first_win", "harness")
 KEY_RE = re.compile(r"[^a-z0-9.-]+")
 
@@ -154,8 +155,13 @@ def cmd_start(args: argparse.Namespace) -> None:
     path.mkdir(parents=True)
     L.write_text(CURRENT, run_id)
 
-    state = {"watermark_start": watermark, "watermark_end": len(lines), "status": "running",
-             "no_host": no_host, "groups": {}}
+    state = {
+        "watermark_start": watermark,
+        "watermark_end": len(lines),
+        "status": "running",
+        "no_host": no_host,
+        "groups": {},
+    }
     out = []
     for key, key_lines in sorted(groups.items()):
         bundle_dir = path / key
@@ -212,8 +218,12 @@ def cmd_next(args: argparse.Namespace) -> None:
                     continue
                 group.update({"spawned": True, "spawned_at": now})
                 running += 1
-                workers.append({"description": f"Dream: {key}",
-                                "prompt": f"ats={key} note={group['note']} bundle={group['bundle']}"})
+                workers.append(
+                    {
+                        "description": f"Dream: {key}",
+                        "prompt": f"ats={key} note={group['note']} bundle={group['bundle']}",
+                    }
+                )
             L.write_json(path / "state.json", state)
         done = all(g.get("done") for g in groups.values())
         if workers or done or time.time() > deadline:
@@ -258,15 +268,18 @@ def _median(values: list) -> Optional[float]:
 def ats_metrics(lines: list[dict], key: str, note: Path) -> dict:
     """What the ledger says about one ATS key, and how old its note is (its file date, no git here)."""
     mine = [line for line in lines if safe_key(line.get("ats") or "") == key]
-    counts = {name: sum(1 for line in mine if line.get("outcome") == name)
-              for name in ("parked", "handoff", "unverified_handoff", "wall", "harness")}
+    counts = {
+        name: sum(1 for line in mine if line.get("outcome") == name)
+        for name in ("parked", "handoff", "unverified_handoff", "wall", "harness")
+    }
     denominator = counts["parked"] + counts["wall"]
     parked = [line for line in mine if line.get("outcome") == "parked"]
     handoffs = [line for line in mine if line.get("outcome") in ("handoff", "unverified_handoff")]
     cost = lambda lines: _median([c for c in map(ledger.line_cost, lines) if c is not None])  # noqa: E731
     note_date = _dt.date.fromtimestamp(note.stat().st_mtime).isoformat() if note.exists() else None
     return {
-        "attempts": len(mine), **counts,
+        "attempts": len(mine),
+        **counts,
         "wall_rate": f"{counts['wall'] / denominator:.0%}" if denominator else "n/a",
         "median_turns_parked": _median([line["turns"] for line in parked if line.get("turns") is not None]),
         "median_cost_parked": cost(parked),
@@ -279,8 +292,10 @@ def ats_metrics(lines: list[dict], key: str, note: Path) -> dict:
 
 def _report(state: dict, results: dict, rejected: list[dict], lines: list[dict]) -> str:
     out = [f"# Dream Report — {L.today()}", "", f"watermark: {state.get('watermark_end', len(lines))}"]
-    traces = sum(len((L.read_json(Path(group["bundle"]), {}) or {}).get("traces") or [])
-                 for group in (state.get("groups") or {}).values())
+    traces = sum(
+        len((L.read_json(Path(group["bundle"]), {}) or {}).get("traces") or [])
+        for group in (state.get("groups") or {}).values()
+    )
     out += [f"traces: {traces}"]
     if state.get("no_host"):
         out += [f"lines without a host (no note written): {state['no_host']}"]
@@ -288,17 +303,22 @@ def _report(state: dict, results: dict, rejected: list[dict], lines: list[dict])
     for key in sorted(state.get("groups") or {}):
         metrics = ats_metrics(lines, key, Path(state["groups"][key]["note"]))
         out.append(f"### {key}")
-        out.append(f"- attempts: {metrics['attempts']} (parked {metrics['parked']}, handoffs {metrics['handoff']}, "
-                   f"unverified {metrics['unverified_handoff']}, walls {metrics['wall']}, harness {metrics['harness']})")
+        out.append(
+            f"- attempts: {metrics['attempts']} (parked {metrics['parked']}, handoffs {metrics['handoff']}, "
+            f"unverified {metrics['unverified_handoff']}, walls {metrics['wall']}, harness {metrics['harness']})"
+        )
         out.append(f"- wall rate: {metrics['wall_rate']}")
-        for label, name, fmt in (("median turns (parked)", "median_turns_parked", "{:.0f}"),
-                                 ("median cost (parked)", "median_cost_parked", "${:.3f}"),
-                                 ("median cost (handoff)", "median_cost_handoff", "${:.3f}")):
+        for label, name, fmt in (
+            ("median turns (parked)", "median_turns_parked", "{:.0f}"),
+            ("median cost (parked)", "median_cost_parked", "${:.3f}"),
+            ("median cost (handoff)", "median_cost_handoff", "${:.3f}"),
+        ):
             if metrics[name] is not None:
                 out.append(f"- {label}: {fmt.format(metrics[name])}")
         if metrics["note_date"]:
-            out.append(f"- note last changed: {metrics['note_date']} "
-                       f"(before: {metrics['before']}, after: {metrics['after']})")
+            out.append(
+                f"- note last changed: {metrics['note_date']} (before: {metrics['before']}, after: {metrics['after']})"
+            )
         error = (state["groups"][key] or {}).get("error")
         if error:
             out.append(f"- WARN the worker of this key gave no report: {error}")
@@ -315,18 +335,25 @@ def _report(state: dict, results: dict, rejected: list[dict], lines: list[dict])
         for lesson in removed:
             out.append(f"- **removed:** {lesson.get('text', '')}")
         out.append("")
-    proposals = [{**item, "ats": key} for key in sorted(results)
-                 for item in ((results[key] or {}).get("proposals") or [])]
+    proposals = [
+        {**item, "ats": key} for key in sorted(results) for item in ((results[key] or {}).get("proposals") or [])
+    ]
     if proposals:
         out += ["## Proposals", ""]
         for item in proposals:
-            out.append(f"- [{item.get('ats', '')}] {item.get('kind', 'other')}: {item.get('text', '')} "
-                       f"[{', '.join(item.get('evidence') or [])}]")
+            out.append(
+                f"- [{item.get('ats', '')}] {item.get('kind', 'other')}: {item.get('text', '')} "
+                f"[{', '.join(item.get('evidence') or [])}]"
+            )
         out.append("")
-    bugs = [{"text": f"harness: {line.get('folder', '')} — {(line.get('blocker') or '')[:100]}",
-             "evidence": [line.get("id", "")]}
-            for line in lines[state.get("watermark_start", 0):state.get("watermark_end", len(lines))]
-            if line.get("bin") == "harness"]
+    bugs = [
+        {
+            "text": f"harness: {line.get('folder', '')} — {(line.get('blocker') or '')[:100]}",
+            "evidence": [line.get("id", "")],
+        }
+        for line in lines[state.get("watermark_start", 0) : state.get("watermark_end", len(lines))]
+        if line.get("bin") == "harness"
+    ]
     bugs += [{**bug, "ats": key} for key in sorted(results) for bug in ((results[key] or {}).get("bugs") or [])]
     if bugs:
         out += ["## Bugs", ""]
@@ -397,7 +424,9 @@ def cmd_reject(args: argparse.Namespace) -> None:
         else:
             REPORT_PATH.unlink(missing_ok=True)
         L.write_json(STATE_PATH, {"watermark": (L.read_json(BACKUP_DIR / "state.json", {}) or {}).get("watermark", 0)})
-    print(f"The notes in {W.USER_ATS_DIR}, {REPORT_PATH.name} and the watermark are back as they were before the last dream.")
+    print(
+        f"The notes in {W.USER_ATS_DIR}, {REPORT_PATH.name} and the watermark are back as they were before the last dream."
+    )
 
 
 def main(argv: Optional[list[str]] = None) -> None:
@@ -407,8 +436,9 @@ def main(argv: Optional[list[str]] = None) -> None:
         sub.add_parser(name)
     args = parser.parse_args(argv)
     try:
-        {"start": cmd_start, "next": cmd_next, "finish": cmd_finish, "end": cmd_end,
-         "reject": cmd_reject}[args.cmd](args)
+        {"start": cmd_start, "next": cmd_next, "finish": cmd_finish, "end": cmd_end, "reject": cmd_reject}[args.cmd](
+            args
+        )
     except W.WorkspaceError as exc:  # a missing workspace, a bad ohmyjob.json, a damaged file
         fatal(str(exc))
 

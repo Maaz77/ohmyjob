@@ -3,6 +3,7 @@
 It runs only where Playwright for Python and its Chromium are installed; else it is skipped.
 Two local web servers stand for a job site (127.0.0.1:8001) and a sign-in site (127.0.0.1:8002).
 """
+
 from __future__ import annotations
 
 import functools
@@ -25,13 +26,22 @@ SITE = HERE / "extension_site"
 ICON_GOOGLE = "[icon] Continue with Google"
 # icons.html: a name read off an icon carries "[icon] "; a button with no word in any source stays nameless (None),
 # and the site's own aria-label is never touched
-ICON_NAMES = {"titled": "[icon] Add another", "sprite": "[icon] Trash can", "bare": None, "testid": "[icon] Remove row",
-              "cls": "[icon] Add row", "submit-icon": "[icon] Save entry", "own": "Add a row",
-              # a control read_page can name itself keeps that name: no guess is written over a title attribute
-              # or over the alt of an image inside it, because aria-label would outrank both
-              "titleonly": None, "altonly": None,
-              # inside the label of a Google button: the Google one is named, the one with its own name is not
-              "inlabel": ICON_GOOGLE, "helper": "Help"}
+ICON_NAMES = {
+    "titled": "[icon] Add another",
+    "sprite": "[icon] Trash can",
+    "bare": None,
+    "testid": "[icon] Remove row",
+    "cls": "[icon] Add row",
+    "submit-icon": "[icon] Save entry",
+    "own": "Add a row",
+    # a control read_page can name itself keeps that name: no guess is written over a title attribute
+    # or over the alt of an image inside it, because aria-label would outrank both
+    "titleonly": None,
+    "altonly": None,
+    # inside the label of a Google button: the Google one is named, the one with its own name is not
+    "inlabel": ICON_GOOGLE,
+    "helper": "Help",
+}
 # The job page is served as https://www.linkedin.com/feed; newer Chromium blocks its iframe on 127.0.0.1 without this.
 NO_LNA = ["--disable-features=LocalNetworkAccessChecks"]
 
@@ -40,7 +50,6 @@ try:
 except ImportError:  # pragma: no cover
     sync_playwright = None
     PlaywrightTimeout = Exception
-
 
 
 def _is_ours(worker) -> bool:
@@ -106,7 +115,9 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             try:
                 ctx = p.chromium.launch_persistent_context(
-                    tempfile.mkdtemp(), channel="chromium", headless=True,
+                    tempfile.mkdtemp(),
+                    channel="chromium",
+                    headless=True,
                     args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}", *NO_LNA],
                 )
             except Exception as exc:  # noqa: BLE001
@@ -115,8 +126,10 @@ class TestPopupsAsTabs(unittest.TestCase):
                 sw = extension_worker(ctx)
                 ev = sw.evaluate
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                gid = ev("async () => { const t = await chrome.tabs.query({}); "
-                         "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }")
+                gid = ev(
+                    "async () => { const t = await chrome.tabs.query({}); "
+                    "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }"
+                )
                 # the extension takes the marker only from the LinkedIn feed or robots.txt
                 ctx.route("https://www.linkedin.com/feed/**", lambda route: route.fulfill(path=SITE / "job.html"))
                 page.goto("https://www.linkedin.com/feed/#aa-popups-as-tabs")
@@ -130,7 +143,9 @@ class TestPopupsAsTabs(unittest.TestCase):
                 child = info.value
                 child.wait_for_load_state()
                 time.sleep(0.8)
-                types = sorted(w["type"] for w in ev("async () => (await chrome.windows.getAll()).map(w => ({type: w.type}))"))
+                types = sorted(
+                    w["type"] for w in ev("async () => (await chrome.windows.getAll()).map(w => ({type: w.type}))")
+                )
                 self.assertEqual(types, ["normal"])
                 self.assertEqual(ev(f"async () => (await chrome.tabs.query({{groupId: {gid}}})).length"), 2)
                 self.assertTrue(child.title().startswith(f"[AA from {job_tab}] "), child.title())
@@ -147,7 +162,9 @@ class TestPopupsAsTabs(unittest.TestCase):
                 child2.wait_for_load_state()
                 time.sleep(0.8)
                 self.assertTrue(child2.title().startswith(f"[AA from {job_tab}] "), child2.title())
-                types = sorted(w["type"] for w in ev("async () => (await chrome.windows.getAll()).map(w => ({type: w.type}))"))
+                types = sorted(
+                    w["type"] for w in ev("async () => (await chrome.windows.getAll()).map(w => ({type: w.type}))")
+                )
                 self.assertEqual(types, ["normal"])
                 self.assertTrue(any("from=iframe" in m for m in page.frames[1].evaluate("window.__msgs")))
                 child2.close()
@@ -160,7 +177,9 @@ class TestPopupsAsTabs(unittest.TestCase):
                     other.click("#pop")
                 info.value.wait_for_load_state()
                 time.sleep(0.5)
-                types = [w["type"] for w in ev("async () => (await chrome.windows.getAll()).map(w => ({type: w.type}))")]
+                types = [
+                    w["type"] for w in ev("async () => (await chrome.windows.getAll()).map(w => ({type: w.type}))")
+                ]
                 self.assertIn("popup", types)
                 self.assertFalse(other.title().startswith("[AA"))
             finally:
@@ -172,7 +191,9 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             try:
                 ctx = p.chromium.launch_persistent_context(
-                    tempfile.mkdtemp(), channel="chromium", headless=True,
+                    tempfile.mkdtemp(),
+                    channel="chromium",
+                    headless=True,
                     args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}", *NO_LNA],
                 )
             except Exception as exc:  # noqa: BLE001
@@ -183,8 +204,10 @@ class TestPopupsAsTabs(unittest.TestCase):
                 ctx.route("https://www.linkedin.com/feed/**", lambda route: route.fulfill(path=SITE / "job.html"))
                 home = ctx.pages[0] if ctx.pages else ctx.new_page()
                 job = ctx.new_page()
-                gid = ev("async () => { const t = await chrome.tabs.query({}); "
-                         "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }")
+                gid = ev(
+                    "async () => { const t = await chrome.tabs.query({}); "
+                    "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }"
+                )
                 home.goto("https://www.linkedin.com/feed/#aa-popups-as-tabs")
                 job.goto("http://127.0.0.1:8001/job.html")
                 time.sleep(0.8)
@@ -200,13 +223,14 @@ class TestPopupsAsTabs(unittest.TestCase):
             finally:
                 ctx.close()
 
-
     def test_robots_txt_marker_registers_the_group(self):
         # a run with no LinkedIn job registers on the public page, not on the feed
         with sync_playwright() as p:
             try:
                 ctx = p.chromium.launch_persistent_context(
-                    tempfile.mkdtemp(), channel="chromium", headless=True,
+                    tempfile.mkdtemp(),
+                    channel="chromium",
+                    headless=True,
                     args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}", *NO_LNA],
                 )
             except Exception as exc:  # noqa: BLE001
@@ -216,8 +240,10 @@ class TestPopupsAsTabs(unittest.TestCase):
                 ev = sw.evaluate
                 ctx.route("https://www.linkedin.com/robots.txt**", ROBOTS)
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                ev("async () => { const t = await chrome.tabs.query({}); "
-                   "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }")
+                ev(
+                    "async () => { const t = await chrome.tabs.query({}); "
+                    "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }"
+                )
                 page.goto("https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
                 time.sleep(0.8)
                 self.assertTrue(page.title().startswith(ON), page.title())
@@ -228,7 +254,9 @@ class TestPopupsAsTabs(unittest.TestCase):
         """A browser with the extension, a run group registered by `marker` in the home tab, and one job tab in it."""
         try:
             ctx = p.chromium.launch_persistent_context(
-                tempfile.mkdtemp(), channel="chromium", headless=True,
+                tempfile.mkdtemp(),
+                channel="chromium",
+                headless=True,
                 args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}", *NO_LNA],
             )
         except Exception as exc:  # noqa: BLE001
@@ -249,7 +277,9 @@ class TestPopupsAsTabs(unittest.TestCase):
     def test_group_page_moves_the_job_tabs_into_their_groups(self):
         # the master loads robots.txt?aa-groups#aa-groups=<plan> in its home tab (aa.py group-plan)
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 plan = quote(json.dumps({"Pending Review": [job_id]}, separators=(",", ":")), safe="")
                 home.goto("https://www.linkedin.com/robots.txt?aa-groups#aa-groups=" + plan)
@@ -270,7 +300,9 @@ class TestPopupsAsTabs(unittest.TestCase):
     def test_adopt_page_brings_the_needs_attention_tabs_back(self):
         # the home tab shows robots.txt#aa-popups-as-tabs; the adopt page differs from it before the '#', so Chrome loads it
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 parked = sw.evaluate(f"""async () => {{
                     const g = await chrome.tabs.group({{tabIds: [{job_id}], createProperties: {{}}}});
@@ -290,7 +322,9 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             try:
                 ctx = p.chromium.launch_persistent_context(
-                    tempfile.mkdtemp(), channel="chromium", headless=True,
+                    tempfile.mkdtemp(),
+                    channel="chromium",
+                    headless=True,
                     args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}", *NO_LNA],
                 )
             except Exception as exc:  # noqa: BLE001
@@ -300,8 +334,10 @@ class TestPopupsAsTabs(unittest.TestCase):
                 ev = sw.evaluate
                 ctx.route("https://www.linkedin.com/feed/**", lambda route: route.fulfill(path=SITE / "job.html"))
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                gid = ev("async () => { const t = await chrome.tabs.query({}); "
-                         "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }")
+                gid = ev(
+                    "async () => { const t = await chrome.tabs.query({}); "
+                    "return await chrome.tabs.group({tabIds: t.map(x => x.id)}); }"
+                )
                 page.goto("https://www.linkedin.com/feed/#aa-popups-as-tabs")
                 time.sleep(0.8)
                 self.assertTrue(page.title().startswith(ON), page.title())
@@ -310,19 +346,36 @@ class TestPopupsAsTabs(unittest.TestCase):
                 # whose text sits in a span counts as nameless (read_page shows no name for it); others do not
                 page.goto("http://127.0.0.1:8001/icons.html")
                 time.sleep(1.0)
-                names = page.evaluate("Object.fromEntries([...document.querySelectorAll('button')].map(b => [b.id, b.getAttribute('aria-label')]))")
-                self.assertEqual(names, {"github": None, "google": ICON_GOOGLE, "text": None,
-                                         "wrapped": ICON_GOOGLE, "late": ICON_GOOGLE, **ICON_NAMES})
+                names = page.evaluate(
+                    "Object.fromEntries([...document.querySelectorAll('button')].map(b => [b.id, b.getAttribute('aria-label')]))"
+                )
+                self.assertEqual(
+                    names,
+                    {
+                        "github": None,
+                        "google": ICON_GOOGLE,
+                        "text": None,
+                        "wrapped": ICON_GOOGLE,
+                        "late": ICON_GOOGLE,
+                        **ICON_NAMES,
+                    },
+                )
                 # a name that stops applying is taken back: the class that gave it is gone after the next pass
-                page.evaluate("document.querySelector('#cls').className = 'btn'; document.body.append(document.createElement('i'))")
+                page.evaluate(
+                    "document.querySelector('#cls').className = 'btn'; document.body.append(document.createElement('i'))"
+                )
                 time.sleep(0.8)
                 self.assertIsNone(page.evaluate("document.querySelector('#cls').getAttribute('aria-label')"))
                 self.assertIsNone(page.evaluate("document.querySelector('#cls').getAttribute('data-aa-label')"))
-                self.assertEqual(page.evaluate("document.querySelector('#google').closest('label').getAttribute('aria-label')"),
-                                 ICON_GOOGLE)
+                self.assertEqual(
+                    page.evaluate("document.querySelector('#google').closest('label').getAttribute('aria-label')"),
+                    ICON_GOOGLE,
+                )
                 # the label of the Google button keeps its name: the named control beside it does not take it back,
                 # and neither does the icon holder, which is looked at in a second loop
-                self.assertEqual(page.evaluate("document.querySelector('#wrap').getAttribute('aria-label')"), ICON_GOOGLE)
+                self.assertEqual(
+                    page.evaluate("document.querySelector('#wrap').getAttribute('aria-label')"), ICON_GOOGLE
+                )
 
                 # a new sign-in check page takes the group over: the home tab of a stopped run stays open in it
                 new_home = ctx.new_page()
@@ -336,15 +389,18 @@ class TestPopupsAsTabs(unittest.TestCase):
             finally:
                 ctx.close()
 
-
     def test_a_hand_added_tab_comes_back_too(self):
         """Helper 1.7.0: the adopt page moves every tab of every group "Needs Attention", not only the listed ids."""
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 extra = ctx.new_page()
                 extra.goto("http://127.0.0.1:8001/other.html")
-                extra_id = sw.evaluate("async () => (await chrome.tabs.query({})).map(t => t.id).sort((a, b) => b - a)[0]")
+                extra_id = sw.evaluate(
+                    "async () => (await chrome.tabs.query({})).map(t => t.id).sort((a, b) => b - a)[0]"
+                )
                 parked = sw.evaluate(f"""async () => {{
                     const g = await chrome.tabs.group({{tabIds: [{job_id}, {extra_id}], createProperties: {{}}}});
                     await chrome.tabGroups.update(g, {{title: "Needs Attention"}});
@@ -370,7 +426,8 @@ class TestPopupsAsTabs(unittest.TestCase):
                     "Object.fromEntries(['handler','tabbed','wrapped','iconic','named','plain','real'].map(id => {"
                     "const el = document.getElementById(id);"
                     "return [id, [el.getAttribute('role'), el.getAttribute('aria-label')]];"
-                    "}))")
+                    "}))"
+                )
                 # a click handler or a tabindex is enough: read_page reads the name off their own text
                 self.assertEqual(got["handler"], ["button", None])
                 self.assertEqual(got["tabbed"], ["button", None])
@@ -391,17 +448,22 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "child-names.html")
             try:
-                got = job.evaluate("Object.fromEntries([...document.querySelectorAll('button')].map("
-                                   "b => [b.id, b.getAttribute('aria-label')]))")
-                self.assertEqual(got, {
-                    "child": "[text] Remove this entry",
-                    "nested": "[text] Remove this entry",
-                    "own": None,                        # own text: read_page names it
-                    "labelled": "Close",                # an aria-label of the site is never replaced
-                    "titled": None,                     # a title and an image alt are named by read_page, and
-                    "alted": None,                      # a guess in aria-label would outrank both
-                    "long": "[text] " + "word " * 18 + "wo\u2026",  # clipped at 100 by writeLabel
-                })
+                got = job.evaluate(
+                    "Object.fromEntries([...document.querySelectorAll('button')].map("
+                    "b => [b.id, b.getAttribute('aria-label')]))"
+                )
+                self.assertEqual(
+                    got,
+                    {
+                        "child": "[text] Remove this entry",
+                        "nested": "[text] Remove this entry",
+                        "own": None,  # own text: read_page names it
+                        "labelled": "Close",  # an aria-label of the site is never replaced
+                        "titled": None,  # a title and an image alt are named by read_page, and
+                        "alted": None,  # a guess in aria-label would outrank both
+                        "long": "[text] " + "word " * 18 + "wo\u2026",  # clipped at 100 by writeLabel
+                    },
+                )
             finally:
                 ctx.close()
 
@@ -410,9 +472,11 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "plain-clickables.html")
             try:
-                read = ("(() => [document.getElementById('handler').getAttribute('role'),"
-                        "document.getElementById('iconic').getAttribute('aria-label'),"
-                        "document.querySelectorAll('[data-aa-role]').length])()")
+                read = (
+                    "(() => [document.getElementById('handler').getAttribute('role'),"
+                    "document.getElementById('iconic').getAttribute('aria-label'),"
+                    "document.querySelectorAll('[data-aa-role]').length])()"
+                )
                 # four qualify: handler, tabbed, wrapped, iconic. `named` has the site's own role, `real` is a
                 # real control, `plain` has neither a handler nor a tabindex.
                 self.assertEqual(job.evaluate(read), ["button", "[icon] Remove row", 4])
@@ -453,11 +517,19 @@ class TestPopupsAsTabs(unittest.TestCase):
             finally:
                 ctx.close()
 
-    CONSENT_IDS = ["onetrust-banner-sdk", "onetrust-consent-sdk", "CybotCookiebotDialog", "usercentrics-root", "cmpbox",
-                   "klaro"]
-    CONSENT_STATE = ("(() => Object.fromEntries([...document.querySelectorAll('[id], .cmplz-cookiebanner, "
-                     ".brlbs-cmpnt-container')].filter(e => e.closest('body') && e.tagName === 'DIV')"
-                     ".map(e => [e.id || e.className, getComputedStyle(e).display === 'none'])))()")
+    CONSENT_IDS = [
+        "onetrust-banner-sdk",
+        "onetrust-consent-sdk",
+        "CybotCookiebotDialog",
+        "usercentrics-root",
+        "cmpbox",
+        "klaro",
+    ]
+    CONSENT_STATE = (
+        "(() => Object.fromEntries([...document.querySelectorAll('[id], .cmplz-cookiebanner, "
+        ".brlbs-cmpnt-container')].filter(e => e.closest('body') && e.tagName === 'DIV')"
+        ".map(e => [e.id || e.className, getComputedStyle(e).display === 'none'])))()"
+    )
 
     def test_consent_roots_are_hidden_in_a_run_tab_and_come_back(self):
         """Helper 1.16.0: the banner roots of the known consent tools are display:none in a run tab (a late one too), and
@@ -466,15 +538,28 @@ class TestPopupsAsTabs(unittest.TestCase):
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "consent.html")
             try:
                 hidden = job.evaluate(self.CONSENT_STATE)
-                self.assertEqual(hidden, {"onetrust-banner-sdk": True, "onetrust-consent-sdk": True,
-                                          "CybotCookiebotDialog": True, "usercentrics-root": True, "cmpbox": True,
-                                          "cmplz-cookiebanner": True, "klaro": True, "brlbs-cmpnt-container": True,
-                                          "cookie-note": False, "late-cmp": True})
+                self.assertEqual(
+                    hidden,
+                    {
+                        "onetrust-banner-sdk": True,
+                        "onetrust-consent-sdk": True,
+                        "CybotCookiebotDialog": True,
+                        "usercentrics-root": True,
+                        "cmpbox": True,
+                        "cmplz-cookiebanner": True,
+                        "klaro": True,
+                        "brlbs-cmpnt-container": True,
+                        "cookie-note": False,
+                        "late-cmp": True,
+                    },
+                )
                 home.goto(self.group_plan("Pending Review", job_id))
                 time.sleep(1.5)
                 shown = job.evaluate(self.CONSENT_STATE)
                 self.assertEqual({k: v for k, v in shown.items()}, {k: False for k in hidden})
-                self.assertEqual(job.evaluate("document.getElementById('klaro').getAttribute('style')"), "display: block;")
+                self.assertEqual(
+                    job.evaluate("document.getElementById('klaro').getAttribute('style')"), "display: block;"
+                )
                 self.assertEqual(job.evaluate("document.getElementById('cmpbox').style.display"), "")
                 self.assertEqual(job.evaluate("document.querySelectorAll('[data-aa-consent]').length"), 0)
             finally:
@@ -482,28 +567,52 @@ class TestPopupsAsTabs(unittest.TestCase):
 
     def test_google_links_are_named_and_the_title_counts_them(self):
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 job = [page for page in ctx.pages if page is not home][0]
                 job.goto("http://127.0.0.1:8001/google-link.html")
                 time.sleep(1.0)
-                names = job.evaluate("Object.fromEntries([...document.querySelectorAll('button, a')].map("
-                                     "el => [el.id, el.getAttribute('aria-label')]))")
+                names = job.evaluate(
+                    "Object.fromEntries([...document.querySelectorAll('button, a')].map("
+                    "el => [el.id, el.getAttribute('aria-label')]))"
+                )
                 # issue 46: a Google app is no sign-in option, whether its name is spaced, glued, split by "_",
                 # prefixed, reversed or on a node inside the icon, and a product mark in the four brand colours is
                 # none either. The one-colour sprite logo is one.
-                self.assertEqual(names, {"glink": ICON_GOOGLE, "plain": None, "sprited": ICON_GOOGLE,
-                                         "drivealt": None, "drivefile": None, "gdrive": None, "glued": None,
-                                         "plainfile": None, "prefixed": None, "camel": None, "mashed": None,
-                                         "reversed": None, "innerg": None, "dataname": None,
-                                         "photos": None, "bgdrive": None})
+                self.assertEqual(
+                    names,
+                    {
+                        "glink": ICON_GOOGLE,
+                        "plain": None,
+                        "sprited": ICON_GOOGLE,
+                        "drivealt": None,
+                        "drivefile": None,
+                        "gdrive": None,
+                        "glued": None,
+                        "plainfile": None,
+                        "prefixed": None,
+                        "camel": None,
+                        "mashed": None,
+                        "reversed": None,
+                        "innerg": None,
+                        "dataname": None,
+                        "photos": None,
+                        "bgdrive": None,
+                    },
+                )
                 # issue 20: a clickable div gets role="button" from the role pass AND keeps the Google name, in
                 # the same pass. With the passes the other way round the role pass took the name off again
                 # (nameLabel returns "" for a div holding an <img alt="Google">) and only a second pass put it
                 # back, which is correct by accident on a page that keeps mutating and wrong on one that does not.
-                self.assertEqual(job.evaluate("(() => { const e = document.getElementById('gdiv');"
-                                              "return [e.getAttribute('aria-label'), e.getAttribute('role')]; })()"),
-                                 [ICON_GOOGLE, "button"])
+                self.assertEqual(
+                    job.evaluate(
+                        "(() => { const e = document.getElementById('gdiv');"
+                        "return [e.getAttribute('aria-label'), e.getAttribute('role')]; })()"
+                    ),
+                    [ICON_GOOGLE, "button"],
+                )
                 # three Google controls, all named by the helper itself; no app control is counted
                 self.assertRegex(job.title(), r"\[AA g=3 named=3 v=[0-9][\w.+-]*\]$")
 
@@ -514,8 +623,9 @@ class TestPopupsAsTabs(unittest.TestCase):
                 # a store badge holds a Google image but is not a Google sign-in
                 job.goto("http://127.0.0.1:8001/store-badge.html")
                 time.sleep(1.0)
-                names = job.evaluate("['badge', 'holder', 'badge2'].map("
-                                     "id => document.getElementById(id).getAttribute('aria-label'))")
+                names = job.evaluate(
+                    "['badge', 'holder', 'badge2'].map(id => document.getElementById(id).getAttribute('aria-label'))"
+                )
                 self.assertEqual(names, [None, None, None])
                 self.assertRegex(job.title(), r"\[AA g=0 named=0 v=[0-9][\w.+-]*\]$")
             finally:
@@ -525,16 +635,25 @@ class TestPopupsAsTabs(unittest.TestCase):
         """aviva.talent-community.com holds the text of its social buttons in a span, so they reach read_page with no
         name. Only the Google one is named here: the LinkedIn button is not a Google control."""
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 job = [page for page in ctx.pages if page is not home][0]
                 job.goto("http://127.0.0.1:8001/aviva-signup.html")
                 time.sleep(1.0)
-                names = job.evaluate("Object.fromEntries([...document.querySelectorAll('button')].map("
-                                     "b => [b.id, b.getAttribute('aria-label')]))")
-                self.assertEqual(names, {"button-start-signup-with-linkedin": None,
-                                         "button-start-signup-with-google": ICON_GOOGLE,
-                                         "button-submit-signup-with-email": "Register now"})
+                names = job.evaluate(
+                    "Object.fromEntries([...document.querySelectorAll('button')].map("
+                    "b => [b.id, b.getAttribute('aria-label')]))"
+                )
+                self.assertEqual(
+                    names,
+                    {
+                        "button-start-signup-with-linkedin": None,
+                        "button-start-signup-with-google": ICON_GOOGLE,
+                        "button-submit-signup-with-email": "Register now",
+                    },
+                )
                 # the button and the icon holder inside it, both named by the helper, as on the page itself
                 self.assertRegex(job.title(), r"\[AA g=2 named=2 v=[0-9][\w.+-]*\]$")
             finally:
@@ -544,15 +663,19 @@ class TestPopupsAsTabs(unittest.TestCase):
         """read_page cannot see into a frame of another site, so the extension puts a link to the frame's own address
         beside it, a frame of the same site included. A frame too small to hold a form is left alone."""
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 job = [page for page in ctx.pages if page is not home][0]
                 job.goto("http://127.0.0.1:8001/framed-form.html")
                 time.sleep(1.0)
-                marks = job.evaluate("Object.fromEntries(['board', 'pixel', 'same'].map(id => {"
-                                     "const before = document.getElementById(id).previousElementSibling;"
-                                     "return [id, before && before.dataset.aaFrame === '1' ? before.getAttribute('href') : null];"
-                                     "}))")
+                marks = job.evaluate(
+                    "Object.fromEntries(['board', 'pixel', 'same'].map(id => {"
+                    "const before = document.getElementById(id).previousElementSibling;"
+                    "return [id, before && before.dataset.aaFrame === '1' ? before.getAttribute('href') : null];"
+                    "}))"
+                )
                 self.assertEqual(marks["board"], "http://localhost:8001/other.html")
                 self.assertIsNone(marks["pixel"])
                 # read_page reads no frame, a frame of the same site included
@@ -567,15 +690,19 @@ class TestPopupsAsTabs(unittest.TestCase):
         """The src attribute is a frame's first address. A frame navigated by script, and a srcdoc frame, have no src
         worth following, so each frame of a run tab tells the page above it where it is now."""
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 job = [page for page in ctx.pages if page is not home][0]
                 job.goto("http://127.0.0.1:8001/moved-frame.html")
                 time.sleep(2.0)
-                marks = job.evaluate("Object.fromEntries(['moved', 'written'].map(id => {"
-                                     "const before = document.getElementById(id).previousElementSibling;"
-                                     "return [id, before && before.dataset.aaFrame === '1' ? before.getAttribute('href') : null];"
-                                     "}))")
+                marks = job.evaluate(
+                    "Object.fromEntries(['moved', 'written'].map(id => {"
+                    "const before = document.getElementById(id).previousElementSibling;"
+                    "return [id, before && before.dataset.aaFrame === '1' ? before.getAttribute('href') : null];"
+                    "}))"
+                )
                 self.assertEqual(marks["moved"], "http://localhost:8001/no-google.html")
                 self.assertEqual(marks["written"], "http://localhost:8001/button.html")
             finally:
@@ -585,13 +712,17 @@ class TestPopupsAsTabs(unittest.TestCase):
         """A frame is small while the page is built and is sized to its form afterwards, by style alone. That is no
         change of the tree, so the frame has to be measured again when it grows."""
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 job = [page for page in ctx.pages if page is not home][0]
                 job.goto("http://127.0.0.1:8001/grown-frame.html")
                 time.sleep(1.0)
-                mark = "() => { const b = document.getElementById('board').previousElementSibling;" \
-                       "return b && b.dataset.aaFrame === '1' ? b.getAttribute('href') : null; }"
+                mark = (
+                    "() => { const b = document.getElementById('board').previousElementSibling;"
+                    "return b && b.dataset.aaFrame === '1' ? b.getAttribute('href') : null; }"
+                )
                 self.assertIsNone(job.evaluate(mark), "a 10x10 frame holds no form")
                 time.sleep(2.0)
                 self.assertEqual(job.evaluate(mark), "http://localhost:8001/other.html")
@@ -602,7 +733,9 @@ class TestPopupsAsTabs(unittest.TestCase):
         """An extension reload leaves every open tab running the old content script, so the service worker puts the
         current one in beside it. A document must still end up with one copy: one title tag, one frame link."""
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 job = [page for page in ctx.pages if page is not home][0]
                 job.goto("http://127.0.0.1:8001/framed-form.html")
@@ -611,8 +744,10 @@ class TestPopupsAsTabs(unittest.TestCase):
                 self.assertEqual(job.evaluate("document.documentElement.dataset.aaBridge"), version)
                 self.assertRegex(job.title(), r"\[AA g=\d+ named=\d+ v=" + re.escape(version) + r"\]$")
                 # what adoptTabs does for a tab that came back from "Needs Attention"
-                sw.evaluate(f"async () => chrome.scripting.executeScript("
-                            f"{{target: {{tabId: {job_id}, allFrames: true}}, files: ['bridge.js']}})")
+                sw.evaluate(
+                    f"async () => chrome.scripting.executeScript("
+                    f"{{target: {{tabId: {job_id}, allFrames: true}}, files: ['bridge.js']}})"
+                )
                 time.sleep(1.0)
                 self.assertEqual(job.evaluate("document.querySelectorAll('a[data-aa-frame]').length"), 2)
                 self.assertEqual(len(re.findall(r"\[AA g=", job.title())), 1)
@@ -621,7 +756,9 @@ class TestPopupsAsTabs(unittest.TestCase):
 
     def test_a_sign_in_tab_gets_no_google_count(self):
         with sync_playwright() as p:
-            ctx, sw, home, home_id, job_id, gid = self.start_run(p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs")
+            ctx, sw, home, home_id, job_id, gid = self.start_run(
+                p, "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
+            )
             try:
                 job = [page for page in ctx.pages if page is not home][0]
                 with ctx.expect_page() as info:
@@ -643,8 +780,7 @@ class TestPopupsAsTabs(unittest.TestCase):
         time.sleep(1.0)
         return ctx, sw, home, home_id, job, job_id, gid
 
-    LABELS = ("Object.fromEntries([...document.querySelectorAll('[id]')].map("
-              "e => [e.id, e.getAttribute('aria-label')]))")
+    LABELS = "Object.fromEntries([...document.querySelectorAll('[id]')].map(e => [e.id, e.getAttribute('aria-label')]))"
 
     def test_field_marks_and_names(self):
         """read_page prints no state and names a textbox by its value: the extension writes both into aria-label."""
@@ -664,7 +800,9 @@ class TestPopupsAsTabs(unittest.TestCase):
                 self.assertEqual(labels["m2"], "Teamwork / Good")
                 self.assertEqual(labels["opt"], "[x] Berlin")
                 self.assertEqual(labels["sw"], "Alerts")
-                self.assertEqual(labels["country"], "Country = Italy")  # a role-based text control: its text is the value
+                self.assertEqual(
+                    labels["country"], "Country = Italy"
+                )  # a role-based text control: its text is the value
                 self.assertEqual(labels["wrap"], "Region = Italy")  # not its own open listbox
                 self.assertEqual(labels["trigger"], "City")  # a placeholder is no answer: no " = value"
             finally:
@@ -680,8 +818,12 @@ class TestPopupsAsTabs(unittest.TestCase):
                 self.assertEqual(labels["none"], "[hidden] Website")
                 self.assertEqual(labels["vis"], "[hidden] Vis Hidden")
                 self.assertEqual(labels["off"], "[hidden] Offscreen Field")
-                for field, name in (("visible", "First Name"), ("clear", "Clear Field"), ("box", "Consent"),
-                                    ("below", "Below Fold")):
+                for field, name in (
+                    ("visible", "First Name"),
+                    ("clear", "Clear Field"),
+                    ("box", "Consent"),
+                    ("below", "Below Fold"),
+                ):
                     self.assertEqual(labels[field], name)
                 job.evaluate("window.scrollTo(0, 2500)")  # the first field is now out of the viewport
                 job.evaluate("document.getElementById('visible').setAttribute('required', '')")  # a change makes a pass
@@ -728,8 +870,10 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "srcdoc-frame.html")
             try:
-                tag = job.evaluate("(() => { const b = document.getElementById('doc').previousElementSibling;"
-                                   "return [b.dataset.aaFrame, b.getAttribute('aria-label'), b.hasAttribute('href')]; })()")
+                tag = job.evaluate(
+                    "(() => { const b = document.getElementById('doc').previousElementSibling;"
+                    "return [b.dataset.aaFrame, b.getAttribute('aria-label'), b.hasAttribute('href')]; })()"
+                )
                 self.assertEqual(tag, ["none", "[AA frame: no address]", False])
             finally:
                 ctx.close()
@@ -741,10 +885,12 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "blocked-frame.html")
             try:
-                marks = job.evaluate("Object.fromEntries(['blocked', 'uc', 'decoy'].map(id => {"
-                                     "const before = document.getElementById(id).previousElementSibling;"
-                                     "return [id, [before.dataset.aaFrame, before.getAttribute('href')]];"
-                                     "}))")
+                marks = job.evaluate(
+                    "Object.fromEntries(['blocked', 'uc', 'decoy'].map(id => {"
+                    "const before = document.getElementById(id).previousElementSibling;"
+                    "return [id, [before.dataset.aaFrame, before.getAttribute('href')]];"
+                    "}))"
+                )
                 # a data-* name (Cookiebot) and a name that is not data-* at all (Usercentrics)
                 self.assertEqual(marks["blocked"], ["1", "http://localhost:8001/other.html"])
                 self.assertEqual(marks["uc"], ["1", "http://localhost:8001/other.html"])
@@ -759,8 +905,10 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "nested-srcdoc.html")
             try:
-                tag = job.evaluate("(() => { const b = document.getElementById('outer').previousElementSibling;"
-                                   "return [b.dataset.aaFrame, b.getAttribute('aria-label'), b.getAttribute('href')]; })()")
+                tag = job.evaluate(
+                    "(() => { const b = document.getElementById('outer').previousElementSibling;"
+                    "return [b.dataset.aaFrame, b.getAttribute('aria-label'), b.getAttribute('href')]; })()"
+                )
                 self.assertEqual(tag, ["1", "[AA frame]", "http://localhost:8001/no-google.html"])
             finally:
                 ctx.close()
@@ -786,12 +934,16 @@ class TestPopupsAsTabs(unittest.TestCase):
                 job.evaluate("alert('File name is too long')")
                 self.assertIs(job.evaluate("confirm('Sure?')"), False)
                 self.assertIsNone(job.evaluate("prompt('Name?')"))
-                banner = job.evaluate("(() => { const a = document.querySelector('a[data-aa-dialog]');"
-                                      "return [a.getAttribute('aria-label'), a.hasAttribute('href'), getComputedStyle(a).pointerEvents]; })()")
+                banner = job.evaluate(
+                    "(() => { const a = document.querySelector('a[data-aa-dialog]');"
+                    "return [a.getAttribute('aria-label'), a.hasAttribute('href'), getComputedStyle(a).pointerEvents]; })()"
+                )
                 self.assertEqual(banner, ["[AA prompt: answered Cancel] Name?", False, "none"])
                 job.evaluate("alert('File name is too long')")
-                self.assertEqual(job.evaluate("document.querySelector('a[data-aa-dialog]').getAttribute('aria-label')"),
-                                 "[AA alert] File name is too long")
+                self.assertEqual(
+                    job.evaluate("document.querySelector('a[data-aa-dialog]').getAttribute('aria-label')"),
+                    "[AA alert] File name is too long",
+                )
                 # "Leave site?" never shows: the page's beforeunload listener does not run
                 # a real click is a later step: the banner of the last one goes
                 job.mouse.click(5, 300)
@@ -799,7 +951,9 @@ class TestPopupsAsTabs(unittest.TestCase):
                 job.click("#away")
                 job.wait_for_url("**/other.html")
                 self.assertEqual(seen, [])
-                self.assertIsNone(job.evaluate("sessionStorage.getItem('ranBeforeUnload')"), "the page's listener was stopped")
+                self.assertIsNone(
+                    job.evaluate("sessionStorage.getItem('ranBeforeUnload')"), "the page's listener was stopped"
+                )
             finally:
                 ctx.close()
 
@@ -821,7 +975,8 @@ class TestPopupsAsTabs(unittest.TestCase):
 
     def group_plan(self, title, job_id):
         return "https://www.linkedin.com/robots.txt?aa-groups#aa-groups=" + quote(
-            json.dumps({title: [job_id]}, separators=(",", ":")), safe="")
+            json.dumps({title: [job_id]}, separators=(",", ":")), safe=""
+        )
 
     def test_a_grouped_tab_has_native_dialogs_and_an_adopted_one_is_marked_again(self):
         """End of a run: the moved tab drops the attribute, so its own Submit is never cancelled by a shimmed confirm.
@@ -862,11 +1017,15 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "srcdoc-frame.html")
             try:
-                job.evaluate("document.getElementById('doc').contentWindow.location.replace('http://localhost:8001/other.html')")
+                job.evaluate(
+                    "document.getElementById('doc').contentWindow.location.replace('http://localhost:8001/other.html')"
+                )
                 time.sleep(1.5)
                 self.assertEqual(job.evaluate("document.querySelectorAll('a[data-aa-frame]').length"), 1)
-                link = job.evaluate("(() => { const b = document.getElementById('doc').previousElementSibling;"
-                                    "return [b.dataset.aaFrame, b.getAttribute('href')]; })()")
+                link = job.evaluate(
+                    "(() => { const b = document.getElementById('doc').previousElementSibling;"
+                    "return [b.dataset.aaFrame, b.getAttribute('href')]; })()"
+                )
                 self.assertEqual(link, ["1", "http://localhost:8001/other.html"])
             finally:
                 ctx.close()
@@ -897,7 +1056,9 @@ class TestPopupsAsTabs(unittest.TestCase):
                 time.sleep(1.0)
                 attr = "document.documentElement.hasAttribute('data-aa-popups-as-tabs')"
                 self.assertTrue(child.evaluate(attr))
-                child_id = sw.evaluate("async () => (await chrome.tabs.query({})).map(t => t.id).sort((a, b) => b - a)[0]")
+                child_id = sw.evaluate(
+                    "async () => (await chrome.tabs.query({})).map(t => t.id).sort((a, b) => b - a)[0]"
+                )
                 sw.evaluate(f"async () => chrome.tabs.ungroup([{child_id}])")
                 time.sleep(1.5)
                 self.assertEqual(sw.evaluate(f"async () => (await chrome.tabs.get({child_id})).groupId"), -1)
@@ -923,26 +1084,45 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "written-frame.html")
             try:
-                tag = job.evaluate("(() => { const b = document.getElementById('doc').previousElementSibling;"
-                                   "return [b.dataset.aaFrame, b.hasAttribute('href')]; })()")
+                tag = job.evaluate(
+                    "(() => { const b = document.getElementById('doc').previousElementSibling;"
+                    "return [b.dataset.aaFrame, b.hasAttribute('href')]; })()"
+                )
                 self.assertEqual(tag, ["none", False])
                 self.assertEqual(job.evaluate("document.querySelectorAll('a[data-aa-frame]').length"), 1)
             finally:
                 ctx.close()
 
-
-    DEEP = ("(id) => { const find = (root) => { const hit = root.getElementById(id); if (hit) return hit;"
-            "for (const el of root.querySelectorAll('*')) if (el.shadowRoot) { const r = find(el.shadowRoot); if (r) return r; }"
-            "return null; }; return find(document); }")
-    PROXIES = ("() => [...document.querySelectorAll('div[data-aa-shadow] > *')].map(p => { const b = p.getBoundingClientRect();"
-               "const c = getComputedStyle(p); return {tag: p.tagName, type: p.getAttribute('type'), label: p.getAttribute('aria-label'),"
-               "name: p.getAttribute('data-aa-shadow-name'), ph: p.getAttribute('placeholder'), opacity: c.opacity, events: c.pointerEvents,"
-               "x: b.x, y: b.y, w: b.width, h: b.height}; })")
+    DEEP = (
+        "(id) => { const find = (root) => { const hit = root.getElementById(id); if (hit) return hit;"
+        "for (const el of root.querySelectorAll('*')) if (el.shadowRoot) { const r = find(el.shadowRoot); if (r) return r; }"
+        "return null; }; return find(document); }"
+    )
+    PROXIES = (
+        "() => [...document.querySelectorAll('div[data-aa-shadow] > *')].map(p => { const b = p.getBoundingClientRect();"
+        "const c = getComputedStyle(p); return {tag: p.tagName, type: p.getAttribute('type'), label: p.getAttribute('aria-label'),"
+        "name: p.getAttribute('data-aa-shadow-name'), ph: p.getAttribute('placeholder'), opacity: c.opacity, events: c.pointerEvents,"
+        "x: b.x, y: b.y, w: b.width, h: b.height}; })"
+    )
     # proxy name -> id of the real control
-    REAL = {"First name*": "first", "Email*": "email", "LinkedIn": "linkedin", "City*": "city", "Phone number": "phone",
-            "Country code": "cc", "Next": "next", "": "blank", "Choose a file or drop it here": "file1",
-            "Choose a file or drop it here (2)": "file2", "Cover letter": "cover", "Preferred country": "sel",
-            "I agree to the terms": "agree", "ph:Postal code": "postal", "Berlin": "opt", "Late field": "late"}
+    REAL = {
+        "First name*": "first",
+        "Email*": "email",
+        "LinkedIn": "linkedin",
+        "City*": "city",
+        "Phone number": "phone",
+        "Country code": "cc",
+        "Next": "next",
+        "": "blank",
+        "Choose a file or drop it here": "file1",
+        "Choose a file or drop it here (2)": "file2",
+        "Cover letter": "cover",
+        "Preferred country": "sel",
+        "I agree to the terms": "agree",
+        "ph:Postal code": "postal",
+        "Berlin": "opt",
+        "Late field": "late",
+    }
 
     def proxies(self, job):
         # two proxies have no name (the blank button and the placeholder-only field): the second is keyed "ph:<placeholder>"
@@ -955,16 +1135,29 @@ class TestPopupsAsTabs(unittest.TestCase):
             try:
                 found = self.proxies(job)
                 self.assertEqual(sorted(found), sorted(self.REAL))
-                kinds = {"First name*": ("INPUT", "text"), "Email*": ("INPUT", "email"), "LinkedIn": ("INPUT", "text"),
-                         "City*": ("INPUT", "text"), "Phone number": ("INPUT", "tel"), "Country code": ("BUTTON", "submit"),
-                         "Next": ("BUTTON", "submit"), "": ("BUTTON", "submit"),
-                         "Choose a file or drop it here": ("INPUT", "file"),
-                         "Choose a file or drop it here (2)": ("INPUT", "file"), "Cover letter": ("TEXTAREA", None),
-                         "Preferred country": ("SELECT", None), "I agree to the terms": ("INPUT", "checkbox"),
-                         "Berlin": ("DIV", None), "ph:Postal code": ("INPUT", "text"), "Late field": ("INPUT", "text")}
+                kinds = {
+                    "First name*": ("INPUT", "text"),
+                    "Email*": ("INPUT", "email"),
+                    "LinkedIn": ("INPUT", "text"),
+                    "City*": ("INPUT", "text"),
+                    "Phone number": ("INPUT", "tel"),
+                    "Country code": ("BUTTON", "submit"),
+                    "Next": ("BUTTON", "submit"),
+                    "": ("BUTTON", "submit"),
+                    "Choose a file or drop it here": ("INPUT", "file"),
+                    "Choose a file or drop it here (2)": ("INPUT", "file"),
+                    "Cover letter": ("TEXTAREA", None),
+                    "Preferred country": ("SELECT", None),
+                    "I agree to the terms": ("INPUT", "checkbox"),
+                    "Berlin": ("DIV", None),
+                    "ph:Postal code": ("INPUT", "text"),
+                    "Late field": ("INPUT", "text"),
+                }
                 for name, (tag, type_) in kinds.items():
                     self.assertEqual((found[name]["tag"], found[name]["type"] if type_ else None), (tag, type_), name)
-                self.assertEqual(job.evaluate("document.querySelectorAll('div[data-aa-shadow] select option').length"), 3)
+                self.assertEqual(
+                    job.evaluate("document.querySelectorAll('div[data-aa-shadow] select option').length"), 3
+                )
                 # a nameless control stays nameless, so the guard's nameless-submit refusal still applies
                 self.assertIsNone(found[""]["label"])
                 self.assertEqual(found["Next"]["label"], "Next")
@@ -978,8 +1171,11 @@ class TestPopupsAsTabs(unittest.TestCase):
                 for name, proxy in found.items():
                     self.assertGreater(float(proxy["opacity"]), 0, name)
                     self.assertEqual(proxy["events"], "none", name)
-                    real = job.evaluate(f"(id) => {{ const r = ({self.DEEP})(id).getBoundingClientRect();"
-                                        "return [r.x, r.y, r.width, r.height]; }", self.REAL[name])
+                    real = job.evaluate(
+                        f"(id) => {{ const r = ({self.DEEP})(id).getBoundingClientRect();"
+                        "return [r.x, r.y, r.width, r.height]; }",
+                        self.REAL[name],
+                    )
                     for have, want in zip((proxy["x"], proxy["y"], proxy["w"], proxy["h"]), real):
                         self.assertAlmostEqual(have, want, delta=2, msg=name)
             finally:
@@ -990,22 +1186,29 @@ class TestPopupsAsTabs(unittest.TestCase):
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "shadow-form.html")
             try:
                 self.assertEqual(self.proxies(job)["First name*"]["label"], "[req] First name*")
-                job.evaluate(f"(() => {{ const r = ({self.DEEP})('first'); r.value = 'Ada';"
-                             "r.dispatchEvent(new Event('input', {bubbles: true, composed: true})); })()")
+                job.evaluate(
+                    f"(() => {{ const r = ({self.DEEP})('first'); r.value = 'Ada';"
+                    "r.dispatchEvent(new Event('input', {bubbles: true, composed: true})); })()"
+                )
                 time.sleep(0.6)
                 self.assertEqual(self.proxies(job)["First name*"]["label"], "[req] First name* = Ada")
                 # form_input: the proxy takes the value and fires input; the real input must receive it
-                job.evaluate("(() => { const p = [...document.querySelectorAll('div[data-aa-shadow] input')]"
-                             ".find(e => e.dataset.aaShadowName === 'LinkedIn'); p.value = 'in/ada';"
-                             "p.dispatchEvent(new Event('input', {bubbles: true})); })()")
+                job.evaluate(
+                    "(() => { const p = [...document.querySelectorAll('div[data-aa-shadow] input')]"
+                    ".find(e => e.dataset.aaShadowName === 'LinkedIn'); p.value = 'in/ada';"
+                    "p.dispatchEvent(new Event('input', {bubbles: true})); })()"
+                )
                 self.assertEqual(job.evaluate(f"({self.DEEP})('linkedin').value"), "in/ada")
                 # a click on the checkbox proxy ticks the real checkbox
-                job.evaluate("[...document.querySelectorAll('div[data-aa-shadow] input')]"
-                             ".find(e => e.dataset.aaShadowName === 'I agree to the terms').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}))")
+                job.evaluate(
+                    "[...document.querySelectorAll('div[data-aa-shadow] input')]"
+                    ".find(e => e.dataset.aaShadowName === 'I agree to the terms').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}))"
+                )
                 self.assertTrue(job.evaluate(f"({self.DEEP})('agree').checked"))
                 # file_upload: the file lands in the real shadow file input
                 job.locator("div[data-aa-shadow] input[type=file]").first.set_input_files(
-                    {"name": "cv.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1"})
+                    {"name": "cv.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1"}
+                )
                 self.assertEqual(job.evaluate(f"({self.DEEP})('file1').files[0].name"), "cv.pdf")
                 self.assertEqual(job.evaluate(f"({self.DEEP})('file2').files.length"), 0)
             finally:
@@ -1019,8 +1222,10 @@ class TestPopupsAsTabs(unittest.TestCase):
         with sync_playwright() as p:
             ctx, sw, home, home_id, job, job_id, gid = self.job_on(p, "social-frame.html")
             try:
-                over = job.evaluate(f"[...{self.GOOGLE_OVER}].map(e => {{ const r = e.getBoundingClientRect();"
-                                    "return [e.getAttribute('aria-label'), r.x, r.y, r.width, r.height]; })")
+                over = job.evaluate(
+                    f"[...{self.GOOGLE_OVER}].map(e => {{ const r = e.getBoundingClientRect();"
+                    "return [e.getAttribute('aria-label'), r.x, r.y, r.width, r.height]; })"
+                )
                 self.assertEqual(len(over), 1)
                 name, x, y, w, h = over[0]
                 self.assertEqual(name, "Continue with Google")  # the literal, no "[icon] " and no "[AA "

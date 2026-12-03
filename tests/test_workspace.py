@@ -1,5 +1,6 @@
 """workspace.py: root discovery, path constants, config validation, the template marker, agent names and guard
 command patterns."""
+
 import copy
 import json
 import subprocess
@@ -102,8 +103,14 @@ def test_find_workspace_finds_nothing_outside_a_workspace(tmp_path):
     other.mkdir()
     (other / "ohmyjob").write_text("a file, not the folder")
     (tmp_path / "file-start").write_text("x")
-    for start in (project, project / "ohmyjob", project / "ohmyjob" / "Applications", other, tmp_path / "file-start",
-                  tmp_path / "does" / "not" / "exist"):
+    for start in (
+        project,
+        project / "ohmyjob",
+        project / "ohmyjob" / "Applications",
+        other,
+        tmp_path / "file-start",
+        tmp_path / "does" / "not" / "exist",
+    ):
         assert W.find_workspace(start) is None, start
     for start in (None, "", "relative", "ohmyjob", "."):
         assert W.find_workspace(start) is None, start
@@ -151,22 +158,49 @@ def test_the_path_constants_follow_the_workspace(workspace):
     root = workspace.resolve()
     assert p["ROOT"] == root
     assert {
-        "CONFIG_FILE": root / "ohmyjob.json", "PROFILE": root / "Profile.md", "TRACKER": root / "Job_Tracker.xlsx",
+        "CONFIG_FILE": root / "ohmyjob.json",
+        "PROFILE": root / "Profile.md",
+        "TRACKER": root / "Job_Tracker.xlsx",
         "DEFAULT_RESUMES": root / "Default_Resume_Files",
-        "APPLICATIONS": root / "Applications", "PENDING_REVIEW": root / "Pending-Review",
-        "NEEDS_ATTENTION": root / "Needs-Attention", "SUBMITTED": root / "Submitted",
-        "SETTINGS_FILE": root / ".claude" / "settings.json", "STATE_DIR": root / ".ohmyjob",
-        "ENV_FILE": root / ".ohmyjob" / "env.sh", "RUN_PREP": root / ".ohmyjob" / "run" / "prep",
+        "APPLICATIONS": root / "Applications",
+        "PENDING_REVIEW": root / "Pending-Review",
+        "NEEDS_ATTENTION": root / "Needs-Attention",
+        "SUBMITTED": root / "Submitted",
+        "SETTINGS_FILE": root / ".claude" / "settings.json",
+        "STATE_DIR": root / ".ohmyjob",
+        "ENV_FILE": root / ".ohmyjob" / "env.sh",
+        "RUN_PREP": root / ".ohmyjob" / "run" / "prep",
         "RUN_APPLY": root / ".ohmyjob" / "run" / "apply",
         "CATALOG_DIR": root / ".ohmyjob" / "catalog",
-        "QUESTIONS_FILE": root / ".ohmyjob" / "questions.json", "REPORT_FILE": root / ".ohmyjob" / "last_report.txt",
-        "USER_ATS_DIR": root / "ats", "TRACES_DIR": root / ".ohmyjob" / "traces",
+        "QUESTIONS_FILE": root / ".ohmyjob" / "questions.json",
+        "REPORT_FILE": root / ".ohmyjob" / "last_report.txt",
+        "USER_ATS_DIR": root / "ats",
+        "TRACES_DIR": root / ".ohmyjob" / "traces",
         "DREAM_DIR": root / ".ohmyjob" / "run" / "dream",
-    } == {name: p[name] for name in (
-        "CONFIG_FILE", "PROFILE", "TRACKER", "DEFAULT_RESUMES", "APPLICATIONS", "PENDING_REVIEW",
-        "NEEDS_ATTENTION", "SUBMITTED", "SETTINGS_FILE", "STATE_DIR", "ENV_FILE", "RUN_PREP",
-        "RUN_APPLY", "CATALOG_DIR", "QUESTIONS_FILE", "REPORT_FILE", "USER_ATS_DIR",
-        "TRACES_DIR", "DREAM_DIR")}
+    } == {
+        name: p[name]
+        for name in (
+            "CONFIG_FILE",
+            "PROFILE",
+            "TRACKER",
+            "DEFAULT_RESUMES",
+            "APPLICATIONS",
+            "PENDING_REVIEW",
+            "NEEDS_ATTENTION",
+            "SUBMITTED",
+            "SETTINGS_FILE",
+            "STATE_DIR",
+            "ENV_FILE",
+            "RUN_PREP",
+            "RUN_APPLY",
+            "CATALOG_DIR",
+            "QUESTIONS_FILE",
+            "REPORT_FILE",
+            "USER_ATS_DIR",
+            "TRACES_DIR",
+            "DREAM_DIR",
+        )
+    }
     assert p["PLUGIN_ROOT"] == SCRIPTS.parent
     assert p["ATS_DIR"] == SCRIPTS.parent / "ats"
 
@@ -188,8 +222,12 @@ def test_importing_workspace_loads_no_heavy_dependency():
 # --------------------------------------------------------------------------- config
 
 
-MOCK_SEARCH = {"sources": ["linkedin", "indeed"], "search_query": ["Operations Analyst"], "location": "Berlin, Germany",
-               "country": "germany"}
+MOCK_SEARCH = {
+    "sources": ["linkedin", "indeed"],
+    "search_query": ["Operations Analyst"],
+    "location": "Berlin, Germany",
+    "country": "germany",
+}
 TEMPLATE_KEY_LINE = '"_template": "OHMYJOB-TEMPLATE: replace the mock values with yours, then delete this line",'
 
 
@@ -204,7 +242,7 @@ def test_the_template_is_plain_json_with_every_field_the_mock_values_and_the_mar
     assert W.validate_config(template) == expected  # the mock template loads as it is
     assert W.has_template_marker(TEMPLATES / "ohmyjob.json")
     edited = "\n".join(line for line in text.splitlines() if W.TEMPLATE_MARKER not in line)
-    assert not W.TEMPLATE_MARKER in edited and W.validate_config(json.loads(edited)) == expected
+    assert W.TEMPLATE_MARKER not in edited and W.validate_config(json.loads(edited)) == expected
 
 
 def test_only_the_template_key_is_accepted_and_comments_are_refused(tmp_path):
@@ -274,7 +312,9 @@ def test_a_bare_string_search_query_is_refused_not_split_into_letters(tmp_path):
 
 
 def test_sources_are_normalised_and_an_unknown_board_lists_the_valid_ones(tmp_path):
-    config = write_config(tmp_path, {"search": {"sources": ["Indeed", " linkedin", "indeed", "FREEHIRE"], "country": "uk"}})
+    config = write_config(
+        tmp_path, {"search": {"sources": ["Indeed", " linkedin", "indeed", "FREEHIRE"], "country": "uk"}}
+    )
     assert config["search"]["sources"] == ["indeed", "linkedin", "freehire"]
     with pytest.raises(W.ConfigError) as exc:
         write_config(tmp_path, {"search": {"sources": ["linkedin", "monster"]}})
@@ -289,7 +329,10 @@ def test_country_is_normalised_and_an_unknown_one_lists_the_valid_ones(tmp_path)
     assert write_config(tmp_path, {"search": {"country": " Germany "}})["search"]["country"] == "germany"
     assert write_config(tmp_path, {"search": {"country": "United States"}})["search"]["country"] == "usa"
     assert write_config(tmp_path, {"search": {"country": "Czechia"}})["search"]["country"] == "czech republic"
-    assert write_config(tmp_path, {"search": {"country": "", "sources": ["linkedin", "freehire"]}})["search"]["country"] == ""
+    assert (
+        write_config(tmp_path, {"search": {"country": "", "sources": ["linkedin", "freehire"]}})["search"]["country"]
+        == ""
+    )
     with pytest.raises(W.ConfigError) as exc:
         write_config(tmp_path, {"search": {"country": "Atlantis"}})
     assert '"search.country" has "Atlantis"' in str(exc.value)
@@ -301,7 +344,10 @@ def test_country_is_normalised_and_an_unknown_one_lists_the_valid_ones(tmp_path)
 def test_a_country_is_required_when_a_board_searches_the_usa_without_one(tmp_path, board, country):
     with pytest.raises(W.ConfigError, match=f'"search.country" is empty.*{board}'):
         write_config(tmp_path, {"search": {"sources": ["linkedin", board], "country": country}})
-    assert write_config(tmp_path, {"search": {"sources": ["linkedin", board], "country": "usa"}})["search"]["country"] == "usa"
+    assert (
+        write_config(tmp_path, {"search": {"sources": ["linkedin", board], "country": "usa"}})["search"]["country"]
+        == "usa"
+    )
     assert write_config(tmp_path, {"search": {"sources": ["linkedin", "google"]}})["search"]["country"] == ""
 
 
@@ -312,30 +358,51 @@ def test_a_language_that_the_text_matching_cannot_handle_is_refused_at_load(tmp_
 
 
 def test_employment_types_are_checked_and_may_be_empty(tmp_path):
-    assert write_config(tmp_path, {"search": {"country": "usa", "employment_types": ["FullTime"]}})["search"]["employment_types"] == ["fulltime"]
-    assert write_config(tmp_path, {"search": {"country": "usa", "employment_types": []}})["search"]["employment_types"] == []
+    assert write_config(tmp_path, {"search": {"country": "usa", "employment_types": ["FullTime"]}})["search"][
+        "employment_types"
+    ] == ["fulltime"]
+    assert (
+        write_config(tmp_path, {"search": {"country": "usa", "employment_types": []}})["search"]["employment_types"]
+        == []
+    )
     with pytest.raises(W.ConfigError, match="full-time"):
         write_config(tmp_path, {"search": {"country": "usa", "employment_types": ["full-time"]}})
 
 
-@pytest.mark.parametrize("key, bad", [
-    ("recency_days", -1), ("recency_days", 3651), ("recency_days", True), ("recency_days", 1.5), ("recency_days", "1"),
-    ("results_per_term", 0), ("results_per_term", None),
-    ("uk_sponsor_only", 1),
-    ("location", 5), ("country", 5),
-    ("title_filter", "loose"), ("title_filter", None),
-    ("languages", []), ("languages", ["english"]), ("languages", "en"),
-    ("exclude_companies", "Example Staffing"), ("filter_title_terms", [1]),
-])
+@pytest.mark.parametrize(
+    "key, bad",
+    [
+        ("recency_days", -1),
+        ("recency_days", 3651),
+        ("recency_days", True),
+        ("recency_days", 1.5),
+        ("recency_days", "1"),
+        ("results_per_term", 0),
+        ("results_per_term", None),
+        ("uk_sponsor_only", 1),
+        ("location", 5),
+        ("country", 5),
+        ("title_filter", "loose"),
+        ("title_filter", None),
+        ("languages", []),
+        ("languages", ["english"]),
+        ("languages", "en"),
+        ("exclude_companies", "Example Staffing"),
+        ("filter_title_terms", [1]),
+    ],
+)
 def test_bad_search_values_are_refused_with_their_key(tmp_path, key, bad):
     with pytest.raises(W.ConfigError, match=f'"search.{key}"'):
         write_config(tmp_path, {"search": {key: bad}})
 
 
 def test_good_edge_values_are_kept(tmp_path):
-    config = write_config(tmp_path, {
-        "search": {"country": "usa", "recency_days": 0, "title_filter": "OFF", "languages": ["DE", "fr"]},
-    })
+    config = write_config(
+        tmp_path,
+        {
+            "search": {"country": "usa", "recency_days": 0, "title_filter": "OFF", "languages": ["DE", "fr"]},
+        },
+    )
     assert config["search"]["recency_days"] == 0
     assert config["search"]["title_filter"] == "off"
     assert config["search"]["languages"] == ["de", "fr"]
@@ -381,8 +448,9 @@ def test_slots_is_the_subagent_cap_minus_one(monkeypatch):
 
 
 def write_profile(root, candidate_lines, before=""):
-    (root / "Profile.md").write_text(f"{before}# Resume\n\n{candidate_lines}\n\n# Fit Preferences\n\n- x\n",
-                                     encoding="utf-8")
+    (root / "Profile.md").write_text(
+        f"{before}# Resume\n\n{candidate_lines}\n\n# Fit Preferences\n\n- x\n", encoding="utf-8"
+    )
 
 
 def test_file_prefix_is_the_first_name_of_the_candidate_in_profile_md(workspace):
@@ -390,17 +458,29 @@ def test_file_prefix_is_the_first_name_of_the_candidate_in_profile_md(workspace)
     assert W.file_prefix(workspace) == "Alex"
 
 
-@pytest.mark.parametrize("name, prefix", [
-    ("José Example", "Jose"), ("Mary-Ann Smith", "Mary-Ann"), ("O'Neil X", "O-Neil"), ("Zoë_Marie X", "Zoe-Marie"),
-    ("Alex", "Alex"), ("  Alex   Example  ", "Alex"), ("**Alex** Example", "Alex"), ("李 小龙", "Resume"), ("", "Resume"),
-])
+@pytest.mark.parametrize(
+    "name, prefix",
+    [
+        ("José Example", "Jose"),
+        ("Mary-Ann Smith", "Mary-Ann"),
+        ("O'Neil X", "O-Neil"),
+        ("Zoë_Marie X", "Zoe-Marie"),
+        ("Alex", "Alex"),
+        ("  Alex   Example  ", "Alex"),
+        ("**Alex** Example", "Alex"),
+        ("李 小龙", "Resume"),
+        ("", "Resume"),
+    ],
+)
 def test_file_prefix_is_an_ascii_slug_of_the_first_word(workspace, name, prefix):
     write_profile(workspace, f"- Name: {name}")
     assert W.file_prefix() == prefix
 
 
-@pytest.mark.parametrize("line", ["- Name: Robin Doe", "- **Name:** Robin Doe", "- **Name**: Robin Doe", "* name : Robin Doe",
-                                  "  - NAME:Robin Doe"])
+@pytest.mark.parametrize(
+    "line",
+    ["- Name: Robin Doe", "- **Name:** Robin Doe", "- **Name**: Robin Doe", "* name : Robin Doe", "  - NAME:Robin Doe"],
+)
 def test_file_prefix_reads_the_usual_ways_to_write_the_name_line(workspace, line):
     write_profile(workspace, f"- Email: robin@example.com\n{line}\n- Phone: 1")
     assert W.file_prefix() == "Robin"
@@ -408,15 +488,27 @@ def test_file_prefix_reads_the_usual_ways_to_write_the_name_line(workspace, line
 
 def test_file_prefix_reads_only_the_resume_section(workspace):
     # a name line in another section does not count, a subsection of Resume does, and the first name line wins
-    write_profile(workspace, "## Contact\n\n- Name: Robin Doe\n- Name: Kim Roe", before="# Fit Preferences\n\n- Name: Pat Poe\n\n")
+    write_profile(
+        workspace, "## Contact\n\n- Name: Robin Doe\n- Name: Kim Roe", before="# Fit Preferences\n\n- Name: Pat Poe\n\n"
+    )
     assert W.file_prefix() == "Robin"
 
 
-@pytest.mark.parametrize("content", [
-    None, "", "just text", "- Name: Alex Example", "# Candidate\n\n- Name: Alex Example\n",
-    "## Resume\n\n- Name: Alex Example\n", "# Resume\n\nAlex Example\n", "# Resume\n\n- Names: Alex\n",
-    "# Resume\n\n- Name:\n- Name: Alex\n", "# Fit Preferences\n- x\n# Resumes\n- Name: Alex\n",
-])
+@pytest.mark.parametrize(
+    "content",
+    [
+        None,
+        "",
+        "just text",
+        "- Name: Alex Example",
+        "# Candidate\n\n- Name: Alex Example\n",
+        "## Resume\n\n- Name: Alex Example\n",
+        "# Resume\n\nAlex Example\n",
+        "# Resume\n\n- Names: Alex\n",
+        "# Resume\n\n- Name:\n- Name: Alex\n",
+        "# Fit Preferences\n- x\n# Resumes\n- Name: Alex\n",
+    ],
+)
 def test_file_prefix_falls_back_to_resume(workspace, content):
     profile = workspace / "Profile.md"
     if content is None:
@@ -445,9 +537,12 @@ def test_has_template_marker_is_a_raw_text_search(tmp_path):
     assert W.has_template_marker(path) is False  # missing
     assert W.has_template_marker(tmp_path / "no" / "such" / "dir" / "Profile.md") is False
     assert W.has_template_marker(tmp_path) is False  # a folder is no file
-    for data in (b"<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->\n# Candidate\n",
-                 b"# Candidate\n- Name: Alex Example\n\nnote: OHMYJOB-TEMPLATE in the middle\n",
-                 b'{"_template": "OHMYJOB-TEMPLATE: x", "search": {}}', b"not text \xff\x00 OHMYJOB-TEMPLATE \xfe"):
+    for data in (
+        b"<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->\n# Candidate\n",
+        b"# Candidate\n- Name: Alex Example\n\nnote: OHMYJOB-TEMPLATE in the middle\n",
+        b'{"_template": "OHMYJOB-TEMPLATE: x", "search": {}}',
+        b"not text \xff\x00 OHMYJOB-TEMPLATE \xfe",
+    ):
         path.write_bytes(data)
         assert W.has_template_marker(path) is True, data
         assert W.has_template_marker(str(path)) is True
@@ -461,8 +556,10 @@ def test_template_files_names_the_files_that_still_hold_the_marker(workspace):
     config = workspace / "ohmyjob.json"
     profile = workspace / "Profile.md"
     profile_text = profile.read_text(encoding="utf-8")
-    profile.write_text("<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->\n"
-                       + profile_text, encoding="utf-8")
+    profile.write_text(
+        "<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->\n" + profile_text,
+        encoding="utf-8",
+    )
     assert W.template_files(workspace) == [profile]
     config.write_text((TEMPLATES / "ohmyjob.json").read_text(encoding="utf-8"), encoding="utf-8")
     assert W.template_files(workspace) == [config, profile]
@@ -487,11 +584,13 @@ def symlink_loop(path):
 def deny_reads(monkeypatch, *names):
     """Reading a file with one of these names raises PermissionError, as without read permission (the tests may run as
     root, who reads a chmod 000 file)."""
+
     def denied(real):
         def read(self, *args, **kwargs):
             if self.name in names:
                 raise PermissionError(13, "Permission denied", str(self))
             return real(self, *args, **kwargs)
+
         return read
 
     monkeypatch.setattr(Path, "read_bytes", denied(Path.read_bytes))
@@ -518,7 +617,10 @@ def test_an_unreadable_profile_or_resume_is_one_error_that_names_the_file(worksp
     for call in (lambda: W.has_template_marker(profile), lambda: W.template_files(workspace), W.file_prefix):
         with pytest.raises(W.FileReadError) as exc:
             call()
-        assert str(exc.value) == f"{profile} cannot be read ({reason}). Make it a readable file, then run the command again."
+        assert (
+            str(exc.value)
+            == f"{profile} cannot be read ({reason}). Make it a readable file, then run the command again."
+        )
     with pytest.raises(W.FileReadError, match=f"^{re.escape(str(resume))} cannot be read"):
         W.has_template_marker(resume)
 
@@ -530,7 +632,9 @@ def test_an_unreadable_config_is_one_error_that_names_the_file(workspace, monkey
         deny_reads(monkeypatch, "ohmyjob.json")
     else:
         symlink_loop(config)
-    with pytest.raises(W.ConfigError, match=f"^{re.escape(str(config))} cannot be read \\(.+\\)\\. Make it a readable file"):
+    with pytest.raises(
+        W.ConfigError, match=f"^{re.escape(str(config))} cannot be read \\(.+\\)\\. Make it a readable file"
+    ):
         W.load_config(workspace)
     with pytest.raises(W.FileReadError, match=f"^{re.escape(str(config))} cannot be read"):
         W.template_files(workspace)
@@ -577,29 +681,52 @@ def test_each_master_may_start_only_its_own_workers():
         "ohmyjob:application-master": {"ohmyjob:application-worker"},
         "ohmyjob:dream-master": {"ohmyjob:dream-host-worker"},
     }
-    assert (set(W.MASTER_WORKERS) | set().union(*W.MASTER_WORKERS.values())
-            == W.PREP_AGENTS | W.APPLICATION_AGENTS | W.DREAM_AGENTS)
+    assert (
+        set(W.MASTER_WORKERS) | set().union(*W.MASTER_WORKERS.values())
+        == W.PREP_AGENTS | W.APPLICATION_AGENTS | W.DREAM_AGENTS
+    )
 
 
 def test_questions_blocker_text():
     assert W.QUESTIONS_BLOCKER == "questions for the candidate"
 
 
-@pytest.mark.parametrize("command", [
-    "ohmyjob prep start", "ohmyjob prep next", "ohmyjob prep record", "ohmyjob prep end",
-    "ohmyjob prep assign-screen", "ohmyjob prep assign-build --max 5",
-    "ohmyjob prep start --ids 123 456", "ohmyjob prep start --ids 1,2",
-])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ohmyjob prep start",
+        "ohmyjob prep next",
+        "ohmyjob prep record",
+        "ohmyjob prep end",
+        "ohmyjob prep assign-screen",
+        "ohmyjob prep assign-build --max 5",
+        "ohmyjob prep start --ids 123 456",
+        "ohmyjob prep start --ids 1,2",
+    ],
+)
 def test_prep_master_may_run(command):
     assert W.PREP_MASTER_CMD_RE.match(command)
 
 
-@pytest.mark.parametrize("command", [
-    "ohmyjob prep build 4399000001", "ohmyjob prep start now", "ohmyjob prep next; rm -rf x", "ohmyjob prep next && ls",
-    "ohmyjob prep next | cat", "ohmyjob prep next\nls", "ohmyjob prep assign-build --max x", "ohmyjob apply start",
-    "bash ohmyjob prep next", "ohmyjob  prep next", "ohmyjob prep", "ohmyjob prep next $(id)",
-    "ohmyjob prep start --ids 1;rm -rf x", "ohmyjob prep start --ids $(x)",
-])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ohmyjob prep build 4399000001",
+        "ohmyjob prep start now",
+        "ohmyjob prep next; rm -rf x",
+        "ohmyjob prep next && ls",
+        "ohmyjob prep next | cat",
+        "ohmyjob prep next\nls",
+        "ohmyjob prep assign-build --max x",
+        "ohmyjob apply start",
+        "bash ohmyjob prep next",
+        "ohmyjob  prep next",
+        "ohmyjob prep",
+        "ohmyjob prep next $(id)",
+        "ohmyjob prep start --ids 1;rm -rf x",
+        "ohmyjob prep start --ids $(x)",
+    ],
+)
 def test_prep_master_may_not_run(command):
     assert not W.PREP_MASTER_CMD_RE.match(command)
 
@@ -607,47 +734,126 @@ def test_prep_master_may_not_run(command):
 def test_resume_worker_may_run_only_a_build_with_a_job_key():
     assert W.RESUME_BUILD_CMD_RE.match("ohmyjob prep build 4399000001").group(1) == "4399000001"
     assert W.RESUME_BUILD_CMD_RE.match("ohmyjob prep build 969845171025937").group(1) == "969845171025937"
-    for command in ["ohmyjob prep build", "ohmyjob prep build abc", "ohmyjob prep build 12 34", "ohmyjob prep build 12;ls",
-                    "ohmyjob prep build ١٢", "ohmyjob prep build 12\nls", "ohmyjob prep next"]:
+    for command in [
+        "ohmyjob prep build",
+        "ohmyjob prep build abc",
+        "ohmyjob prep build 12 34",
+        "ohmyjob prep build 12;ls",
+        "ohmyjob prep build ١٢",
+        "ohmyjob prep build 12\nls",
+        "ohmyjob prep next",
+    ]:
         assert not W.RESUME_BUILD_CMD_RE.match(command), command
 
 
-@pytest.mark.parametrize("command", [
-    "ohmyjob apply start", "ohmyjob apply start --continue", "ohmyjob apply preflight --tab 12",
-    "ohmyjob apply preflight --tab 12 --home-only", "ohmyjob apply assign", "ohmyjob apply assign --tabs 11",
-    "ohmyjob apply assign --tabs 11,12,13", "ohmyjob apply assign --continue", "ohmyjob apply assign --tabs 11,12 --continue",
-    "ohmyjob apply next", "ohmyjob apply retry-plan", "ohmyjob apply finish", "ohmyjob apply group-plan",
-    "ohmyjob apply cleanup-plan", "ohmyjob apply end", "ohmyjob apply adopt-plan", "ohmyjob apply adopted",
-    "ohmyjob apply start --top-k-match 1", "ohmyjob apply start --top-k-match 2", "ohmyjob apply start --top-k-match 9999",
-    'ohmyjob apply start --selected "Acme"', 'ohmyjob apply start --selected "Acme, Lumenfield-Logistics"',
-    'ohmyjob apply start --selected "Acme & Co. (Berlin) + R&D_2"',
-])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ohmyjob apply start",
+        "ohmyjob apply start --continue",
+        "ohmyjob apply preflight --tab 12",
+        "ohmyjob apply preflight --tab 12 --home-only",
+        "ohmyjob apply assign",
+        "ohmyjob apply assign --tabs 11",
+        "ohmyjob apply assign --tabs 11,12,13",
+        "ohmyjob apply assign --continue",
+        "ohmyjob apply assign --tabs 11,12 --continue",
+        "ohmyjob apply next",
+        "ohmyjob apply retry-plan",
+        "ohmyjob apply finish",
+        "ohmyjob apply group-plan",
+        "ohmyjob apply cleanup-plan",
+        "ohmyjob apply end",
+        "ohmyjob apply adopt-plan",
+        "ohmyjob apply adopted",
+        "ohmyjob apply start --top-k-match 1",
+        "ohmyjob apply start --top-k-match 2",
+        "ohmyjob apply start --top-k-match 9999",
+        'ohmyjob apply start --selected "Acme"',
+        'ohmyjob apply start --selected "Acme, Lumenfield-Logistics"',
+        'ohmyjob apply start --selected "Acme & Co. (Berlin) + R&D_2"',
+    ],
+)
 def test_application_master_may_run(command):
     assert W.APPLICATION_MASTER_CMD_RE.match(command)
 
 
-@pytest.mark.parametrize("command", [
-    "ohmyjob apply questions", "ohmyjob apply answer --json '[]'", "ohmyjob apply gaps", "ohmyjob apply authorize --json '[]'", "ohmyjob apply preflight", "ohmyjob apply preflight --tab H",
-    "ohmyjob apply assign --tabs 11,", "ohmyjob apply assign --tabs a", "ohmyjob apply start --continue now",
-    "ohmyjob apply next; ls", "ohmyjob apply next && ls", "ohmyjob apply end\nls", "ohmyjob prep next",
-    "ohmyjob scrape", "ohmyjob apply", "ohmyjob apply finish `id`",
-    # --top-k-match: a whole number from 1 to 9999, nothing else
-    "ohmyjob apply start --top-k-match 0", "ohmyjob apply start --top-k-match 10000", "ohmyjob apply start --top-k-match",
-    "ohmyjob apply start --top-k-match a", "ohmyjob apply start --top-k-match 2x", "ohmyjob apply start --top-k-match -1",
-    "ohmyjob apply start --top-k-match 1.5", "ohmyjob apply start --top-k-match 2 --continue",
-    # --selected: one double-quoted list of letters, digits, spaces and , . _ & + ( ) - only
-    "ohmyjob apply start --selected Acme", "ohmyjob apply start --selected \"\"",
-    'ohmyjob apply start --selected "a$b"', 'ohmyjob apply start --selected "a`b"', 'ohmyjob apply start --selected "a\\b"',
-    'ohmyjob apply start --selected "a!b"', 'ohmyjob apply start --selected "a;b"', 'ohmyjob apply start --selected "a|b"',
-    'ohmyjob apply start --selected "a&b; id"', 'ohmyjob apply start --selected "a"b"',
-    'ohmyjob apply start --selected "a" --top-k-match 2', 'ohmyjob apply start --selected "a" --continue',
-    "ohmyjob apply start --selected \"" + "a" * 301 + "\"",
-])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ohmyjob apply questions",
+        "ohmyjob apply answer --json '[]'",
+        "ohmyjob apply gaps",
+        "ohmyjob apply authorize --json '[]'",
+        "ohmyjob apply preflight",
+        "ohmyjob apply preflight --tab H",
+        "ohmyjob apply assign --tabs 11,",
+        "ohmyjob apply assign --tabs a",
+        "ohmyjob apply start --continue now",
+        "ohmyjob apply next; ls",
+        "ohmyjob apply next && ls",
+        "ohmyjob apply end\nls",
+        "ohmyjob prep next",
+        "ohmyjob scrape",
+        "ohmyjob apply",
+        "ohmyjob apply finish `id`",
+        # --top-k-match: a whole number from 1 to 9999, nothing else
+        "ohmyjob apply start --top-k-match 0",
+        "ohmyjob apply start --top-k-match 10000",
+        "ohmyjob apply start --top-k-match",
+        "ohmyjob apply start --top-k-match a",
+        "ohmyjob apply start --top-k-match 2x",
+        "ohmyjob apply start --top-k-match -1",
+        "ohmyjob apply start --top-k-match 1.5",
+        "ohmyjob apply start --top-k-match 2 --continue",
+        # --selected: one double-quoted list of letters, digits, spaces and , . _ & + ( ) - only
+        "ohmyjob apply start --selected Acme",
+        'ohmyjob apply start --selected ""',
+        'ohmyjob apply start --selected "a$b"',
+        'ohmyjob apply start --selected "a`b"',
+        'ohmyjob apply start --selected "a\\b"',
+        'ohmyjob apply start --selected "a!b"',
+        'ohmyjob apply start --selected "a;b"',
+        'ohmyjob apply start --selected "a|b"',
+        'ohmyjob apply start --selected "a&b; id"',
+        'ohmyjob apply start --selected "a"b"',
+        'ohmyjob apply start --selected "a" --top-k-match 2',
+        'ohmyjob apply start --selected "a" --continue',
+        'ohmyjob apply start --selected "' + "a" * 301 + '"',
+    ],
+)
 def test_application_master_may_not_run(command):
     assert not W.APPLICATION_MASTER_CMD_RE.match(command)
 
 
-@pytest.mark.parametrize("char", ["$", "`", "\\", "!", ";", "|", "'", "%", "^", "*", "?", "~", "<", ">", "{", "}", "[", "]", "=", "#", "@", ":", "/"])
+@pytest.mark.parametrize(
+    "char",
+    [
+        "$",
+        "`",
+        "\\",
+        "!",
+        ";",
+        "|",
+        "'",
+        "%",
+        "^",
+        "*",
+        "?",
+        "~",
+        "<",
+        ">",
+        "{",
+        "}",
+        "[",
+        "]",
+        "=",
+        "#",
+        "@",
+        ":",
+        "/",
+    ],
+)
 def test_every_shell_active_character_is_refused_in_selected(char):
     command = f'ohmyjob apply start --selected "Acme{char}Co"'
     assert not W.APPLICATION_MASTER_CMD_RE.match(command), command

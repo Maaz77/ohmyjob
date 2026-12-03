@@ -18,6 +18,7 @@ Run as `ohmyjob prep <command>`.
 Every command prints JSON or a few lines. An error prints a line that starts with FATAL.
 Jobs are keyed by job_key.job_key: the LinkedIn job id, or for a job found on another site a 15-digit number made from its address. A folder is paired with its row by the Job URL line of its job.md, which holds the job's address whatever the site.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -47,13 +48,12 @@ RUN_BASE = W.RUN_PREP
 DEFAULT_RESUMES = W.DEFAULT_RESUMES
 
 MASTER, SCREENER, BUILDER = W.PREP_MASTER, W.SCREEN_WORKER, W.RESUME_WORKER
-WAVE = 10              # default --max of assign-screen / assign-build ('next' uses W.slots())
-MAX_NAME = 50          # resume file name stem, max characters
-MAX_BUILDS = 4         # first build + 3 overflow-ladder rebuilds
-INTRO_SLACK = 0        # the pre-made resumes fill the page: one more intro line overflows it
+WAVE = 10  # default --max of assign-screen / assign-build ('next' uses W.slots())
+MAX_NAME = 50  # resume file name stem, max characters
+MAX_BUILDS = 4  # first build + 3 overflow-ladder rebuilds
+INTRO_SLACK = 0  # the pre-made resumes fill the page: one more intro line overflows it
 GROUNDS = ("core-unsupported", "wrong-discipline", "dealbreaker")
 BLANK_LOCATIONS = {"", "not specified", "none", "n a"}  # as norm() writes them ("N/A" -> "n a")
-
 
 
 def emit(obj: Any) -> None:
@@ -152,12 +152,12 @@ def fill_section(text: str, title_re: str, bullets: list[str]) -> str:
     pattern = re.compile(title_re, re.I)
     for _lvl, title, start, end in L.md_sections(text):
         if pattern.fullmatch(title):
-            body = [line for line in lines[start + 1:end] if line.strip()]
+            body = [line for line in lines[start + 1 : end] if line.strip()]
             if body == [f"- {b}" for b in bullets]:
                 return text  # already written by an earlier, interrupted record
             if body:
                 raise L.JobError(f"job.md: '{title}' is not empty")
-            new = lines[:start + 1] + [""] + [f"- {b}" for b in bullets] + [""] + lines[end:]
+            new = lines[: start + 1] + [""] + [f"- {b}" for b in bullets] + [""] + lines[end:]
             return "\n".join(new).rstrip("\n") + "\n"
     raise L.JobError(f"job.md has no '{title_re}' heading")
 
@@ -283,11 +283,16 @@ def write_catalog() -> list[dict]:
     for entry in entries:
         if entry["kind"] == "tailorable":
             data = yaml.safe_load(entry["source"].read_text(encoding="utf-8")) or {}
-            body = (f"- kind: tailorable (a worker adapts a copy of it to the job)\n- title: {data.get('title')}\n"
-                    + (f"- introduction: {rendered(data.get('introduction'))}\n" if "introduction" in data else "")
-                    + (f"- experience: {experience_line(data)}\n" if experience_line(data) else "")
-                    + (f"- skills: {' | '.join(skills_line(row) for row in data.get('skills') or [])}" if "skills" in data
-                       else f"- document: {data.get('document') or 'resume'}"))
+            body = (
+                f"- kind: tailorable (a worker adapts a copy of it to the job)\n- title: {data.get('title')}\n"
+                + (f"- introduction: {rendered(data.get('introduction'))}\n" if "introduction" in data else "")
+                + (f"- experience: {experience_line(data)}\n" if experience_line(data) else "")
+                + (
+                    f"- skills: {' | '.join(skills_line(row) for row in data.get('skills') or [])}"
+                    if "skills" in data
+                    else f"- document: {data.get('document') or 'resume'}"
+                )
+            )
         else:
             body = f"- kind: ready-made (used as is, never edited)\n- text of the PDF:\n\n{pdf_text(entry['source'])}"
         blocks.append(f"### {entry['file']}\n{body}")
@@ -348,17 +353,25 @@ def check_yaml(new: Any, src: dict, overflowed: bool, profile: str) -> list[str]
     if not title:
         errors.append("The title is empty.")
     seniority = r"\b(senior|junior|sr|jr)\b"
-    added = {w.casefold() for w in re.findall(seniority, title, re.I)} - {w.casefold() for w in re.findall(seniority, str(src.get("title") or ""), re.I)}
+    added = {w.casefold() for w in re.findall(seniority, title, re.I)} - {
+        w.casefold() for w in re.findall(seniority, str(src.get("title") or ""), re.I)
+    }
     if added:
-        errors.append(f"The title '{title}' must not add a seniority word ({', '.join(sorted(added))}) that the matched resume's title does not carry.")
+        errors.append(
+            f"The title '{title}' must not add a seniority word ({', '.join(sorted(added))}) that the matched resume's title does not carry."
+        )
     if "introduction" in src:  # a document type without a summary (the CV) has none
         intro = rendered(new.get("introduction"))
         if title and not intro.casefold().startswith(title.casefold()):
             errors.append(f"The introduction must open with the resume title '{title}' (it opens with '{intro[:40]}').")
         if len(intro) > len(rendered(src.get("introduction"))) + INTRO_SLACK:
-            errors.append(f"The introduction is {len(intro)} characters; keep it no longer than the matched yaml's "
-                          f"({len(rendered(src.get('introduction')))}): the page has no spare line.")
-    src_bullets = {rendered(b) for e in src.get("experience") or [] for r in roles_of(e) for b in r.get("bullets") or []}
+            errors.append(
+                f"The introduction is {len(intro)} characters; keep it no longer than the matched yaml's "
+                f"({len(rendered(src.get('introduction')))}): the page has no spare line."
+            )
+    src_bullets = {
+        rendered(b) for e in src.get("experience") or [] for r in roles_of(e) for b in r.get("bullets") or []
+    }
     src_bullets |= {rendered(b) for p in src.get("projects") or [] for b in p.get("bullets") or []}
 
     def bullets_ok(where: str, bullets: Any, src_count: Optional[int]) -> None:
@@ -375,7 +388,9 @@ def check_yaml(new: Any, src: dict, overflowed: bool, profile: str) -> list[str]
             rb = resume_build()
             length = rb.rendered_len(str(b))
             if length > rb.BULLET_BUDGET:
-                errors.append(f"{where}: a changed bullet renders {length} characters (one line is {rb.BULLET_BUDGET}): '{text[:60]}...'")
+                errors.append(
+                    f"{where}: a changed bullet renders {length} characters (one line is {rb.BULLET_BUDGET}): '{text[:60]}...'"
+                )
 
     exp, src_exp = new.get("experience") or [], src.get("experience") or []
     if not isinstance(exp, list) or len(exp) != len(src_exp):
@@ -384,24 +399,32 @@ def check_yaml(new: Any, src: dict, overflowed: bool, profile: str) -> list[str]
         for i, (entry, src_entry) in enumerate(zip(exp, src_exp)):
             grouped = isinstance(src_entry.get("roles"), list)
             # a grouped entry (one employer, several roles) keeps its employer line and its roles in order
-            for field in (("employer", "location", "dates") if grouped else ("role", "company", "location", "dates")):
+            for field in ("employer", "location", "dates") if grouped else ("role", "company", "location", "dates"):
                 if not isinstance(entry, dict) or entry.get(field) != src_entry.get(field):
-                    errors.append(f"Experience entry {i + 1}: '{field}' must stay '{src_entry.get(field)}' (entries keep their order).")
+                    errors.append(
+                        f"Experience entry {i + 1}: '{field}' must stay '{src_entry.get(field)}' (entries keep their order)."
+                    )
             if not isinstance(entry, dict):
                 continue
             src_roles, roles = roles_of(src_entry), roles_of(entry)
             if grouped and (not isinstance(entry.get("roles"), list) or len(roles) != len(src_roles)):
-                errors.append(f"Experience '{src_entry.get('employer')}': must keep its {len(src_roles)} roles under 'roles'.")
+                errors.append(
+                    f"Experience '{src_entry.get('employer')}': must keep its {len(src_roles)} roles under 'roles'."
+                )
                 continue
             for role, src_role in zip(roles, src_roles):
                 if not isinstance(role, dict):
-                    errors.append(f"Experience '{src_entry.get('employer') or src_entry.get('company')}': a role is not a mapping.")
+                    errors.append(
+                        f"Experience '{src_entry.get('employer') or src_entry.get('company')}': a role is not a mapping."
+                    )
                     continue
                 if grouped:
                     for field in ("role", "dates"):
                         if role.get(field) != src_role.get(field):
-                            errors.append(f"Experience '{src_entry.get('employer')}': role '{field}' must stay "
-                                          f"'{src_role.get(field)}' (roles keep their order).")
+                            errors.append(
+                                f"Experience '{src_entry.get('employer')}': role '{field}' must stay "
+                                f"'{src_role.get(field)}' (roles keep their order)."
+                            )
                 name = f"{src_role.get('role')} @ {src_entry.get('employer') or src_entry.get('company')}"
                 bullets_ok(f"Experience '{name}'", role.get("bullets"), len(src_role.get("bullets") or []))
     projects, src_projects = new.get("projects") or [], src.get("projects") or []
@@ -424,7 +447,9 @@ def check_yaml(new: Any, src: dict, overflowed: bool, profile: str) -> list[str]
     if "skills" not in src:  # the resume layout prints no skills
         return errors
     skills = new.get("skills")
-    if not isinstance(skills, list) or not all(isinstance(s, dict) and isinstance(s.get("label"), str) and "items" in s for s in skills):
+    if not isinstance(skills, list) or not all(
+        isinstance(s, dict) and isinstance(s.get("label"), str) and "items" in s for s in skills
+    ):
         errors.append("Skills: each row needs 'label' and 'items'.")
         return errors
     # one rendered row per skills row, as for bullets: a longer row wraps and can push the page over
@@ -438,8 +463,10 @@ def check_yaml(new: Any, src: dict, overflowed: bool, profile: str) -> list[str]
         rb = resume_build()
         length = rb.rendered_len(items_text(row))  # the budget covers the items column only, not the label
         if length > rb.SKILLS_BUDGET:
-            errors.append(f"Skills: a changed row has {length} characters of items (one row holds {rb.SKILLS_BUDGET}): "
-                          f"'{text[:60]}...'. Move the less relevant items out, or regroup them.")
+            errors.append(
+                f"Skills: a changed row has {length} characters of items (one row holds {rb.SKILLS_BUDGET}): "
+                f"'{text[:60]}...'. Move the less relevant items out, or regroup them."
+            )
     return errors
 
 
@@ -474,10 +501,26 @@ def experience_line(data: Any) -> str:
 # --------------------------------------------------------------------------- worker reports
 
 
-SCREEN_KEYS = {"job": (str,), "junk": (bool,), "agency": (bool,), "score": (int, type(None)), "dealbreaker": (str, type(None)),
-               "matched_resume": (str, type(None)), "why": (list,), "gaps": (list,), "note": (str,)}
-BUILD_KEYS = {"job": (str,), "status": (str,), "ground": (str, type(None)), "reason": (str,), "title": (str,),
-              "edits_md": (str,), "ladder": (str,)}
+SCREEN_KEYS = {
+    "job": (str,),
+    "junk": (bool,),
+    "agency": (bool,),
+    "score": (int, type(None)),
+    "dealbreaker": (str, type(None)),
+    "matched_resume": (str, type(None)),
+    "why": (list,),
+    "gaps": (list,),
+    "note": (str,),
+}
+BUILD_KEYS = {
+    "job": (str,),
+    "status": (str,),
+    "ground": (str, type(None)),
+    "reason": (str,),
+    "title": (str,),
+    "edits_md": (str,),
+    "ladder": (str,),
+}
 
 
 def typed(obj: dict, schema: dict) -> list[str]:
@@ -543,8 +586,10 @@ def build_errors(obj: Optional[dict], key: str, job: dict) -> list[str]:
         if not obj["reason"].strip():
             errors.append("Give the deciding reason in 'reason'.")
         if job.get("builds") or sha(yaml_path) != job.get("src_hash"):
-            errors.append("A rejection is decided before any edit. You edited or built this resume: "
-                          "finish it and report 'built', or report 'failed'.")
+            errors.append(
+                "A rejection is decided before any edit. You edited or built this resume: "
+                "finish it and report 'built', or report 'failed'."
+            )
     elif status == "failed":
         if not obj["reason"].strip():
             errors.append("Give what went wrong in 'reason'.")
@@ -578,7 +623,15 @@ def process_report(agent_id: Optional[str], message: str) -> tuple[str, str, dic
             L.write_json(out, {"invalid": True, "errors": errors, "raw": message[-2000:]})
             return "saved", "", {"job": key, "status": "invalid"}
         L.write_json(out, obj)
-        return "saved", "", {"job": key, "status": obj.get("status") or ("junk" if obj.get("junk") else "agency" if obj.get("agency") else obj.get("score"))}
+        return (
+            "saved",
+            "",
+            {
+                "job": key,
+                "status": obj.get("status")
+                or ("junk" if obj.get("junk") else "agency" if obj.get("agency") else obj.get("score")),
+            },
+        )
 
 
 # --------------------------------------------------------------------------- briefs
@@ -594,7 +647,7 @@ def write_screen_brief(run_dir: Path, key: str, job: dict) -> Path:
     overview = L.md_section_body(md, r"(1\.\s*)?Overview", 2) or ""
     overview = "\n".join(line for line in overview.splitlines() if not re.search(r"Match Score|Matched Resume", line))
     resumes = [f"- {name} ({kind})" for name, kind in sorted(catalog().items())]
-    text = f"""# Screening brief: {job['company']} | {job['title']}
+    text = f"""# Screening brief: {job["company"]} | {job["title"]}
 
 - job: {key}
 
@@ -602,7 +655,7 @@ def write_screen_brief(run_dir: Path, key: str, job: dict) -> Path:
 {fit_preferences() or '(Profile.md has no "Fit Preferences" section)'}
 
 ## Profile.md (full text)
-{W.PROFILE.read_text(encoding='utf-8').strip()}
+{W.PROFILE.read_text(encoding="utf-8").strip()}
 
 ## Resumes (choose matched_resume from these file names; the names say the field)
 {chr(10).join(resumes)}
@@ -613,7 +666,7 @@ Read the catalog text of these resumes (title, introduction, experience and skil
 {overview.strip()}
 
 ## Job: Description
-{(L.job_description(md) or '(no Job Description section in job.md)').strip()}
+{(L.job_description(md) or "(no Job Description section in job.md)").strip()}
 """
     path = job_path(run_dir, key) / "brief.md"
     L.write_text(path, text)
@@ -637,26 +690,29 @@ def pages_text(pages: int) -> str:
 def write_build_brief(run_dir: Path, key: str, job: dict) -> Path:
     md = (W.APPLICATIONS / job["folder"] / "job.md").read_text(encoding="utf-8")
     reasoning = L.md_section_body(md, r"(3\.\s*)?Match Reasoning and Discussions", 2) or "(none)"
-    text = f"""# Resume brief: {job['company']} | {job['title']}
+    overview = (
+        L.md_section_body(md, r"(1\.\s*)?Overview", 2) or ""
+    ).strip()  # outside the f-string: no backslash there on 3.11
+    text = f"""# Resume brief: {job["company"]} | {job["title"]}
 
 - job: {key}
-- Your yaml (Read it, then edit only this file): {job['yaml']}
-- Matched pre-made resume it was copied from: {Path(job['source']).name}
+- Your yaml (Read it, then edit only this file): {job["yaml"]}
+- Matched pre-made resume it was copied from: {Path(job["source"]).name}
 - Build command: ohmyjob prep build {key}
 - Builds allowed: {MAX_BUILDS}
-- Pages: the tailored resume must have {pages_text(job['pages'])} (the page count of {Path(job['source']).with_suffix('.pdf').name}). Not fewer, not more.
+- Pages: the tailored resume must have {pages_text(job["pages"])} (the page count of {Path(job["source"]).with_suffix(".pdf").name}). Not fewer, not more.
 
 ## Job: Overview
-{(L.md_section_body(md, r"(1\.\s*)?Overview", 2) or '').strip()}
+{overview}
 
 ## Job: Description
-{(L.job_description(md) or '(no Job Description section in job.md)').strip()}
+{(L.job_description(md) or "(no Job Description section in job.md)").strip()}
 
 ## Screener's notes (a fast first read; your own read of the JD decides)
 {reasoning.strip()}
 
 ## Profile.md (full text: the source pool)
-{W.PROFILE.read_text(encoding='utf-8').strip()}
+{W.PROFILE.read_text(encoding="utf-8").strip()}
 """
     path = job_path(run_dir, key) / "brief.md"
     L.write_text(path, text)
@@ -699,7 +755,9 @@ def discard(state: dict, tracker: Tracker, plans: list[tuple]) -> None:
     except Exception as exc:  # noqa: BLE001  (a stale or locked tracker is a stop, never a reason to overwrite)
         for key, *_ in ready:
             state["jobs"][key].update({"error": str(exc), "done": True})
-            state["issues"].append(f"{state['jobs'][key]['folder']}: tracker save failed ({exc}); row unchanged, folder kept")
+            state["issues"].append(
+                f"{state['jobs'][key]['folder']}: tracker save failed ({exc}); row unchanged, folder kept"
+            )
         raise TrackerError(str(exc)) from exc
     for key, status, note, allow_yaml in ready:
         job = state["jobs"][key]
@@ -721,12 +779,16 @@ def discard(state: dict, tracker: Tracker, plans: list[tuple]) -> None:
 def cmd_start(args: argparse.Namespace) -> None:
     # A run that stopped early leaves its folder. Its jobs are still at Found or Matched, so they are queued again.
     if W.has_template_marker(W.PROFILE):  # the mock guard: Profile.md still holds the mock data
-        fatal(f"{W.PROFILE.name} still has the template marker ({W.TEMPLATE_MARKER}): replace the mock data with yours, then delete that line")
+        fatal(
+            f"{W.PROFILE.name} still has the template marker ({W.TEMPLATE_MARKER}): replace the mock data with yours, then delete that line"
+        )
     if not W.PROFILE.is_file():
         fatal("Profile.md not found. Run /ohmyjob:setup")
     if not usable_resumes():
-        fatal("no usable resume in Default_Resume_Files/: run /ohmyjob:build-resumes for a <Field>.yaml without its PDF, "
-              "delete the template marker line from a copy of Template.yaml, or add a ready-made <Field>.pdf")
+        fatal(
+            "no usable resume in Default_Resume_Files/: run /ohmyjob:build-resumes for a <Field>.yaml without its PDF, "
+            "delete the template marker line from a copy of Template.yaml, or add a ready-made <Field>.pdf"
+        )
     if RUN_BASE.exists():
         shutil.rmtree(RUN_BASE)
     try:
@@ -741,18 +803,31 @@ def cmd_start(args: argparse.Namespace) -> None:
     for row in rows:
         by_key.setdefault(row["_key"], []).append(row)
     folders = folders_by_key()
-    state: dict = {"run_id": f"{today}_{uuid.uuid4().hex[:6]}", "started": L.now_iso(), "status": "running",
-                   "jobs": {}, "screen": [], "build": [], "agents": {}, "issues": skipped, "start_deleted": [],
-                   "counts": {"rows_discarded": 0, "folders_deleted": 0}}
+    state: dict = {
+        "run_id": f"{today}_{uuid.uuid4().hex[:6]}",
+        "started": L.now_iso(),
+        "status": "running",
+        "jobs": {},
+        "screen": [],
+        "build": [],
+        "agents": {},
+        "issues": skipped,
+        "start_deleted": [],
+        "counts": {"rows_discarded": 0, "folders_deleted": 0},
+    }
     changed = False
     wanted = {i for a in args.ids for i in a.split(",") if i} if args.ids else None
 
     def add_job(key: str, folder: Path, phase: str, row: dict) -> None:
         ov = L.job_overview((folder / "job.md").read_text(encoding="utf-8"))
         state["jobs"][key] = {
-            "folder": folder.name, "phase": phase, "company": row.get("Company") or ov.get("Company", ""),
+            "folder": folder.name,
+            "phase": phase,
+            "company": row.get("Company") or ov.get("Company", ""),
             "title": row.get("Job Title") or ov.get("Job Title", ""),
-            "location": str(ov.get("Location") or row.get("Location") or ""), "assigned": False, "done": False,
+            "location": str(ov.get("Location") or row.get("Location") or ""),
+            "assigned": False,
+            "done": False,
         }
         state[phase].append(key)
 
@@ -791,9 +866,17 @@ def cmd_start(args: argparse.Namespace) -> None:
             state["issues"].append(f"{paths[0].name}: no tracker row, and the folder is not a fresh scrape; left as is")
             continue
         ov = L.job_overview((paths[0] / "job.md").read_text(encoding="utf-8"))
-        tracker.add_row({"Job URL": ov.get("Job URL"), "Company": ov.get("Company"), "Job Title": ov.get("Job Title"),
-                         "Date Found": ov.get("Date Found"), "Location": ov.get("Location"), "Source": ov.get("Source"),
-                         "Status": "Found"})
+        tracker.add_row(
+            {
+                "Job URL": ov.get("Job URL"),
+                "Company": ov.get("Company"),
+                "Job Title": ov.get("Job Title"),
+                "Date Found": ov.get("Date Found"),
+                "Location": ov.get("Location"),
+                "Source": ov.get("Source"),
+                "Status": "Found",
+            }
+        )
         state["issues"].append(f"{paths[0].name}: had no tracker row; row created at Found")
         changed = True
         add_job(key, paths[0], "screen", {})
@@ -803,7 +886,11 @@ def cmd_start(args: argparse.Namespace) -> None:
             continue
         if key not in by_key and key not in folders:
             state["issues"].append(f"{key}: unknown id")
-        elif key in by_key and len(by_key[key]) == 1 and (by_key[key][0]["Status"] or "").strip() not in ("Found", "Matched"):
+        elif (
+            key in by_key
+            and len(by_key[key]) == 1
+            and (by_key[key][0]["Status"] or "").strip() not in ("Found", "Matched")
+        ):
             state["issues"].append(f"{key}: at {(by_key[key][0]['Status'] or '').strip()}, not Found/Matched; skipped")
     if changed:
         try:
@@ -824,7 +911,10 @@ def cmd_start(args: argparse.Namespace) -> None:
         if ident in built:
             kept, drop = built[ident], keys
         elif len(keys) > 1:
-            keys = sorted(keys, key=lambda k: (norm(state["jobs"][k]["location"]) in BLANK_LOCATIONS, int(k) if k.isdigit() else 0))
+            keys = sorted(
+                keys,
+                key=lambda k: (norm(state["jobs"][k]["location"]) in BLANK_LOCATIONS, int(k) if k.isdigit() else 0),
+            )
             kept, drop = keys[0], keys[1:]
         else:
             continue
@@ -833,9 +923,14 @@ def cmd_start(args: argparse.Namespace) -> None:
     # Early liveness check: a posting that is positively closed is dropped before a screen or resume worker is spent on it.
     # Unknown (error, timeout, rate limit, sign-in wall) means open: the job stays in its queue.
     dropped = {plan[0] for plan in plans}
-    overviews = {key: L.job_overview((W.APPLICATIONS / job["folder"] / "job.md").read_text(encoding="utf-8"))
-                 for key, job in state["jobs"].items() if key not in dropped}
-    for key, code in liveness.find_closed([(k, ov.get("Apply URL") or ov.get("Job URL") or "") for k, ov in overviews.items()]).items():
+    overviews = {
+        key: L.job_overview((W.APPLICATIONS / job["folder"] / "job.md").read_text(encoding="utf-8"))
+        for key, job in state["jobs"].items()
+        if key not in dropped
+    }
+    for key, code in liveness.find_closed(
+        [(k, ov.get("Apply URL") or ov.get("Job URL") or "") for k, ov in overviews.items()]
+    ).items():
         plans.append((key, "Deleted", liveness.note(code, today), True))
     if plans:
         try:
@@ -853,8 +948,15 @@ def cmd_start(args: argparse.Namespace) -> None:
     with L.locked(run_dir):
         L.save_state(run_dir, state)
     L.write_text(RUN_BASE / "CURRENT", state["run_id"])
-    emit({"run_id": state["run_id"], "screen": len(state["screen"]), "build": len(state["build"]),
-          "deleted": state["start_deleted"], "issues": state["issues"]})
+    emit(
+        {
+            "run_id": state["run_id"],
+            "screen": len(state["screen"]),
+            "build": len(state["build"]),
+            "deleted": state["start_deleted"],
+            "issues": state["issues"],
+        }
+    )
 
 
 def open_jobs(state: dict, phase: str) -> tuple[list[str], list[str]]:
@@ -867,9 +969,11 @@ def open_jobs(state: dict, phase: str) -> tuple[list[str], list[str]]:
 
 def worker(run_dir: Path, key: str, job: dict) -> dict:
     screen = job["phase"] == "screen"
-    return {"subagent_type": SCREENER if screen else BUILDER,
-            "description": f"{'Screen' if screen else 'Resume'}: {job['company']}"[:60],
-            "prompt": f"job={key} brief={job_path(run_dir, key) / 'brief.md'}"}
+    return {
+        "subagent_type": SCREENER if screen else BUILDER,
+        "description": f"{'Screen' if screen else 'Resume'}: {job['company']}"[:60],
+        "prompt": f"job={key} brief={job_path(run_dir, key) / 'brief.md'}",
+    }
 
 
 def work_authorization(run_dir: Path, key: str, job: dict) -> bool:
@@ -877,14 +981,28 @@ def work_authorization(run_dir: Path, key: str, job: dict) -> bool:
     answered here, in the shape of a screen report, and no worker is started (True). A requirement the profile cannot
     decide is kept as a gap line for record_screen (False)."""
     md = (W.APPLICATIONS / job["folder"] / "job.md").read_text(encoding="utf-8")
-    verdict = WA.check(L.job_overview(md).get("Location") or "", L.job_description(md) or "", W.PROFILE.read_text(encoding="utf-8"))
+    verdict = WA.check(
+        L.job_overview(md).get("Location") or "", L.job_description(md) or "", W.PROFILE.read_text(encoding="utf-8")
+    )
     if verdict is None:
         return False
     if not verdict.blocked:
         job["work_auth_gap"] = verdict.text
         return False
-    L.write_json(result_path(run_dir, key, "screen"), {"job": key, "junk": False, "agency": False, "score": None, "dealbreaker": None,
-                                                       "matched_resume": None, "why": [], "gaps": [], "note": verdict.text})
+    L.write_json(
+        result_path(run_dir, key, "screen"),
+        {
+            "job": key,
+            "junk": False,
+            "agency": False,
+            "score": None,
+            "dealbreaker": None,
+            "matched_resume": None,
+            "why": [],
+            "gaps": [],
+            "note": verdict.text,
+        },
+    )
     job["work_auth"] = "blocked"
     return True
 
@@ -936,24 +1054,51 @@ def assign_build(run_dir: Path, limit: int) -> tuple[list, list, dict]:
             source = DEFAULT_RESUMES / (Path(matched).stem + ".yaml") if matched.strip() else None
             if source is None or not source.is_file():
                 # a blocker, not a rejection: the job goes to Resume Failed with the reason, no worker needed
-                L.write_json(result_path(run_dir, key, "build"), {
-                    "job": key, "status": "failed", "ground": None, "title": "", "edits_md": "", "ladder": "",
-                    "reason": f"blocker: the matched pre-made resume '{matched or '(blank)'}' has no yaml in Default_Resume_Files/"})
+                L.write_json(
+                    result_path(run_dir, key, "build"),
+                    {
+                        "job": key,
+                        "status": "failed",
+                        "ground": None,
+                        "title": "",
+                        "edits_md": "",
+                        "ladder": "",
+                        "reason": f"blocker: the matched pre-made resume '{matched or '(blank)'}' has no yaml in Default_Resume_Files/",
+                    },
+                )
                 failed.append(job["folder"])
                 continue
             try:
                 pages = pdf_pages(source.with_suffix(".pdf"))
             except Exception as exc:  # noqa: BLE001  (no PDF next to the yaml, or a damaged one)
-                L.write_json(result_path(run_dir, key, "build"), {
-                    "job": key, "status": "failed", "ground": None, "title": "", "edits_md": "", "ladder": "",
-                    "reason": f"blocker: the page count of {source.with_suffix('.pdf').name} cannot be read ({exc})"})
+                L.write_json(
+                    result_path(run_dir, key, "build"),
+                    {
+                        "job": key,
+                        "status": "failed",
+                        "ground": None,
+                        "title": "",
+                        "edits_md": "",
+                        "ladder": "",
+                        "reason": f"blocker: the page count of {source.with_suffix('.pdf').name} cannot be read ({exc})",
+                    },
+                )
                 failed.append(job["folder"])
                 continue
             target = folder / f"{resume_name(job['folder'])}.yaml"
             shutil.copyfile(source, target)
-            job.update({"yaml": str(target.resolve()), "pdf": str(target.with_suffix(".pdf").resolve()),
-                        "source": str(source.resolve()), "pages": pages, "src_hash": sha(target), "builds": 0, "built_hash": None,
-                        "overflowed": False})
+            job.update(
+                {
+                    "yaml": str(target.resolve()),
+                    "pdf": str(target.with_suffix(".pdf").resolve()),
+                    "source": str(source.resolve()),
+                    "pages": pages,
+                    "src_hash": sha(target),
+                    "builds": 0,
+                    "built_hash": None,
+                    "overflowed": False,
+                }
+            )
             write_build_brief(run_dir, key, job)
             workers.append(worker(run_dir, key, job))
         L.save_state(run_dir, state)
@@ -962,8 +1107,14 @@ def assign_build(run_dir: Path, limit: int) -> tuple[list, list, dict]:
 
 def cmd_assign_build(args: argparse.Namespace) -> None:
     workers, failed, state = assign_build(need_run(), args.max)
-    emit({"subagent_type": BUILDER, "workers": workers, "failed_without_worker": failed,
-          "left": len(open_jobs(state, "build")[0])})
+    emit(
+        {
+            "subagent_type": BUILDER,
+            "workers": workers,
+            "failed_without_worker": failed,
+            "left": len(open_jobs(state, "build")[0]),
+        }
+    )
 
 
 def cmd_next(args: argparse.Namespace) -> None:
@@ -976,8 +1127,14 @@ def cmd_next(args: argparse.Namespace) -> None:
             state = L.load_state(run_dir)
             # printed but never started (the master dropped it; hook_guard marks a started one): print it again
             now = time.time()
-            lost = [k for k, j in state["jobs"].items() if j["assigned"] and not j["done"] and not j.get("started")
-                    and now - j.get("assigned_at", 0) > L.LOST_SECONDS]
+            lost = [
+                k
+                for k, j in state["jobs"].items()
+                if j["assigned"]
+                and not j["done"]
+                and not j.get("started")
+                and now - j.get("assigned_at", 0) > L.LOST_SECONDS
+            ]
             for key in lost:
                 state["jobs"][key]["assigned_at"] = now
             if lost:
@@ -1022,7 +1179,10 @@ def cmd_build(args: argparse.Namespace) -> None:
         src = yaml.safe_load(Path(job["source"]).read_text(encoding="utf-8"))
         errors = check_yaml(new, src, job["overflowed"], W.PROFILE.read_text(encoding="utf-8"))
         if errors:
-            print("CHECK-FAIL (not counted as a build). Fix these, then run the build command again:\n- " + "\n- ".join(errors))
+            print(
+                "CHECK-FAIL (not counted as a build). Fix these, then run the build command again:\n- "
+                + "\n- ".join(errors)
+            )
             return
         job["builds"] += 1
         builds, digest = job["builds"], sha(yaml_path)
@@ -1037,22 +1197,30 @@ def cmd_build(args: argparse.Namespace) -> None:
     with L.locked(run_dir):
         state = L.load_state(run_dir)
         job = state["jobs"][key]
-        job["command"] = f"ohmyjob resume build '{yaml_path.relative_to(W.ROOT) if yaml_path.is_relative_to(W.ROOT) else yaml_path}'"
+        job["command"] = (
+            f"ohmyjob resume build '{yaml_path.relative_to(W.ROOT) if yaml_path.is_relative_to(W.ROOT) else yaml_path}'"
+        )
         if status == "OK" and pdf.exists():
             if pages is not None and pages < job["pages"]:
                 pdf.unlink(missing_ok=True)
-                line = (f"CHECK-FAIL: the PDF has {pages} page{'s' if pages != 1 else ''}, the source resume has {job['pages']}. "
-                        f"Keep the original length ({pages_text(job['pages'])}): restore content you cut or shortened. "
-                        f"Builds used {builds}/{MAX_BUILDS}.")
+                line = (
+                    f"CHECK-FAIL: the PDF has {pages} page{'s' if pages != 1 else ''}, the source resume has {job['pages']}. "
+                    f"Keep the original length ({pages_text(job['pages'])}): restore content you cut or shortened. "
+                    f"Builds used {builds}/{MAX_BUILDS}."
+                )
             else:
                 job["built_hash"] = digest
                 line = f"OK: {pages_text(job['pages'])}, {pdf.name}. Builds used {builds}/{MAX_BUILDS}."
         elif status == "OVERFLOW":
             job["overflowed"] = True
-            line = (f"OVERFLOW: {pages if pages is not None else 'more than the limit'} pages, the source resume has {job['pages']}. "
-                    f"Builds used {builds}/{MAX_BUILDS}. Take the smallest overflow-ladder step, then build again.")
+            line = (
+                f"OVERFLOW: {pages if pages is not None else 'more than the limit'} pages, the source resume has {job['pages']}. "
+                f"Builds used {builds}/{MAX_BUILDS}. Take the smallest overflow-ladder step, then build again."
+            )
         else:
-            line = f"FAIL: the compile failed. Builds used {builds}/{MAX_BUILDS}. Last output:\n" + "\n".join(str(detail).strip().splitlines()[-15:])
+            line = f"FAIL: the compile failed. Builds used {builds}/{MAX_BUILDS}. Last output:\n" + "\n".join(
+                str(detail).strip().splitlines()[-15:]
+            )
         L.save_state(run_dir, state)
     print(line)
 
@@ -1076,7 +1244,9 @@ def compile_pdf(yaml_path: Path, pdf: Path, pages: int) -> tuple[str, Optional[i
     return "FAIL", None, output
 
 
-def record_screen(state: dict, tracker: Tracker, key: str, result: Optional[dict], discards: list, writes: list) -> None:
+def record_screen(
+    state: dict, tracker: Tracker, key: str, result: Optional[dict], discards: list, writes: list
+) -> None:
     job = state["jobs"][key]
     if result is None or result.get("invalid"):
         why = "no report" if result is None else "invalid report: " + "; ".join(result.get("errors") or [])
@@ -1088,7 +1258,9 @@ def record_screen(state: dict, tracker: Tracker, key: str, result: Optional[dict
         note = ("Junk posting: " if result["junk"] else "") + " ".join(result["note"].split())
         if note.startswith(WA.PREFIX):  # the screener found a work authorization dealbreaker the script pre-pass missed
             job["work_auth"] = "blocked"
-        if note.startswith(LANG.PREFIX):  # the screener found a language dealbreaker (there is no script pre-pass for it)
+        if note.startswith(
+            LANG.PREFIX
+        ):  # the screener found a language dealbreaker (there is no script pre-pass for it)
             job["language"] = "blocked"
         discards.append((key, "Skipped-LowFit", note, False, score))
         return
@@ -1097,7 +1269,9 @@ def record_screen(state: dict, tracker: Tracker, key: str, result: Optional[dict
     text = fill_overview(original, "Match Score", str(score))
     text = fill_overview(text, "Matched Resume", result["matched_resume"])
     text = fill_section(text, r"Why Matched\??", clean_items(result["why"]))
-    text = fill_section(text, r"Gaps\??", clean_items(result["gaps"]) + clean_items(job.get("work_auth_gap") and [job["work_auth_gap"]]))
+    text = fill_section(
+        text, r"Gaps\??", clean_items(result["gaps"]) + clean_items(job.get("work_auth_gap") and [job["work_auth_gap"]])
+    )
     row = row_for(tracker, key)
     ready_made = catalog().get(result["matched_resume"]) == "ready-made"
     if ready_made:
@@ -1108,9 +1282,12 @@ def record_screen(state: dict, tracker: Tracker, key: str, result: Optional[dict
             raise L.JobError(f"the ready-made resume {result['matched_resume']} is gone from Default_Resume_Files/")
         if target.exists():
             raise L.JobError(f"{target.name} already exists in the job folder")
-        text = append_h1(text, "Resume Preparation",
-                         f"Ready-made resume used as it is: `{result['matched_resume']}` (copied to `{target.name}`). "
-                         "No resume-worker ran.\n")
+        text = append_h1(
+            text,
+            "Resume Preparation",
+            f"Ready-made resume used as it is: `{result['matched_resume']}` (copied to `{target.name}`). "
+            "No resume-worker ran.\n",
+        )
         shutil.copyfile(source, target)
         writes.append((target, None))
     md_path.write_text(text, encoding="utf-8")
@@ -1137,10 +1314,12 @@ def record_build(state: dict, tracker: Tracker, key: str, result: Optional[dict]
     md_path = W.APPLICATIONS / job["folder"] / "job.md"
     original = md_path.read_text(encoding="utf-8")
     if status == "built":
-        block = (f"## Resume Edits\n\n{result['edits_md'].strip()}\n\n"
-                 f"- **Overflow ladder:** {' '.join(result['ladder'].split())}\n"
-                 f"- **Builds:** {job.get('builds')} of {MAX_BUILDS}\n"
-                 f"- **Compile command:** `{job.get('command')}`\n")
+        block = (
+            f"## Resume Edits\n\n{result['edits_md'].strip()}\n\n"
+            f"- **Overflow ladder:** {' '.join(result['ladder'].split())}\n"
+            f"- **Builds:** {job.get('builds')} of {MAX_BUILDS}\n"
+            f"- **Compile command:** `{job.get('command')}`\n"
+        )
         row_status, note = "Resume Built", None
     else:
         reason = " ".join(result["reason"].split())
@@ -1164,8 +1343,13 @@ def record(run_dir: Path, ready_only: bool = False) -> str:
         state = L.load_state(run_dir)
         todo = [k for k, j in state["jobs"].items() if j["assigned"] and not j["done"]]
         if ready_only:
-            todo = [k for k in todo if result_path(run_dir, k, state["jobs"][k]["phase"]).exists()
-                    or time.time() - (state["jobs"][k].get("started_at") or state["jobs"][k].get("assigned_at", 0)) > L.STALE_SECONDS]
+            todo = [
+                k
+                for k in todo
+                if result_path(run_dir, k, state["jobs"][k]["phase"]).exists()
+                or time.time() - (state["jobs"][k].get("started_at") or state["jobs"][k].get("assigned_at", 0))
+                > L.STALE_SECONDS
+            ]
         if not todo:
             return "OK nothing to record"
         try:
@@ -1179,7 +1363,9 @@ def record(run_dir: Path, ready_only: bool = False) -> str:
             job = state["jobs"][key]
             result = L.read_json(result_path(run_dir, key, job["phase"]), None)
             try:
-                (record_screen if job["phase"] == "screen" else record_build)(state, tracker, key, result, discards, writes)
+                (record_screen if job["phase"] == "screen" else record_build)(
+                    state, tracker, key, result, discards, writes
+                )
                 recorded.append(key)
             except Exception as exc:  # noqa: BLE001  (L.JobError, or a folder removed by hand)
                 job["error"] = str(exc)
@@ -1202,8 +1388,16 @@ def record(run_dir: Path, ready_only: bool = False) -> str:
             job = state["jobs"][key]
             if job.get("outcome") in ("Matched",):
                 # screened in: the job moves to the build queue of this run
-                job.update({"phase": "build", "assigned": False, "done": False, "agent_id": None, "report_blocks": 0,
-                            "started": False})
+                job.update(
+                    {
+                        "phase": "build",
+                        "assigned": False,
+                        "done": False,
+                        "agent_id": None,
+                        "report_blocks": 0,
+                        "started": False,
+                    }
+                )
                 job.pop("started_at", None)
                 state["build"].append(key)
             elif job.get("outcome"):
@@ -1228,17 +1422,20 @@ def summary(state: dict) -> str:
     jobs = state["jobs"]
     by = lambda outcome: [j for j in jobs.values() if j.get("outcome") == outcome]  # noqa: E731
     screened = [j for j in jobs.values() if "score" in j or j.get("outcome") == "Skipped-LowFit"]
-    lines = [f"Run {state['run_id']}",
-             f"Screened: {len(screened)} | Matched: {len([j for j in jobs.values() if 'score' in j])} | "
-             f"Skipped-LowFit: {len(by('Skipped-LowFit'))}",
-             f"Resumes built: {len(by('Resume Built'))} ({len([j for j in by('Resume Built') if j.get('ready_made')])} ready-made) | failed: {len(by('Resume Failed'))} | rejected: "
-             f"{len([j for j in by('Deleted') if j.get('ground')])}"]
+    lines = [
+        f"Run {state['run_id']}",
+        f"Screened: {len(screened)} | Matched: {len([j for j in jobs.values() if 'score' in j])} | "
+        f"Skipped-LowFit: {len(by('Skipped-LowFit'))}",
+        f"Resumes built: {len(by('Resume Built'))} ({len([j for j in by('Resume Built') if j.get('ready_made')])} ready-made) | failed: {len(by('Resume Failed'))} | rejected: "
+        f"{len([j for j in by('Deleted') if j.get('ground')])}",
+    ]
     blocked = len([j for j in by("Skipped-LowFit") if j.get("work_auth")])
     unchecked = len([j for j in jobs.values() if j.get("work_auth_gap") and "score" in j])
     # Only the nonzero halves print, each with its own pointer: "0 blocked" next to "0 matched but not checked" got read as
     # one count, and the "see Gaps" pointer belongs to the unchecked half alone.
-    parts = ([f"{blocked} blocked (Skipped-LowFit, folder deleted, reason in the tracker Notes)"] if blocked else []) + \
-            ([f"{unchecked} matched but not checked (see Gaps in their job.md)"] if unchecked else [])
+    parts = (
+        [f"{blocked} blocked (Skipped-LowFit, folder deleted, reason in the tracker Notes)"] if blocked else []
+    ) + ([f"{unchecked} matched but not checked (see Gaps in their job.md)"] if unchecked else [])
     if parts:
         lines.append("Work authorization: " + ", ".join(parts))
     language = len([j for j in by("Skipped-LowFit") if j.get("language")])
@@ -1253,13 +1450,25 @@ def summary(state: dict) -> str:
     lines += [f"- ISSUE {x}" for x in state.get("issues") or []]
     c = state["counts"]
     check = "OK" if c["folders_deleted"] <= c["rows_discarded"] else "MISMATCH"
-    lines.append(f"Deletion check {check}: folders deleted {c['folders_deleted']}, rows set to Skipped-LowFit/Deleted {c['rows_discarded']}")
-    missing = [j["folder"] for j in jobs.values() if j.get("outcome") in ("Matched", "Resume Built", "Resume Failed")
-               and not (W.APPLICATIONS / j["folder"]).is_dir()]
-    left = [j["folder"] for j in jobs.values() if j.get("outcome") in ("Skipped-LowFit", "Deleted")
-            and (W.APPLICATIONS / j["folder"]).is_dir()]
-    lines.append(f"Folder check {'OK' if not missing and not left else 'MISMATCH'}"
-                 + (f": missing {missing}" if missing else "") + (f": still present {left}" if left else ""))
+    lines.append(
+        f"Deletion check {check}: folders deleted {c['folders_deleted']}, rows set to Skipped-LowFit/Deleted {c['rows_discarded']}"
+    )
+    missing = [
+        j["folder"]
+        for j in jobs.values()
+        if j.get("outcome") in ("Matched", "Resume Built", "Resume Failed")
+        and not (W.APPLICATIONS / j["folder"]).is_dir()
+    ]
+    left = [
+        j["folder"]
+        for j in jobs.values()
+        if j.get("outcome") in ("Skipped-LowFit", "Deleted") and (W.APPLICATIONS / j["folder"]).is_dir()
+    ]
+    lines.append(
+        f"Folder check {'OK' if not missing and not left else 'MISMATCH'}"
+        + (f": missing {missing}" if missing else "")
+        + (f": still present {left}" if left else "")
+    )
     return "\n".join(lines)
 
 
@@ -1274,8 +1483,10 @@ def cmd_end(args: argparse.Namespace) -> None:
     master = L.read_json(RUN_BASE / "master.json", {})
     print(summary(state))
     jobs = state["jobs"].values()
-    counts = {"ohmyjob:screen-worker": len([j for j in jobs if "score" in j or j.get("outcome") == "Skipped-LowFit"]),
-              "ohmyjob:resume-worker": len([j for j in jobs if j["phase"] == "build" and j["assigned"]])}
+    counts = {
+        "ohmyjob:screen-worker": len([j for j in jobs if "score" in j or j.get("outcome") == "Skipped-LowFit"]),
+        "ohmyjob:resume-worker": len([j for j in jobs if j["phase"] == "build" and j["assigned"]]),
+    }
     costs = L.run_costs(master.get("transcript"), master.get("agent_id"), counts)
     table = L.format_report(costs)
     print(table)
@@ -1320,12 +1531,14 @@ def resolved(path: Any) -> Optional[Path]:
 
 def time_up(agent: str) -> str:
     minutes = L.WORKER_SECONDS // 60
-    base = (f"Time is up: your {minutes} minutes are over. Make no more tool calls (the hook denies them all). ")
+    base = f"Time is up: your {minutes} minutes are over. Make no more tool calls (the hook denies them all). "
     if agent == SCREENER:
         return base + "Send your report now from what you have read."
-    return (base + "Send your report now: 'built' only if your last build printed OK and you changed the yaml no more "
-            f"since; else 'failed' with a 'reason' that starts with 'Timed out after {minutes} minutes:' and says what "
-            "is left to do. The candidate finishes it by hand.")
+    return (
+        base + "Send your report now: 'built' only if your last build printed OK and you changed the yaml no more "
+        f"since; else 'failed' with a 'reason' that starts with 'Timed out after {minutes} minutes:' and says what "
+        "is left to do. The candidate finishes it by hand."
+    )
 
 
 def hook_guard(inp: dict) -> None:
@@ -1357,8 +1570,14 @@ def hook_guard(inp: dict) -> None:
         if key is None:
             phase = "screen" if agent == SCREENER else "build"
             for k, job in state["jobs"].items():
-                if (tool == "Read" and job["phase"] == phase and job["assigned"] and not job["done"]
-                        and job.get("agent_id") is None and target == (job_path(run_dir, k) / "brief.md").resolve()):
+                if (
+                    tool == "Read"
+                    and job["phase"] == phase
+                    and job["assigned"]
+                    and not job["done"]
+                    and job.get("agent_id") is None
+                    and target == (job_path(run_dir, k) / "brief.md").resolve()
+                ):
                     job["agent_id"] = agent_id
                     job["started_at"] = time.time()  # the worker's clock starts at its first guarded call
                     state["agents"][agent_id] = k
@@ -1376,7 +1595,10 @@ def hook_guard(inp: dict) -> None:
     if tool == "Read":
         if target in [brief, *own] or (agent == SCREENER and target == catalog_path()):
             return allow()
-        deny("You may read only your brief" + (", your yaml and your PDF." if agent == BUILDER else " and the resume catalog it names."))
+        deny(
+            "You may read only your brief"
+            + (", your yaml and your PDF." if agent == BUILDER else " and the resume catalog it names.")
+        )
     if agent == BUILDER and tool == "Edit":
         if own and target == own[0]:
             return allow()
@@ -1410,8 +1632,17 @@ def hook_handback(inp: dict) -> None:
         deny(reason + " Then call SubagentHandback again, with only the corrected JSON object as the message.")
     if action == "saved":
         short = json.dumps({"job": info["job"], "status": info["status"], "result": "saved by the hook"})
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
-                                                  "updatedInput": {**ti, "message": short}}}))
+        print(
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "allow",
+                        "updatedInput": {**ti, "message": short},
+                    }
+                }
+            )
+        )
 
 
 def hook_capture(inp: dict) -> None:
@@ -1442,8 +1673,15 @@ def main(argv: Optional[list[str]] = None) -> None:
     sub.add_parser("end")
     args = parser.parse_args(argv)
     try:
-        {"start": cmd_start, "next": cmd_next, "assign-screen": cmd_assign_screen,
-         "assign-build": cmd_assign_build, "build": cmd_build, "record": cmd_record, "end": cmd_end}[args.cmd](args)
+        {
+            "start": cmd_start,
+            "next": cmd_next,
+            "assign-screen": cmd_assign_screen,
+            "assign-build": cmd_assign_build,
+            "build": cmd_build,
+            "record": cmd_record,
+            "end": cmd_end,
+        }[args.cmd](args)
     except W.WorkspaceError as exc:
         fatal(str(exc))
 

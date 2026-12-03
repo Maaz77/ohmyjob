@@ -1,10 +1,11 @@
 """scrape --verbose: progress lines on stderr; without it, logging stays untouched."""
+
 import logging
 
 import pytest
 
 import scrape
-from test_scrape_run import frame, post, setup  # noqa: F401  (setup is a fixture)
+from conftest import frame, post
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +37,9 @@ def test_verbose_run_logs_stages_to_stderr(setup, capsys):
     cap = capsys.readouterr()
     assert calls[0]["verbose"] == 2
     assert "INFO | LinkedIn | LINKEDIN_SCRAPE_STARTED | term=Operations Analyst" in cap.err
-    assert "INFO | LinkedIn | LINKEDIN_SCRAPE_FINISHED | term=Operations Analyst | status=success | results=1" in cap.err
+    assert (
+        "INFO | LinkedIn | LINKEDIN_SCRAPE_FINISHED | term=Operations Analyst | status=success | results=1" in cap.err
+    )
     assert "INFO | LinkedIn | LINKEDIN_SCRAPE_SUMMARY | terms=1 | results=1 | before filtering" in cap.err
     assert "INFO | LinkedIn | BOARD_START" in cap.err
     assert "SCRAPE_STARTED" not in cap.out and "Added             : 1 new job(s)" in cap.out
@@ -47,4 +50,7 @@ def test_dropped_job_names_its_reason(setup, capsys):
     boards["linkedin"] = frame(post(title="Chef de Cuisine", url="https://www.linkedin.com/jobs/view/222"))
     scrape.run(root, configure(sources=["linkedin"]), verbose=True)
     err = capsys.readouterr().err
-    assert "INFO | TITLE_FILTERED | title=Chef de Cuisine | company=Acme GmbH | reason=title_does_not_match_search_term" in err
+    assert (
+        "INFO | TITLE_FILTERED | title=Chef de Cuisine | company=Acme GmbH | reason=title_does_not_match_search_term"
+        in err
+    )
