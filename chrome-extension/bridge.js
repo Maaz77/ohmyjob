@@ -590,7 +590,7 @@
 
   // Field marks. read_page prints no state (ticked, required, disabled ...) and names a textbox by its value, so the
   // state goes into the aria-label, which it does honour: "[hidden] [x] [req] [disabled] [invalid] <name>". The guard strips
-  // the marks again (aa_lib.parse_refs). No getComputedStyle here, for the reason given at iconHolders.
+  // the marks again (snapshot.parse_refs). No getComputedStyle here, for the reason given at iconHolders.
   // Never on a pressable control (button, link ...): the label replaces its live name, and a pass that comes late would
   // leave a stale name that the guard trusts ("Next" on a button that now says "Submit application").
   const OURS = "data-aa-label";       // the exact label this script wrote
@@ -852,7 +852,7 @@
     if (!name && !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) name = deepText(el);
     if (!name && el.getRootNode().host) name = deepText(el.getRootNode().host);
     name = clip(name, 80);
-    // aa_lib.parse_refs reads a name that starts with "[AA " as a marker of the extension, not a control of the page
+    // snapshot.parse_refs reads a name that starts with "[AA " as a marker of the extension, not a control of the page
     return name.startsWith("[AA ") ? " " + name : name;
   }
 

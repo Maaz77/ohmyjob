@@ -294,7 +294,7 @@ CMP = Terms(
 # A more private choice, or a way to one, beside an "Accept all" in a consent dialog (reject, decline, only the
 # necessary cookies, settings). The one allow of "Accept all" (hooks.py, consent branch) stands down for any of them.
 # They are plain words of many languages and none is exhaustive, so the allow also needs the dialog to hold no other
-# button at all (aa_lib.consent_offers_nothing_else).
+# button at all (snapshot.consent_offers_nothing_else).
 PRIVATE = Terms(
     ["reject*", "decline*", "deny", "refuse*", "only necessary", "necessary only", "only essential", "essential only",
      "strictly necessary", "customi*", "settings", "preferences", "manage*", "options", "opt out", "opt-out",

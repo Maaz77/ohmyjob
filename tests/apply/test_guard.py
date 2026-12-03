@@ -14,6 +14,7 @@ from pathlib import Path
 
 import test_aa as T
 import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
+import snapshot as S  # noqa: E402
 from test_aa import ATS, C, HOOKS, INDEED_JOB, LINKEDIN_JOB, M, SCRIPTS, W, sample
 
 PREP_MASTER = "ohmyjob:prep-master"
@@ -1058,14 +1059,14 @@ class TestHiddenFieldFills(T.Base):
         return self.guard(C + "form_input", {"tabId": self.tab, "ref": ref, "value": value}, W, "A1")
 
     def test_parse_refs_strips_the_mark_and_records_it(self):
-        refs = L.parse_refs(self.PAGE)
+        refs = S.parse_refs(self.PAGE)
         self.assertEqual(refs["ref_288"]["name"], "Vis Hidden")  # [hidden] then [req], both stripped
         self.assertIs(refs["ref_287"]["hidden"], True)
         self.assertNotIn("hidden", refs["ref_41"])
 
     def test_parse_refs_strips_the_icon_mark_and_records_it(self):
         # "[icon] " is not "[AA ": the control is a real one of the page, so the ledger must keep it (no `marker`)
-        refs = L.parse_refs('button "[icon] Add another" [ref_1] type="button"\nbutton "Add" [ref_2]\n')
+        refs = S.parse_refs('button "[icon] Add another" [ref_1] type="button"\nbutton "Add" [ref_2]\n')
         self.assertEqual((refs["ref_1"]["name"], refs["ref_1"].get("icon"), refs["ref_1"].get("marker")),
                          ("Add another", True, None))
         self.assertNotIn("icon", refs["ref_2"])
@@ -1075,10 +1076,10 @@ class TestHiddenFieldFills(T.Base):
         # never from the first one. A dropped flag would let a guessed name pass for a name the site wrote, the one
         # direction that fails open. nameGoogleButtons runs before markFields today, so no field mark precedes an
         # "[icon] " name; the flag must not rest on that call order.
-        refs = L.parse_refs('button "[hidden] [icon] Add" [ref_1] type="button"\n')
+        refs = S.parse_refs('button "[hidden] [icon] Add" [ref_1] type="button"\n')
         self.assertEqual((refs["ref_1"]["name"], refs["ref_1"].get("icon")), ("Add", True))
         # "[text] " is the child-text mark: `icon` for every allow, plus `child`
-        refs = L.parse_refs('button "[hidden] [text] Add" [ref_1]\nbutton "[icon] Add" [ref_2]\n')
+        refs = S.parse_refs('button "[hidden] [text] Add" [ref_1]\nbutton "[icon] Add" [ref_2]\n')
         self.assertEqual([(r["name"], r.get("icon"), r.get("child")) for r in refs.values()],
                          [("Add", True, True), ("Add", True, None)])
 
@@ -1776,8 +1777,8 @@ class TestClickGuardHoles(T.Base):
         self.boot()
         self.read('button [ref_7] type="submit"\n generic "Submit application" [ref_8]\n', mode="all")
         self.read('button [ref_7] type="submit"\n', mode="interactive")
-        refs = L.snapshot_refs(self.run_dir(), 101)
-        self.assertEqual(L.final_controls(refs, False, L.snapshot_text(self.run_dir(), 101)), ["Submit application"])
+        refs = S.snapshot_refs(self.run_dir(), 101)
+        self.assertEqual(S.final_controls(S.load(self.run_dir(), 101), False), ["Submit application"])
         self.edit_tab(acted=True)
         result = {"status": "parked", "final_button": "", "open": [], "filled": ["x"], "uploaded": None}
         self.assertEqual(L.check_result(self.run_dir(), self.state(), {"tab": 101}, result)[0], "PASS")
@@ -1787,7 +1788,7 @@ class TestClickGuardHoles(T.Base):
         self.read('button [ref_45] type="submit"\n generic "Send me jobs like this" [ref_46]\n', mode="all",
                   url="https://jobs.example.com/a")
         self.read('button [ref_45] type="submit"\n', url="https://jobs.example.com/b")
-        refs = L.snapshot_refs(self.run_dir(), 101)
+        refs = S.snapshot_refs(self.run_dir(), 101)
         self.assertNotIn("inside", refs["ref_45"])
         self.edit_tab(acted=True)
         result = {"status": "parked", "final_button": "", "open": [], "filled": ["x"], "uploaded": None}

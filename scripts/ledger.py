@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import aa_lib as L
 import lexicon as X
+import snapshot as S
 import workspace as W
 
 TRACES_DIR = W.TRACES_DIR
@@ -83,7 +84,7 @@ def snapshot_has_password_or_signup(run_dir: Optional[Path], tab: Any) -> bool:
     """The last page of this tab really had a sign-up or a password field: an ACCOUNT_WALL report is then verified."""
     if run_dir is None:
         return False
-    return L.wall_evidence(L.snapshot_text(run_dir, tab), L.snapshot_refs(run_dir, tab))
+    return S.wall_evidence(S.load(run_dir, tab))
 
 
 def account_wall_verified(run_dir: Optional[Path], state: dict, tab: Any) -> bool:
@@ -403,7 +404,7 @@ def _write_trace(run_dir: Path, state: dict, entry: dict, result: Optional[dict]
         "report": redact_result(result),
         "steps": [],
         "denials": [{"reason": redact_text(d["reason"]), "tool": d.get("tool")} for d in denial_events],
-        "page_tail": redact_text(page_tail(L.snapshot_text(run_dir, tab))),
+        "page_tail": redact_text(page_tail(S.snapshot_text(run_dir, tab))),
         "signin": entry["signin"], "google": entry["google"],
     }
     for rec in agents:
@@ -466,7 +467,7 @@ def write_ledger_and_traces(run_dir: Path, state: dict, transcript: Optional[str
         step = (signin or {}).get("step")
         entry_tab = (state.get("tabs") or {}).get(L.tab_key(tab)) or {}
         in_snapshot = any(X.google_signin(item.get("name") or "") and not item.get("marker")
-                          for item in L.snapshot_refs(run_dir, tab).values())
+                          for item in S.snapshot_refs(run_dir, tab).values())
         google = {"count": entry_tab.get("google_count", 0), "named": entry_tab.get("google_named", 0),
                   "in_snapshot": in_snapshot}
         # the page had a Google option and no sign-in step ran: the worker missed it, it was no account wall

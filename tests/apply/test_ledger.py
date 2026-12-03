@@ -15,6 +15,7 @@ import test_aa as T
 from test_aa import C, M, W
 
 import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
+import snapshot as S  # noqa: E402
 import ledger  # noqa: E402
 
 
@@ -391,8 +392,8 @@ class TestWallSeenAndJobModel(unittest.TestCase):
         import aa
         run_dir = Path(T.tempfile.mkdtemp(prefix="wall_"))
         page = 'textbox "Email" [ref_1] type="text"\nbutton "Continue" [ref_2]\n'  # the step after the code page
-        L.write_text(L.snapshot_path(run_dir, 7), page)
-        L.write_json(L.refs_path(run_dir, 7), L.parse_refs(page))
+        L.write_text(S.snapshot_path(run_dir, 7), page)
+        L.write_json(L.refs_path(run_dir, 7), S.parse_refs(page))
         state = {"tabs": {"7": tab_state}}
         job = {"tab": 7, "model": "haiku"}
         return ledger.account_wall_verified(run_dir, state, 7), aa.handover_reason(run_dir, state, job, self.BLOCKED)

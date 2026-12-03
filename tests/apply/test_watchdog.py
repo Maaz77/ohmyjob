@@ -16,6 +16,7 @@ import test_aa as T
 from test_aa import C, M, W
 
 import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
+import snapshot as S  # noqa: E402
 import hooks  # noqa: E402
 
 PAGE = 'heading "Apply" [ref_1]\ntextbox "Name" [ref_2]\ncombobox "Country" [ref_3]\n'
@@ -27,26 +28,26 @@ class TestFingerprint(unittest.TestCase):
     def test_open_options_do_not_change_it(self):
         url = "https://example.com/apply"
         more = PAGE + '  option "USA" [ref_4]\n  option "Canada" [ref_5]\n'
-        self.assertEqual(L.page_fingerprint(PAGE, url), L.page_fingerprint(more, url))
+        self.assertEqual(S.page_fingerprint(PAGE, url), S.page_fingerprint(more, url))
 
     def test_a_listbox_or_a_menu_item_does_not_change_it(self):
         url = "https://example.com/apply"
         more = PAGE + 'listbox "choices" [ref_6]\nmenuitem "Delete" [ref_7]\n'
-        self.assertEqual(L.page_fingerprint(PAGE, url), L.page_fingerprint(more, url))
+        self.assertEqual(S.page_fingerprint(PAGE, url), S.page_fingerprint(more, url))
 
     def test_a_query_change_does_not_change_it(self):
-        self.assertEqual(L.page_fingerprint(PAGE, "https://example.com/apply?step=1"),
-                         L.page_fingerprint(PAGE, "https://example.com/apply?step=2"))
+        self.assertEqual(S.page_fingerprint(PAGE, "https://example.com/apply?step=1"),
+                         S.page_fingerprint(PAGE, "https://example.com/apply?step=2"))
 
     def test_a_new_step_is_a_new_fingerprint(self):
         step1 = 'heading "Contact Info" [ref_1]\ntextbox "Email" [ref_2]\n'
         step2 = 'heading "Experience" [ref_1]\ntextbox "Company" [ref_2]\ntextbox "Title" [ref_3]\n'
         url = "https://www.linkedin.com/jobs/view/1"
-        self.assertNotEqual(L.page_fingerprint(step1, url), L.page_fingerprint(step2, url))
+        self.assertNotEqual(S.page_fingerprint(step1, url), S.page_fingerprint(step2, url))
 
     def test_another_path_is_a_new_fingerprint(self):
-        self.assertNotEqual(L.page_fingerprint(PAGE, "https://example.com/apply"),
-                            L.page_fingerprint(PAGE, "https://example.com/apply/step2"))
+        self.assertNotEqual(S.page_fingerprint(PAGE, "https://example.com/apply"),
+                            S.page_fingerprint(PAGE, "https://example.com/apply/step2"))
 
 
 class TestLimits(unittest.TestCase):
