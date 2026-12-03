@@ -35,6 +35,7 @@ from conftest import (
 
 PREP_MASTER = "ohmyjob:prep-master"
 RESUME_WORKER = "ohmyjob:resume-worker"
+DREAM_MASTER = "ohmyjob:dream-master"
 
 
 class TestMasterBash(Base):
@@ -108,6 +109,29 @@ class TestReadsEditsAgents(Base):
         for kind in ("ohmyjob:screen-worker", "ohmyjob:resume-worker", "application-worker", "Explore", ""):
             self.assertDenied(self.guard("Agent", {"subagent_type": kind, "prompt": "x"}, M, "M1"), "starts only")
         self.assertDenied(self.guard("Agent", {"subagent_type": W, "prompt": "x"}, W, "A1"), "no agents")
+
+
+class TestDreamAgentDecisionReachesTheExit(Base):
+    """The dream rules are called by both the pre-call and the post-call hook, and each must answer with their
+    decision. A dropped one lets a dream agent's call fall into the branch for every other agent, where a non-Chrome
+    tool gets a silent success -- on an agent that is allowed three tools and denied every other."""
+
+    def test_a_dream_agents_bash_is_still_denied_end_to_end(self):
+        self.assertDenied(self.guard("Bash", {"command": "ls"}, DREAM_MASTER, "D1"), "ohmyjob dream")
+
+    def test_a_dream_agents_chrome_call_is_still_denied_after_it_ran(self):
+        proc = self.hook(
+            "snapshot",
+            {
+                "hook_event_name": "PostToolUse",
+                "tool_name": C + "navigate",
+                "tool_input": {"tabId": 1, "url": "https://example.com"},
+                "tool_response": [{"type": "text", "text": ON}],
+                "agent_type": DREAM_MASTER,
+                "agent_id": "D1",
+            },
+        )
+        self.assertDenied(proc, "no other tool")
 
 
 class TestChromeCallers(Base):
@@ -524,6 +548,38 @@ class TestTrackerStop(Base):
         summary = self.aa("finish")
         self.assertIn("Needs-Attention: 2", summary)
         self.assertTrue((self.root / "Needs-Attention" / folder / "job.md").exists())
+
+    def test_a_crash_in_the_handback_blocks_it_instead_of_exiting_1(self):
+        """`handback` has no `onFailure: block` in hooks.json, so the exit 2 of `main()` is the only net."""
+        self.aa_json("start")
+        (folder, tab, _b), _second = self.assign(101, 102)
+        self.assertAllowed(
+            self.guard(C + "navigate", {"tabId": tab, "url": "https://www.linkedin.com/jobs/view/1"}, W, "F1")
+        )
+        path = self.run_dir() / "state.json"
+        state = json.loads(path.read_text())
+        for entry in state["tabs"].values():
+            if entry.get("role") == "job" and entry.get("agent_id") == "F1":
+                entry["folder"] = "not-a-job-folder"
+        path.write_text(json.dumps(state))
+        report = {
+            "folder": folder,
+            "tab": tab,
+            "status": "blocked",
+            "where": "job page",
+            "final_button": "",
+            "url": "https://www.linkedin.com/jobs/view/1",
+            "filled": [],
+            "uploaded": None,
+            "drafted": [],
+            "open": [],
+            "declarations": [],
+            "blocker": "ACCOUNT_WALL: the site wants an account",
+        }
+        proc = self.handback(json.dumps(report), agent_id="F1")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("could not check this call", proc.stderr)
 
 
 class TestQuestionsFile(Base):
