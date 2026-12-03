@@ -12,16 +12,31 @@ import time
 import unittest
 from pathlib import Path
 
-import test_aa as T
-import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
-import snapshot as S  # noqa: E402
-from test_aa import ATS, C, HOOKS, INDEED_JOB, LINKEDIN_JOB, M, SCRIPTS, W, sample
+import aa_lib as L
+import snapshot as S
+from conftest import (
+    ATS,
+    Base,
+    C,
+    HOOKS,
+    INDEED_JOB,
+    LINKEDIN_JOB,
+    M,
+    MARKER_FEED,
+    MARKER_ROBOTS,
+    ON,
+    REPO,
+    SCRIPTS,
+    VERSION,
+    W,
+    sample,
+)
 
 PREP_MASTER = "ohmyjob:prep-master"
 RESUME_WORKER = "ohmyjob:resume-worker"
 
 
-class TestMasterBash(T.Base):
+class TestMasterBash(Base):
     def bash(self, command, agent_type=M):
         return self.guard("Bash", {"command": command}, agent_type, "M1")
 
@@ -47,7 +62,7 @@ class TestMasterBash(T.Base):
         self.assertNoDecision(self.guard("Bash", {"command": "ls"}, "Explore", "E1"))
 
 
-class TestReadsEditsAgents(T.Base):
+class TestReadsEditsAgents(Base):
     def test_reads(self):
         self.aa_json("start")
         (folder, _tab, brief), _other = self.assign(101, 102)
@@ -71,7 +86,7 @@ class TestReadsEditsAgents(T.Base):
         self.assertDenied(self.guard("Agent", {"subagent_type": W, "prompt": "x"}, W, "A1"), "no agents")
 
 
-class TestChromeCallers(T.Base):
+class TestChromeCallers(Base):
     """Every Chrome caller that is not an ohmyjob agent gets the main-session rules; none gets more."""
 
     def test_javascript_is_denied_for_every_non_ohmyjob_caller(self):
@@ -106,7 +121,7 @@ class TestChromeCallers(T.Base):
         self.assertNoDecision(self.guard("Bash", {"command": "ohmyjob apply next", "agent_type": M}))
 
 
-class TestPrepHandOff(T.Base):
+class TestPrepHandOff(Base):
     """hooks.py reached with a parsed prep agent_type runs pj_hooks.py's main on the same input."""
 
     def setUp(self):
@@ -149,7 +164,7 @@ class TestPrepHandOff(T.Base):
         self.assertNoDecision(proc)
 
 
-class TestWorkspaceLookup(T.Base):
+class TestWorkspaceLookup(Base):
     def test_cwd_decides_and_no_workspace_means_no_output(self):
         outside = Path(tempfile.mkdtemp(prefix="aa_outside_"))
         try:
@@ -189,7 +204,7 @@ class TestWorkspaceLookup(T.Base):
         self.assertEqual(proc.returncode, 2)
 
 
-class TestSnapshotOutput(T.Base):
+class TestSnapshotOutput(Base):
     def test_compact_page_uses_updated_tool_output_and_only_for_application_agents(self):
         self.aa_json("start")
         self.assign(101, 102)
@@ -215,7 +230,7 @@ class TestSnapshotOutput(T.Base):
         self.assertNoDecision(proc)
 
 
-class TestBriefAndOverview(T.Base):
+class TestBriefAndOverview(Base):
     def test_the_brief_names_the_apply_url_and_the_job_url(self):
         start = self.aa_json("start")
         self.assertEqual(start["count"], 2)
@@ -236,7 +251,7 @@ class TestBriefAndOverview(T.Base):
     def test_a_job_row_without_a_folder_overview_url_uses_the_tracker_url(self):
         job_md = self.root / "Applications" / INDEED_JOB / "job.md"
         text = job_md.read_text(encoding="utf-8")
-        job_md.write_text("\n".join(l for l in text.splitlines() if "Job URL" not in l and "Apply URL" not in l) + "\n",
+        job_md.write_text("\n".join(ln for ln in text.splitlines() if "Job URL" not in ln and "Apply URL" not in ln) + "\n",
                           encoding="utf-8")
         try:
             self.aa_json("start")
@@ -246,46 +261,46 @@ class TestBriefAndOverview(T.Base):
             job_md.write_text(text, encoding="utf-8")
 
 
-class TestPreflightWithoutLinkedIn(T.Base):
+class TestPreflightWithoutLinkedIn(Base):
     jobs = (INDEED_JOB,)
 
     def test_a_run_without_a_linkedin_job_uses_the_robots_page_and_skips_the_sign_in_check(self):
         start = self.aa_json("start")
-        self.assertEqual((start["home_url"], start["linkedin_sign_in_check"]), (T.MARKER_ROBOTS, False))
-        line = self.master_setup(T.MARKER_ROBOTS)
+        self.assertEqual((start["home_url"], start["linkedin_sign_in_check"]), (MARKER_ROBOTS, False))
+        line = self.master_setup(MARKER_ROBOTS)
         self.assertIn("LinkedIn sign-in check skipped", line)
         self.assertIn("pop-up helper: on", line)
         # the master may load that page; a worker may not
-        self.assertExplicitAllow(self.guard(C + "navigate", {"tabId": 49, "url": T.MARKER_ROBOTS}, M, "M1"))
+        self.assertExplicitAllow(self.guard(C + "navigate", {"tabId": 49, "url": MARKER_ROBOTS}, M, "M1"))
         self.assign(101)
-        self.assertDenied(self.guard(C + "navigate", {"tabId": 101, "url": T.MARKER_ROBOTS}, W, "A1"), "master only")
+        self.assertDenied(self.guard(C + "navigate", {"tabId": 101, "url": MARKER_ROBOTS}, W, "A1"), "master only")
 
     def test_signed_out_is_not_checked(self):
         self.aa_json("start")
-        self.assertExplicitAllow(self.guard(C + "navigate", {"tabId": 49, "url": T.MARKER_ROBOTS}, M, "M1"))
-        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"' + T.ON + ' x","url":"https://www.linkedin.com/authwall"}]}\n', M, "M1")
+        self.assertExplicitAllow(self.guard(C + "navigate", {"tabId": 49, "url": MARKER_ROBOTS}, M, "M1"))
+        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"' + ON + ' x","url":"https://www.linkedin.com/authwall"}]}\n', M, "M1")
         self.assertTrue(self.aa("preflight", "--tab", "49").startswith("OK"))
 
 
-class TestPreflightWithLinkedIn(T.Base):
+class TestPreflightWithLinkedIn(Base):
     def test_home_url_is_the_feed_and_signed_out_stops(self):
         start = self.aa_json("start")
-        self.assertEqual((start["home_url"], start["linkedin_sign_in_check"]), (T.MARKER_FEED, True))
+        self.assertEqual((start["home_url"], start["linkedin_sign_in_check"]), (MARKER_FEED, True))
         self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"x","url":"https://www.linkedin.com/authwall?trk=x"}]}\n', M, "M1")
         self.assertTrue(self.aa("preflight", "--tab", "49").startswith("SIGNED_OUT"))
 
     def test_extension_version_mismatch_warns(self):
         self.aa_json("start")
-        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"[AA on 0.0.1] Feed","url":"' + T.MARKER_FEED + '"}]}\n', M, "M1")
+        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"[AA on 0.0.1] Feed","url":"' + MARKER_FEED + '"}]}\n', M, "M1")
         line = self.aa("preflight", "--tab", "49")
         self.assertTrue(line.startswith("OK"), line)
-        self.assertIn(f"WARN pop-up helper: on, but version 0.0.1 while the plugin has {T.VERSION}", line)
+        self.assertIn(f"WARN pop-up helper: on, but version 0.0.1 while the plugin has {VERSION}", line)
         self.assertIn("reload", line)
-        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"[AA on] Feed","url":"' + T.MARKER_FEED + '"}]}\n', M, "M1")
+        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"[AA on] Feed","url":"' + MARKER_FEED + '"}]}\n', M, "M1")
         self.assertIn("WARN pop-up helper: on, but version older", self.aa("preflight", "--tab", "49"))
 
 
-class TestRunFolders(T.Base):
+class TestRunFolders(Base):
     def test_only_our_run_folders_are_removed(self):
         base = self.root / ".ohmyjob" / "run" / "apply"
         ours = base / "2026-10-17_abcdef"
@@ -325,7 +340,7 @@ class TestRunFolders(T.Base):
             shutil.rmtree(outside, ignore_errors=True)
 
 
-class TestTrackerStop(T.Base):
+class TestTrackerStop(Base):
     def test_finish_stops_with_fatal_when_the_tracker_cannot_be_saved_and_retries(self):
         self.aa_json("start")
         (folder, t1, _b1), (folder2, t2, _b2) = self.assign(101, 102)
@@ -350,7 +365,7 @@ class TestTrackerStop(T.Base):
         self.assertTrue((self.root / "Needs-Attention" / folder / "job.md").exists())
 
 
-class TestQuestionsFile(T.Base):
+class TestQuestionsFile(Base):
     def test_waiting_questions_live_in_the_state_folder(self):
         self.assertEqual(self.aa_json("questions"), {"questions": []})
         code = "import aa; aa.add_questions(['Years of Rust?'], 'Acme | Dev')"
@@ -360,7 +375,7 @@ class TestQuestionsFile(T.Base):
         self.assertIn("11. Years of Rust? None.", (self.root / "Profile.md").read_text())
 
 
-class TestJobMdWins(T.Base):
+class TestJobMdWins(Base):
     def test_job_md_url_wins_over_the_tracker_url(self):
         from tracker import Tracker
 
@@ -373,7 +388,7 @@ class TestJobMdWins(T.Base):
         self.assertEqual(job["url"], "https://www.linkedin.com/jobs/view/4399000001")  # job.md, not the tracker cell
 
 
-class TestLinkedInJobWithExternalApplyUrl(T.Base):
+class TestLinkedInJobWithExternalApplyUrl(Base):
     jobs = (LINKEDIN_JOB,)
 
     @classmethod
@@ -385,25 +400,25 @@ class TestLinkedInJobWithExternalApplyUrl(T.Base):
 
     def test_no_sign_in_check_when_the_job_starts_on_the_employers_site(self):
         start = self.aa_json("start")
-        self.assertEqual((start["home_url"], start["linkedin_sign_in_check"]), (T.MARKER_ROBOTS, False))
+        self.assertEqual((start["home_url"], start["linkedin_sign_in_check"]), (MARKER_ROBOTS, False))
         self.assertEqual(self.state()["jobs"][LINKEDIN_JOB]["apply_url"], "https://careers.example.org/jobs/ops-analyst")
-        line = self.master_setup(T.MARKER_ROBOTS)
+        line = self.master_setup(MARKER_ROBOTS)
         self.assertIn("LinkedIn sign-in check skipped", line)
 
 
-class TestSignInNeedsTheFeed(T.Base):
+class TestSignInNeedsTheFeed(Base):
     def test_robots_page_is_not_enough_when_a_job_is_on_linkedin(self):
         self.aa_json("start")
-        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"' + T.ON + ' x","url":"' + T.MARKER_ROBOTS + '"}]}\n', M, "M1")
+        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"' + ON + ' x","url":"' + MARKER_ROBOTS + '"}]}\n', M, "M1")
         for _ in range(4):  # RETRY while the page can still change, then UNKNOWN
             line = self.aa("preflight", "--tab", "49")
         self.assertTrue(line.startswith("UNKNOWN"), line)
         self.assertIn("feed", line)
-        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"' + T.ON + ' x","url":"' + T.MARKER_FEED + '"}]}\n', M, "M1")
+        self.post("tabs_context_mcp", {}, '{"availableTabs":[{"tabId":49,"title":"' + ON + ' x","url":"' + MARKER_FEED + '"}]}\n', M, "M1")
         self.assertTrue(self.aa("preflight", "--tab", "49").startswith("OK"))
 
 
-class TestBadConfig(T.Base):
+class TestBadConfig(Base):
     def test_a_bad_config_is_a_fatal_line_in_start(self):
         config = self.root / "ohmyjob.json"
         good = config.read_text()
@@ -443,11 +458,11 @@ class TestRunReport(unittest.TestCase):
 class TestSkillText(unittest.TestCase):
     def test_the_apostrophe_escape_is_written_out(self):
         for name in ("apply-jobs", "continue-applying"):
-            text = (T.REPO / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            text = (REPO / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn("apostrophe inside the JSON as " + chr(92) + "u0027", text)
 
 
-class TestBriefClaim(T.Base):
+class TestBriefClaim(Base):
     """A worker's brief: the claim, the hint in a refused Read, and the brief of a second worker (4.12)."""
 
     def read(self, path, agent="A1"):
@@ -474,12 +489,12 @@ class TestBriefClaim(T.Base):
         self.assertExplicitAllow(self.read(brief))
         self.assertDenied(self.read(brief, agent="B1"), "may read only")  # claimed by the first worker
         # the job goes to a new worker: 'next' clears the claim, and the new worker takes it
-        self.set_job(folder, brief_agent=None, started_at=T.time.time())
+        self.set_job(folder, brief_agent=None, started_at=time.time())
         self.assertExplicitAllow(self.read(brief, agent="B1"))
         self.assertEqual(self.state()["jobs"][folder]["brief_agent"], "B1")
 
 
-class TestJudgeErrorReported(T.Base):
+class TestJudgeErrorReported(Base):
     """Spec section 6, bug 1. Its own workspace: the test runs a whole apply run."""
 
     def test_a_failed_haiku_check_reaches_the_summary(self):
@@ -493,7 +508,7 @@ class TestJudgeErrorReported(T.Base):
         self.assertIn("Fallisci", self.state()["jobs"][folder]["judge_error"])
         self.assertIn("WARN Haiku check failed for", self.aa("finish"))
 
-class TestTrackerSaveFailure(T.Base):
+class TestTrackerSaveFailure(Base):
     """Spec section 6, bug 3. Its own workspace: it damages the tracker."""
 
     def test_a_tracker_save_failure_is_always_a_fatal_line(self):
@@ -510,7 +525,7 @@ class TestTrackerSaveFailure(T.Base):
         self.assertEqual(proc.returncode, 3, proc.stdout)
         self.assertIn("FATAL", proc.stdout)
 
-class TestDamagedQuestionsFile(T.Base):
+class TestDamagedQuestionsFile(Base):
     """Spec section 6, bug 5. Its own workspace: it damages questions.json."""
 
     def test_a_damaged_questions_file_names_the_file(self):
@@ -523,7 +538,7 @@ class TestDamagedQuestionsFile(T.Base):
         self.assertIn("FATAL", proc.stdout)
 
 
-class TestWorkerBypasses(T.Base):
+class TestWorkerBypasses(Base):
     """The worker's own rules, one bypass each (keys, typed text, addresses, click fields, page writes, reads)."""
 
     def start(self):
@@ -649,7 +664,7 @@ class TestWorkerBypasses(T.Base):
         self.assertExplicitAllow(self.guard("Read", {"file_path": self.b1}, W, "A9"))
 
 
-class TestForeignCallersEveryRunState(T.Base):
+class TestForeignCallersEveryRunState(Base):
     """The main session and other agents are checked with no run, with the refs of the pages THEY read."""
 
     def read(self, text, tab=301, tool="read_page", agent=None, **ti):
@@ -738,7 +753,7 @@ class TestForeignCallersEveryRunState(T.Base):
         self.assertDenied(self.foreign_click("ref_49", tab=101, agent="Explore"), "final control")
 
 
-class TestForeignOneClickPerRead(T.Base):
+class TestForeignOneClickPerRead(Base):
     """One rule for every caller that is not an ohmyjob agent: a click needs a fresh read; a read allows one pressable
     click; that click, a key, typed text or a navigation voids the tab's refs. Only an allowlist of computer actions."""
 
@@ -845,7 +860,7 @@ class TestForeignOneClickPerRead(T.Base):
         self.assertDenied(self.computer(None, **self.click("ref_1")), "read the page")
 
 
-class TestFillLog(T.Base):
+class TestFillLog(Base):
     """B1: every filled value is logged to guard.log (run folder only) with its label."""
 
     def fills(self):
@@ -864,7 +879,7 @@ class TestFillLog(T.Base):
         self.assertEqual(got, [(folder, tab, "First name", "Alex"), (folder, tab, "Email", "alex@example.com")])
 
 
-class TestFillLabels(T.Base):
+class TestFillLabels(Base):
     """The label of a fill is the question text of the field, not its shared accessible name (placeholder)."""
 
     FULL = ('form [ref_1]\n label [ref_2]\n  generic "Are you authorized to work here?" [ref_3]\n status [ref_4]\n'
@@ -940,7 +955,7 @@ class TestFillLabels(T.Base):
         self.assertEqual(self.pairs(), [("Phone", "123", True)])
 
 
-class TestForeignPageRules(T.Base):
+class TestForeignPageRules(Base):
     """The worker's page rules hold for the main session and other agents too: a nameless submit button, an Apply under a
     form, an Apply on a job board; form_input and file_upload on fields only; every non-text click voids the refs."""
 
@@ -1034,7 +1049,7 @@ class TestForeignPageRules(T.Base):
         self.assertDenied(self.guard(C + "browser_batch", batch), "http")
 
 
-class TestHiddenFieldFills(T.Base):
+class TestHiddenFieldFills(Base):
     """Issue 25: an "all" read lists fields no person can see; filling a honeypot flags the application as spam."""
     PAGE = (
         'form [ref_1]\n'
@@ -1159,7 +1174,7 @@ class TestHiddenFieldFills(T.Base):
         self.assertNoDecision(self.guard(C + "form_input", {"tabId": 301, "ref": "ref_292", "value": True}))
 
 
-class TestWorkerChoiceClick(T.Base):
+class TestWorkerChoiceClick(Base):
     def test_a_button_after_a_box_or_option_needs_a_new_read(self):
         self.aa_json("start")
         self.assign(101, 102)
@@ -1177,7 +1192,7 @@ class TestWorkerChoiceClick(T.Base):
         self.assertDenied(self.click(101, "ref_66", "A1", "Goes to the next step"), "since the last read_page")
 
 
-class TestJudgeCacheIsPerHost(T.Base):
+class TestJudgeCacheIsPerHost(Base):
     def test_an_apply_allowed_on_one_board_is_judged_again_on_another(self):
         self.aa_json("start")
         self.assign(101, 102)
@@ -1193,7 +1208,7 @@ class TestJudgeCacheIsPerHost(T.Base):
         self.assertEqual(len(self.judge_calls()), before + 2)  # another host: asked again
 
 
-class TestOneBriefPerAgent(T.Base):
+class TestOneBriefPerAgent(Base):
     def test_an_agent_claims_one_brief_only(self):
         self.aa_json("start")
         (f1, _t1, b1), (f2, _t2, b2) = self.assign(101, 102)
@@ -1210,7 +1225,7 @@ class TestOneBriefPerAgent(T.Base):
         self.assertDenied(self.guard("Read", {"file_path": str(brief)}, W, "A1"), "own brief")  # no 'next' yet
 
 
-class TestJobBoardApply(T.Base):
+class TestJobBoardApply(Base):
     """ZipRecruiter's 1-Click Apply and Naukri's Apply send the application on the listing itself."""
 
     def test_one_click_apply_is_final_and_a_plain_apply_on_a_board_is_judged(self):
@@ -1239,7 +1254,7 @@ class TestJobBoardApply(T.Base):
 MARKER_LINE = "<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->\n"
 
 
-class TestMockGuard(T.Base):
+class TestMockGuard(Base):
     """The template Profile.md (marker line first, # Candidate section) is mock data: no apply run starts on it."""
 
     def with_marker(self):
@@ -1289,10 +1304,10 @@ class TestMockGuard(T.Base):
             (self.root / ".ohmyjob" / "questions.json").unlink(missing_ok=True)
 
 
-class TestSlots(T.Base):
+class TestSlots(Base):
     def test_slots_are_the_subagent_cap_minus_one_whatever_the_config_says(self):
         code = "import aa_lib as L; print(L.SLOTS)"
-        run = lambda env: subprocess.run([sys.executable, "-c", code], env=env, cwd=SCRIPTS, capture_output=True,  # noqa: E731
+        run = lambda env: subprocess.run([sys.executable, "-c", code], env=env, cwd=SCRIPTS, capture_output=True,  # noqa: E731  (a small local helper, a def would only be longer)
                                          text=True).stdout.strip()
         self.assertEqual(run(self.env), "49")  # the default cap of 50, less the master
         self.assertEqual(run({**self.env, "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "2"}), "1")
@@ -1332,7 +1347,7 @@ PAGE_NAV = ('dialog "Step 2" [ref_40]\n button "Back" [ref_71] type="button"\n b
             ' button "Help" [ref_72] type="button"\n radio "Yes" [ref_51] type="radio"\n')
 
 
-class TestClickGuardHoles(T.Base):
+class TestClickGuardHoles(Base):
     """Holes of the worker click guard: a final control behind a consent word, a nameless button, a repeated click,
     a form_input answer, back/forward, a www hop, a child text, an OAuth page, other roles, focus, a sibling tab."""
 
@@ -1552,13 +1567,13 @@ class TestClickGuardHoles(T.Base):
         Asserted on the store and not on a second click: the key `Ctx.judged_click` reads carries `widget` and the one
         `guard` writes does not, so nothing written here is ever found again. The guard starts mattering in practice
         when that key fix lands in PR 1; the condition is what this pins."""
-        import judge as J  # noqa: E402  (scripts/ is on the path)
+        import judge as J
         self.boot(filled=True)
         name = "A" * 305 + " Remove"
         page = ('group "Resume" [ref_9]\n link "Resume.pdf" [ref_8]\n'
                 ' button "%s" [ref_1] type="button"\n' % name)
         self.assertAllowed(self.try_click(page))
-        import hooks  # noqa: E402
+        import hooks
         short = hooks.short_click_payload({"name": name[:300], "role": "button", "filled": True, "host": "jobs.example.com"})
         key = J.key_for("click", short)
         self.assertFalse(J.cached(self.run_dir(), key))  # the run's cache, and the across-runs file J.cached also reads
@@ -1591,7 +1606,7 @@ class TestClickGuardHoles(T.Base):
         self.assertEqual(len(self.judge_calls()), before + 2)
 
     def test_the_prompt_shows_the_container_and_the_widget(self):
-        import judge as J  # noqa: E402  (scripts/ is on the path)
+        import judge as J
         text = J.build_prompt("click", {"name": "Done", "context": "x", "host": "h", "widget": True,
                                         "container": "Education 2"})
         self.assertIn("In a picker or list: yes", text)
@@ -1602,7 +1617,7 @@ class TestClickGuardHoles(T.Base):
         """Issue 45, defect 2: `main` blocked "delete or withdraw data" by capability, whatever the control was named.
         A rule gated on the name ("A control named Delete or Remove ...") leaves "Clear", "Discard" and "Reset" with no
         rule at all, and a withdraw synonym outside the word list ("Rescind") with neither a word refusal nor a rule."""
-        import judge as J  # noqa: E402  (scripts/ is on the path)
+        import judge as J
         text = J.build_prompt("click", {"name": "Clear", "context": "x", "host": "h"})
         self.assertNotIn("named Delete or Remove", text)
         for word in ("delete", "remove", "clear", "discard", "reset", "erase", "trash", "withdraw"):
@@ -1777,7 +1792,7 @@ class TestClickGuardHoles(T.Base):
         self.boot()
         self.read('button [ref_7] type="submit"\n generic "Submit application" [ref_8]\n', mode="all")
         self.read('button [ref_7] type="submit"\n', mode="interactive")
-        refs = S.snapshot_refs(self.run_dir(), 101)
+        S.snapshot_refs(self.run_dir(), 101)
         self.assertEqual(S.final_controls(S.load(self.run_dir(), 101), False), ["Submit application"])
         self.edit_tab(acted=True)
         result = {"status": "parked", "final_button": "", "open": [], "filled": ["x"], "uploaded": None}
@@ -1921,7 +1936,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestGuardLoosenings(T.Base):
+class TestGuardLoosenings(Base):
     """The five narrow loosenings (issues 21, 24, 26, 27): each allowed only in its one shape, and every neighbour of
     that shape still refused."""
 

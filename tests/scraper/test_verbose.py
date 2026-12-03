@@ -4,7 +4,7 @@ import logging
 import pytest
 
 import scrape
-from test_scrape_run import frame, post, setup  # noqa: F401  (setup is a fixture)
+from conftest import frame, post
 
 
 @pytest.fixture(autouse=True)

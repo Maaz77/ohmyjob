@@ -358,7 +358,7 @@ def test_missing_glyph_is_a_fail(env):
 
 
 def first_line_with(got: str, needle: str) -> str:
-    return next(l for l in got.splitlines() if needle in l)
+    return next(ln for ln in got.splitlines() if needle in ln)
 
 
 def fill(words: str, n: int) -> str:
@@ -510,7 +510,7 @@ def test_template_files_have_the_marker_and_explain_every_key(name):
     assert data["document"] == ("cv" if name.endswith("CV") else "resume")
     text = "\n".join(lines)
     for key in data:  # every key is explained by a comment, and an optional one is shown commented out
-        assert f"\n{key}:" in text and sum(l.startswith("#") for l in lines) > 20, key
+        assert f"\n{key}:" in text and sum(ln.startswith("#") for ln in lines) > 20, key
 
 
 @needs_tex
@@ -555,7 +555,7 @@ def test_build_all_lines_and_exit_codes(workspace):
     shutil.copy(ROOT / "templates" / "Template.yaml", d / "Template.yaml")
     shutil.copy(ROOT / "templates" / "Template-CV.yaml", d / "Template-CV.yaml")
     code, out = cli(workspace, "build-all")
-    lines = [l for l in out.splitlines() if not l.startswith("WARNING")]
+    lines = [ln for ln in out.splitlines() if not ln.startswith("WARNING")]
     assert lines[0].startswith("Broken.yaml: FAIL ") and lines[1] == "Operations-Analyst.yaml: OK"
     assert lines[2] == "Project-Coordinator.yaml: OK"
     assert lines[3] == "SUMMARY 2 OK, 0 OVERFLOW, 1 FAIL" and len(lines) == 4 and code == 1
@@ -650,7 +650,7 @@ def test_build_jobs_builds_the_pdf_and_sets_the_row(workspace):
     set_row(workspace, LUMENFIELD, "Resume Failed")
     code, out = cli(workspace, "build-jobs", " lumenfield logistics ")
     assert code == 0, out
-    assert [l for l in out.splitlines() if not l.startswith("WARNING")] == [f"OK {LUMENFIELD}"]  # the no-PDF WARNING has its own test
+    assert [ln for ln in out.splitlines() if not ln.startswith("WARNING")] == [f"OK {LUMENFIELD}"]  # the no-PDF WARNING has its own test
     assert pdf.exists()
     assert row_status(workspace, LUMENFIELD) == "Resume Built"
 

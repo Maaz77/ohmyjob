@@ -7,15 +7,13 @@ the United States needs sponsorship, no clearance, the United Kingdom not mentio
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_pj import MATCH, Env, pe  # noqa: E402,F401  (pe is the fixture of test_pj)
 
-import work_auth as WA  # noqa: E402
+import work_auth as WA
+from conftest import Env, MATCH
 
 PROFILE = """# Resume
 
@@ -272,7 +270,7 @@ def test_blocked_posting_ends_at_skipped_lowfit_with_both_quotes_and_no_worker(p
     assert "United States: needs sponsorship. I would need an employer visa there." in row["Notes"]  # the candidate's own answer
     assert not list((pe.root / "Applications").iterdir())  # like any skip: the folder is deleted
     end = pe.pj("end")
-    wa_line = next(l for l in end.splitlines() if l.startswith("Work authorization:"))
+    wa_line = next(ln for ln in end.splitlines() if ln.startswith("Work authorization:"))
     assert "Work authorization: 1 blocked" in wa_line and "matched but not checked" not in wa_line
     assert "Deletion check OK" in end and "Folder check OK" in end
 
@@ -309,7 +307,7 @@ def test_a_country_the_profile_does_not_mention_is_scored_and_the_uncertainty_st
     assert "- Work authorization not checked:" in gaps and "We are unable to sponsor visas for this role" in gaps
     assert "does not say whether you meet it for GB" in gaps
     assert pe.rows()["1001"]["Status"] == "Matched"
-    wa_line = next(l for l in pe.pj("end").splitlines() if l.startswith("Work authorization:"))
+    wa_line = next(ln for ln in pe.pj("end").splitlines() if ln.startswith("Work authorization:"))
     assert "Work authorization: 1 matched but not checked" in wa_line and "blocked" not in wa_line
 
 

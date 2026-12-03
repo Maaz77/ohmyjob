@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-import aa_lib as L  # noqa: E402
-import snapshot as S  # noqa: E402
+import aa_lib as L
+import snapshot as S
 
 
 class TestDuplicateRefPolicies(unittest.TestCase):

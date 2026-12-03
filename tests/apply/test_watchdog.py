@@ -7,17 +7,17 @@ slot is freed when it ends or stays idle. The limits come from Worker_Limits.jso
 from __future__ import annotations
 
 import json
-import re
 import time
 import unittest
 from pathlib import Path
 
-import test_aa as T
-from test_aa import C, M, W
 
-import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
-import snapshot as S  # noqa: E402
-import hooks  # noqa: E402
+import aa_lib as L
+import snapshot as S
+import hooks
+import shutil
+import tempfile
+from conftest import Base, C, LINKEDIN_JOB, REPO, W, sample
 
 PAGE = 'heading "Apply" [ref_1]\ntextbox "Name" [ref_2]\ncombobox "Country" [ref_3]\n'
 
@@ -54,13 +54,13 @@ class TestLimits(unittest.TestCase):
     """Worker_Limits.json: the owner's defaults, a bad value falls back, and the file is read on every call."""
 
     def setUp(self):
-        self.path = Path(T.tempfile.mkdtemp(prefix="limits_")) / "Worker_Limits.json"
+        self.path = Path(tempfile.mkdtemp(prefix="limits_")) / "Worker_Limits.json"
         self.orig = L.LIMITS_PATH
         L.LIMITS_PATH = self.path
 
     def tearDown(self):
         L.LIMITS_PATH = self.orig
-        T.shutil.rmtree(self.path.parent, ignore_errors=True)
+        shutil.rmtree(self.path.parent, ignore_errors=True)
 
     def test_a_missing_file_gives_the_defaults(self):
         limits = L.worker_limits()
@@ -69,7 +69,7 @@ class TestLimits(unittest.TestCase):
         self.assertEqual(limits["_warnings"], [])
 
     def test_the_template_holds_the_defaults(self):
-        template = json.loads((T.REPO / "templates" / "Worker_Limits.json").read_text())
+        template = json.loads((REPO / "templates" / "Worker_Limits.json").read_text())
         self.assertEqual(template, {k: v for k, v in L._LIMITS_DEFAULTS.items()})
 
     def test_a_bad_value_falls_back_and_warns(self):
@@ -98,7 +98,7 @@ class TestLimits(unittest.TestCase):
         self.assertIn("call_budget", limits["_warnings"])
 
     def test_max_turns_comes_from_the_agent_file(self):
-        text = (T.REPO / "agents" / "application-worker.md").read_text(encoding="utf-8")
+        text = (REPO / "agents" / "application-worker.md").read_text(encoding="utf-8")
         self.assertIn("maxTurns: 160", text)
         self.assertEqual(L._agent_max_turns(), 160)
 
@@ -181,8 +181,8 @@ class TestCounters(unittest.TestCase):
             self.assertIn("STALLED", text)
 
 
-class RunBase(T.Base):
-    """A run with one started worker. Each class gets its own workspace (T.Base builds it in setUpClass)."""
+class RunBase(Base):
+    """A run with one started worker. Each class gets its own workspace (Base builds it in setUpClass)."""
 
     def worker(self, *tabs: int) -> tuple[str, int]:
         self.aa_json("start")
@@ -236,11 +236,11 @@ class TestWatchdogInTheRun(RunBase):
         self.page(tab, "constructed_form_page.txt")      # progress: a new page
         self.page(tab, "constructed_form_page.txt")      # the same page: one stall step
         proc = self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                         T.sample("constructed_form_page.txt"), W, "A1")  # the second: the nudge
+                         sample("constructed_form_page.txt"), W, "A1")  # the second: the nudge
         self.assertIn("no progress in your last", proc.stdout)
         self.assertTrue(self.watchdog(folder)["nudged"])
         again = self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                          T.sample("constructed_form_page.txt"), W, "A1")
+                          sample("constructed_form_page.txt"), W, "A1")
         self.assertNotIn("no progress in your last", again.stdout)
 
     def test_the_stall_limit_denies_the_next_call(self):
@@ -348,7 +348,7 @@ class TestRetryNameClash(RunBase):
     """Recommendation 6: the rename must not overwrite another resume of the job."""
 
     # One job only: with a second assigned job that never starts, 'next' waits LOST_SECONDS (60 s) for it.
-    jobs = (T.LINKEDIN_JOB,)
+    jobs = (LINKEDIN_JOB,)
 
     def test_a_name_clash_keeps_the_job_blocked(self):
         """Recommendation 6: two PDFs would be one file after the rename; the job stays blocked instead."""

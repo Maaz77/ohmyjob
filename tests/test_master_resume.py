@@ -7,13 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
+from conftest import make_pdf
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "resume_build.py"
-sys.path.insert(0, str(ROOT / "scripts"))
-from test_pj import make_pdf  # noqa: E402
 
 
 def run(root: Path, *args: str) -> subprocess.CompletedProcess:
@@ -36,7 +34,7 @@ def test_merges_the_yamls_into_one_draft(workspace):
     assert draft.count(bullet) == 1
     assert re.search(r"^### Senior Operations Analyst \| Harborline Freight Group \| Hamburg, Germany \| 2022 - Present$", draft, re.M)
     assert re.search(r"^- \*\*Analysis:\*\* Excel, SQL", draft, re.M)
-    assert "# " not in "\n".join(l for l in draft.splitlines()[1:] if re.match(r"^# ", l))  # one level-1 heading only
+    assert "# " not in "\n".join(ln for ln in draft.splitlines()[1:] if re.match(r"^# ", ln))  # one level-1 heading only
 
 
 def test_same_job_in_two_files_becomes_one_entry_with_the_longer_bullet(workspace):

@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import aa_lib as L  # noqa: E402
-import usage_log  # noqa: E402
-from test_pj import MASTER, MATCH, SCREEN, pe  # noqa: E402,F401  (pe is a fixture)
+import aa_lib as L
+import usage_log
+from conftest import MASTER, MATCH, SCREEN
 
 
 def fake_transcripts(root: Path, agents: list[tuple[str, str, str]]) -> Path:

@@ -325,7 +325,7 @@ def test_tinytex_install_with_flag(env_plain):
     ok(result)
     tlmgr = env.calls("tlmgr")
     assert len(tlmgr) == 2
-    listed = [l.strip() for l in (ROOT / "scripts" / "tex-packages.txt").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    listed = [ln.strip() for ln in (ROOT / "scripts" / "tex-packages.txt").read_text().splitlines() if ln.strip() and not ln.startswith("#")]
     assert tlmgr[0] == "tlmgr update --self"  # first: a stale tlmgr cannot install
     tlmgr = tlmgr[1:]
     assert tlmgr[0] == "tlmgr install " + " ".join(listed)
@@ -574,28 +574,24 @@ def test_the_discovery_rule_finds_the_workspace_from_the_project_folder(env):
     ok(env.run())
     import importlib
 
-    sys.path.insert(0, str(ROOT / "scripts"))
-    try:
-        W = importlib.import_module("workspace")
-        assert W.find_workspace(env.proj) == env.ws
-        assert W.find_workspace(env.ws / "Applications") == env.ws
-        assert sorted(p.name for p in W.template_files(env.ws)) == ["Profile.md", "ohmyjob.json"]
-    finally:
-        sys.path.remove(str(ROOT / "scripts"))
+    W = importlib.import_module("workspace")
+    assert W.find_workspace(env.proj) == env.ws
+    assert W.find_workspace(env.ws / "Applications") == env.ws
+    assert sorted(p.name for p in W.template_files(env.ws)) == ["Profile.md", "ohmyjob.json"]
 
 
 def test_profile_template_shape_and_privacy():
     text = (ROOT / "templates" / "Profile.md").read_text()
     assert text.splitlines()[0] == "<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->"
-    headings = [l for l in text.splitlines() if l.startswith("# ")]
+    headings = [ln for ln in text.splitlines() if ln.startswith("# ")]
     assert headings == ["# Fit Preferences", "# Resume", "# Follow Up Questions", "# Work Authorization", "# Languages"]
     assert "HELD IN RESERVE" not in text and "# Candidate" not in text
     for field in ("Seniority / experience level", "What I'm looking for", "Dealbreakers"):
         assert f"- **{field}:**" in text
     questions = text.split("# Follow Up Questions", 1)[1]
-    items = [l for l in questions.splitlines() if re.match(r"\d+\. ", l)]
-    assert [int(l.split(".")[0]) for l in items] == list(range(1, len(items) + 1))
-    assert len(items) >= 15 and all("?" in l for l in items)
+    items = [ln for ln in questions.splitlines() if re.match(r"\d+\. ", ln)]
+    assert [int(ln.split(".")[0]) for ln in items] == list(range(1, len(items) + 1))
+    assert len(items) >= 15 and all("?" in ln for ln in items)
     placeholders = " ".join(items)
     for token in ("<company>", "<country>", "<skill>"):
         assert token in placeholders
@@ -606,7 +602,7 @@ def test_profile_template_shape_and_privacy():
         def norm(t):
             return " ".join(t.casefold().replace("\u2014", "-").strip(" .").split())
 
-        mine = {norm(l.split("? ", 1)[1]) for l in items if "? " in l}
+        mine = {norm(ln.split("? ", 1)[1]) for ln in items if "? " in ln}
         for line in Path(private).read_text(encoding="utf-8").splitlines():
             for sep in ("? ", "] ", ": "):
                 if sep in line:
