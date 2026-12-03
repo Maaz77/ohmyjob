@@ -32,7 +32,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, NamedTuple, NoReturn, Optional
 from urllib.parse import urljoin, urlsplit
 
 # The ohmyjob modules read the workspace when they are imported, so they are imported only once main() knows the
@@ -126,11 +126,40 @@ class Deny(Exception):
     pass
 
 
-def finish_deny(run_dir: Optional[Path], reason: str, **fields: Any) -> None:
-    if L is not None:
-        L.log(run_dir, "deny", reason=reason, **fields)
-    sys.stderr.write(reason + "\n")
-    sys.exit(2)
+class Decision(NamedTuple):
+    """What a hook command answers. `emit` is the only code that acts on it."""
+
+    kind: str  # "allow" | "deny" | "pass" | "output"
+    updated: Optional[dict] = None  # allow: the whole rewritten tool_input
+    reason: str = ""  # deny: the text the model reads
+    run_dir: Optional[Path] = None  # deny: where the log line goes (None for a denial with no run)
+    fields: Optional[dict] = None  # deny: the extra fields of the log line
+    payload: Optional[dict] = None  # output: the JSON object to print
+
+
+def allow(updated: Optional[dict] = None) -> Decision:
+    """Allow the call; `updated` is the whole new tool_input when the hook rewrites the call."""
+    return Decision("allow", updated=updated)
+
+
+def deny(run_dir: Optional[Path], reason: str, **fields: Any) -> Decision:
+    """Refuse the call: `reason` reaches the model, and the `deny` log line carries `fields`."""
+    return Decision("deny", reason=reason, run_dir=run_dir, fields=fields)
+
+
+def output(payload: dict) -> Decision:
+    """Print one JSON object and succeed (a PostToolUse rewrite, the cost report)."""
+    return Decision("output", payload=payload)
+
+
+def block(reason: str) -> Decision:
+    """Block a stop: the agent goes on with `reason` instead of ending."""
+    return output({"decision": "block", "reason": reason})
+
+
+# No decision at all: a silent success that leaves the candidate's own permission prompt in charge. This is NOT an
+# allow -- a main-session Chrome call that passes the shared word rules gets PASS, so Claude Code still asks.
+PASS = Decision("pass")
 
 
 def call_tab(ti: dict) -> Any:
@@ -148,13 +177,48 @@ def crash_reason(exc: Exception) -> str:
     )
 
 
-def finish_allow(updated: Optional[dict] = None) -> None:
+def emit(command: str, decision: Optional[Decision]) -> NoReturn:
+    """Turn a command's decision into the hook's answer. The only code here that exits for a hook's answer.
+
+    Fail-closed, because the asymmetry and not the exit code is what matters: a wrong denial costs the candidate a
+    glance at a job that needed none, a wrong allow sends an application. So a command that answers nothing at all
+    is itself a denial, wherever a denial can still stop the call (exit 2; exit 1 is not certain to block it)."""
+    if decision is not None:
+        if decision.kind == "allow":
+            out = {"hookSpecificOutput": {**ALLOW["hookSpecificOutput"]}}
+            if decision.updated is not None:
+                out["hookSpecificOutput"]["updatedInput"] = decision.updated
+            print(json.dumps(out))
+            sys.exit(0)
+        if decision.kind == "deny":
+            if L is not None:
+                L.log(decision.run_dir, "deny", reason=decision.reason, **(decision.fields or {}))
+            sys.stderr.write(decision.reason + "\n")
+            sys.exit(2)
+        if decision.kind == "output":
+            print(json.dumps(decision.payload))
+            sys.exit(0)
+        if decision.kind == "pass":
+            sys.exit(0)
+    # no decision, or a kind nothing knows: the command forgot to answer, which is a denial and never a silent allow
+    try:
+        if L is not None:
+            L.log(L.current_run_dir(), "crash", error=f"{command}: no decision")
+    except Exception:
+        pass  # the denial matters, the log line does not
+    if command not in ("guard", "handback"):  # the PreToolUse commands, the two where exit 2 still stops the call
+        sys.exit(0)  # a PostToolUse or Stop hook cannot help by blocking: the call already ran
+    sys.stderr.write(f"ohmyjob: the {command} hook reached no decision on this call, so it is blocked.\n")
+    sys.exit(2)
+
+
+def finish_allow(updated: Optional[dict] = None) -> NoReturn:
     """An explicit allow for a validated call; `updated` is the whole new tool_input when the guard rewrites the call."""
-    out = {"hookSpecificOutput": {**ALLOW["hookSpecificOutput"]}}
-    if updated is not None:
-        out["hookSpecificOutput"]["updatedInput"] = updated
-    print(json.dumps(out))
-    sys.exit(0)
+    emit("guard", allow(updated))
+
+
+def finish_deny(run_dir: Optional[Path], reason: str, **fields: Any) -> NoReturn:
+    emit("guard", deny(run_dir, reason, **fields))
 
 
 # --------------------------------------------------------------------------- guard context
@@ -1826,27 +1890,27 @@ def dream_give_up(agent_id: Optional[str], reason: str) -> None:
             L.write_json(run_dir / "state.json", state)
 
 
-def dream_guard(inp: dict, tool: str, ti: dict, agent_type: str, agent_id: Optional[str]) -> None:
-    """The dream agents' own rules: everything this does not allow is denied."""
+def dream_guard(inp: dict, tool: str, ti: dict, agent_type: str, agent_id: Optional[str]) -> Decision:
+    """The dream agents' own rules: everything this does not allow is denied. Both callers must return its decision."""
     if agent_type == W.DREAM_MASTER:
         if tool == "Bash":
             command = ti.get("command")
             if not isinstance(command, str) or not W.DREAM_MASTER_CMD_RE.fullmatch(command.strip()):
-                finish_deny(
+                return deny(
                     None,
                     "Run only the 'ohmyjob dream start|next|finish|end' commands of your steps, one "
                     "command and nothing else.",
                     tool=tool,
                     agent_type=agent_type,
                 )
-            finish_allow()
+            return allow()
         if tool == "Agent":
             if str(ti.get("subagent_type") or "") != W.DREAM_WORKER:
-                finish_deny(
+                return deny(
                     None, f"The dream master starts only {W.DREAM_WORKER} agents.", tool=tool, agent_type=agent_type
                 )
-            finish_allow()
-        finish_deny(
+            return allow()
+        return deny(
             None,
             "The dream master runs its 'ohmyjob dream' commands and starts its workers; it uses no other tool.",
             tool=tool,
@@ -1854,24 +1918,24 @@ def dream_guard(inp: dict, tool: str, ti: dict, agent_type: str, agent_id: Optio
         )
     if tool == "Read":
         if not dream_read_allowed(ti.get("file_path"), agent_id):
-            finish_deny(
+            return deny(
                 None,
                 "The dream host worker reads only its own bundle, the ATS notes and the plugin's "
                 "agents/application-worker.md.",
                 tool=tool,
                 agent_type=agent_type,
             )
-        finish_allow()
+        return allow()
     if tool in ("Edit", "Write"):
         if not dream_write_allowed(ti.get("file_path"), agent_id):
-            finish_deny(
+            return deny(
                 None,
                 "The dream host worker writes only the note of its own ATS key (Read your bundle first).",
                 tool=tool,
                 agent_type=agent_type,
             )
-        finish_allow()
-    finish_deny(None, "The dream host worker uses Read, Edit and Write only.", tool=tool, agent_type=agent_type)
+        return allow()
+    return deny(None, "The dream host worker uses Read, Edit and Write only.", tool=tool, agent_type=agent_type)
 
 
 def master_command_ok(ti: dict) -> bool:
@@ -1888,16 +1952,16 @@ def guard(inp: dict) -> None:
     run_dir = L.current_run_dir()
 
     if agent_type in W.DREAM_AGENTS:
-        dream_guard(inp, tool, ti, agent_type, agent_id)
+        emit("guard", dream_guard(inp, tool, ti, agent_type, agent_id))
     if agent_type not in W.APPLICATION_AGENTS:
         # the main session and any other agent: only Chrome calls are checked; every other call gets no decision
         if not tool.startswith(PREFIX):
-            sys.exit(0)
+            emit("guard", PASS)
         try:
             check_any_action(run_dir, tool[len(PREFIX) :], ti)
         except Deny as exc:
             finish_deny(run_dir, str(exc), tool=tool, agent_type=agent_type)
-        sys.exit(0)
+        emit("guard", PASS)
 
     if agent_type == L.MASTER and run_dir is not None and agent_id:
         # where the run's transcripts are, for the cost report of 'end'
@@ -1954,7 +2018,7 @@ def guard(inp: dict) -> None:
                     L.save_state(run_dir, state)
         finish_allow()
     if not tool.startswith(PREFIX):
-        sys.exit(0)
+        emit("guard", PASS)
     short = tool[len(PREFIX) :]
 
     if run_dir is None:
@@ -2160,23 +2224,23 @@ def record_foreign(short: str, ti: dict, text: str) -> None:
         L.clear_foreign_refs(tab)
 
 
-def snapshot(inp: dict) -> None:
+def snapshot(inp: dict) -> Decision:
     tool = str(inp.get("tool_name") or "")
     agent_type = inp.get("agent_type") if isinstance(inp.get("agent_type"), str) else None
     agent_id = inp.get("agent_id")
     if not tool.startswith(PREFIX) or agent_type in W.PREP_AGENTS:
-        sys.exit(0)
+        return PASS
     short = tool[len(PREFIX) :]
     ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
     text = L.tool_text(inp.get("tool_response"))
     if agent_type in W.DREAM_AGENTS:
-        dream_guard(inp, tool, ti, agent_type, agent_id)
+        return dream_guard(inp, tool, ti, agent_type, agent_id)
     if agent_type not in W.APPLICATION_AGENTS:
         record_foreign(short, ti, text)  # every other caller: the refs of its reads; nothing in the run, no rewrite
-        sys.exit(0)
+        return PASS
     run_dir = L.current_run_dir()
     if run_dir is None:
-        sys.exit(0)
+        return PASS
     replace = None
     with L.locked(run_dir):
         state = L.load_state(run_dir)
@@ -2252,16 +2316,11 @@ def snapshot(inp: dict) -> None:
         if changed:
             L.save_state(run_dir, state)
     if replace is not None:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": replace}}))
-    sys.exit(0)
+        return output({"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": replace}})
+    return PASS
 
 
 # --------------------------------------------------------------------------- capture
-
-
-def block_stop(reason: str) -> None:
-    print(json.dumps({"decision": "block", "reason": reason}))
-    sys.exit(0)
 
 
 def process_report(
@@ -2331,7 +2390,7 @@ def saved_for(run_dir: Path, agent_id: Optional[str]) -> bool:
     return False
 
 
-def handback(inp: dict) -> None:
+def handback(inp: dict) -> Decision:
     """PreToolUse on SubagentHandback: the worker's final report.
 
     A bad report is refused (exit 2): the worker stays in its tab, corrects it and calls again.
@@ -2340,13 +2399,13 @@ def handback(inp: dict) -> None:
         ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
         key = dream_save_result(inp, str(ti.get("message") or ""))
         if key:
-            finish_allow({**ti, "message": json.dumps({"ats": key, "result": "saved by the hook"})})
-        sys.exit(0)
+            return allow({**ti, "message": json.dumps({"ats": key, "result": "saved by the hook"})})
+        return PASS
     if inp.get("agent_type") != L.WORKER:
-        sys.exit(0)
+        return PASS
     run_dir = L.current_run_dir()
     if run_dir is None:
-        sys.exit(0)
+        return PASS
     ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
     message = str(ti.get("message") or "")
     action, reason, info = process_report(
@@ -2358,12 +2417,11 @@ def handback(inp: dict) -> None:
     )
     if action == "retry":
         L.log(run_dir, "handback-deny", agent_id=inp.get("agent_id"), reason=reason[:300])
-        sys.stderr.write(reason + "\n")
-        sys.exit(2)
+        return deny(None, reason)  # run_dir None: this denial has its own log line above, not a `deny` one
     if action == "saved":
         short = json.dumps({"folder": info.get("folder"), "status": info.get("status"), "result": "saved by the hook"})
-        finish_allow({**ti, "message": short})
-    sys.exit(0)
+        return allow({**ti, "message": short})
+    return PASS
 
 
 def mark_ended(run_dir: Path, agent_id: Optional[str]) -> None:
@@ -2377,46 +2435,45 @@ def mark_ended(run_dir: Path, agent_id: Optional[str]) -> None:
             L.save_state(run_dir, state)
 
 
-def capture(inp: dict) -> None:
+def capture(inp: dict) -> Decision:
     """SubagentStop of a worker: the report is its final text, when Claude Code does not use hand-backs."""
     if inp.get("agent_type") == W.DREAM_WORKER:
         if dream_save_result(inp, str(inp.get("last_assistant_message") or "")) is None:
             dream_give_up(inp.get("agent_id"), "the worker ended without a usable JSON report")
-        sys.exit(0)
+        return PASS
     if inp.get("agent_type") != L.WORKER:
-        sys.exit(0)
+        return PASS
     run_dir = L.current_run_dir()
     if run_dir is None:
-        sys.exit(0)
+        return PASS
     agent_id = inp.get("agent_id")
     message = inp.get("last_assistant_message") or ""
     if not message.strip() or saved_for(run_dir, agent_id):
         # The last message was the SubagentHandback call (its hook checked the report), or the
         # report is saved already. A block cannot help after a hand-back: the run has ended.
         mark_ended(run_dir, agent_id)
-        sys.exit(0)
+        return PASS
     action, reason, _info = process_report(
         run_dir, agent_id, message, again="Reply again with only the corrected JSON object.", source="stop"
     )
     if action == "retry":
         L.log(run_dir, "capture-block", agent_id=agent_id, reason=reason[:300])
-        block_stop(reason)  # the worker goes on: it has not ended, so no ended_at
+        return block(reason)  # the worker goes on: it has not ended, so no ended_at
     mark_ended(run_dir, agent_id)
-    sys.exit(0)
+    return PASS
 
 
-def report(inp: dict) -> None:
+def report(inp: dict) -> Decision:
     """Stop of the main session: the cost report of the last run must reach the candidate, one time."""
     if not L.REPORT_FILE.exists() or inp.get("agent_type"):
-        sys.exit(
-            0
-        )  # a forked skill's own Stop: its text may never reach the candidate, so only the main session counts
+        # a forked skill's own Stop: its text may never reach the candidate, so only the main session counts
+        return PASS
     table = L.REPORT_FILE.read_text(encoding="utf-8").strip()
     L.REPORT_FILE.unlink(missing_ok=True)
     if table:
         # shown to the candidate by Claude Code itself: no block, so the model does not run again and repeat its reply
-        print(json.dumps({"systemMessage": table}))
-    sys.exit(0)
+        return output({"systemMessage": table})
+    return PASS
 
 
 def find_workspace(inp: dict) -> Optional[Path]:
@@ -2462,12 +2519,11 @@ def run_hook() -> None:
         inp = None
     if not isinstance(inp, dict):
         if command == "guard":
-            sys.stderr.write("ohmyjob: the hook input is not a JSON object, the call is blocked\n")
-            sys.exit(2)
-        sys.exit(0)
+            emit(command, deny(None, "ohmyjob: the hook input is not a JSON object, the call is blocked"))
+        emit(command, PASS)
     root = find_workspace(inp)
     if root is None:
-        sys.exit(0)
+        emit(command, PASS)
     os.environ["OHMYJOB_WORKSPACE"] = str(root)
     load_modules()
     agent_type = inp.get("agent_type")
@@ -2478,12 +2534,13 @@ def run_hook() -> None:
 
             sys.stdin = io.StringIO(raw)
             pj_hooks.main()
-        sys.exit(0)
-    if command == "guard" and not isinstance(inp.get("tool_name"), str):
-        sys.stderr.write("ohmyjob: the hook input has no readable tool_name, the call is blocked\n")
-        sys.exit(2)
-    handlers[command](inp)
-    sys.exit(0)
+        emit(command, PASS)
+    if command == "guard":
+        if not isinstance(inp.get("tool_name"), str):
+            emit(command, deny(None, "ohmyjob: the hook input has no readable tool_name, the call is blocked"))
+        guard(inp)  # still answers through finish_allow / finish_deny (issue #80 converts it)
+        emit(command, None)  # it returned instead: nothing answered this call, so the call is denied
+    emit(command, handlers[command](inp))
 
 
 if __name__ == "__main__":
