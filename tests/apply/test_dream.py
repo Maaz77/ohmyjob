@@ -285,6 +285,14 @@ class TestDreamGuards(T.Base):
         self.assertDenied(self.guard("Read", {"file_path": str(self.root / "Profile.md")}, WORKER), "reads only")
         self.assertDenied(self.guard("Bash", {"command": "ls"}, WORKER), "Read, Edit and Write")
 
+    def test_the_post_hook_applies_the_dream_rules_to_a_chrome_call(self):
+        # the pre hook denies such a call, so the post hook sees one only if that guard failed
+        proc = self.hook("snapshot", {"hook_event_name": "PostToolUse", "tool_name": "mcp__claude-in-chrome__read_page",
+                                      "tool_input": {"tabId": 1}, "tool_response": "", "agent_type": WORKER,
+                                      "agent_id": "D1"})
+        self.assertDenied(proc, "Read, Edit and Write")
+        self.assertNotIn("NameError", proc.stderr)
+
     def test_a_worker_writes_only_the_note_of_the_group_it_claimed(self):
         run = self.root / ".ohmyjob" / "run" / "dream" / "d1"
         run.mkdir(parents=True)
