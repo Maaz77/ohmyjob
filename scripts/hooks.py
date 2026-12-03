@@ -218,15 +218,6 @@ def emit(command: str, decision: Optional[Decision]) -> NoReturn:
     sys.exit(2)
 
 
-def finish_allow(updated: Optional[dict] = None) -> NoReturn:
-    """An explicit allow for a validated call; `updated` is the whole new tool_input when the guard rewrites the call."""
-    emit("guard", allow(updated))
-
-
-def finish_deny(run_dir: Optional[Path], reason: str, **fields: Any) -> NoReturn:
-    emit("guard", deny(run_dir, reason, **fields))
-
-
 # --------------------------------------------------------------------------- guard context
 
 
@@ -1950,7 +1941,7 @@ def master_command_ok(ti: dict) -> bool:
     return isinstance(command, str) and bool(W.APPLICATION_MASTER_CMD_RE.fullmatch(command.strip()))
 
 
-def guard(inp: dict) -> None:
+def guard(inp: dict) -> Decision:
     tool = str(inp.get("tool_name") or "")
     ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
     agent_type = inp.get("agent_type") if isinstance(inp.get("agent_type"), str) else None
@@ -1958,16 +1949,16 @@ def guard(inp: dict) -> None:
     run_dir = L.current_run_dir()
 
     if agent_type in W.DREAM_AGENTS:
-        emit("guard", dream_guard(inp, tool, ti, agent_type, agent_id))
+        return dream_guard(inp, tool, ti, agent_type, agent_id)
     if agent_type not in W.APPLICATION_AGENTS:
         # the main session and any other agent: only Chrome calls are checked; every other call gets no decision
         if not tool.startswith(PREFIX):
-            emit("guard", NO_DECISION)
+            return NO_DECISION
         try:
             check_any_action(run_dir, tool[len(PREFIX) :], ti)
         except Deny as exc:
-            finish_deny(run_dir, str(exc), tool=tool, agent_type=agent_type)
-        emit("guard", NO_DECISION)
+            return deny(run_dir, str(exc), tool=tool, agent_type=agent_type)
+        return NO_DECISION
 
     if agent_type == L.MASTER and run_dir is not None and agent_id:
         # where the run's transcripts are, for the cost report of 'end'
@@ -1979,7 +1970,7 @@ def guard(inp: dict) -> None:
             # a Read counts toward the call budget too (4.7)
             stopped = watchdog_locked_count(run_dir, agent_id)
             if stopped:
-                finish_deny(run_dir, stopped, tool=tool, agent_id=agent_id)
+                return deny(run_dir, stopped, tool=tool, agent_id=agent_id)
         if agent_type != L.WORKER or not read_allowed(run_dir, ti.get("file_path"), agent_id):
             reason = (
                 "The worker may read only its own brief and the ATS notes (the plugin's ats/ folder and "
@@ -1988,25 +1979,25 @@ def guard(inp: dict) -> None:
             brief = claimed_brief(run_dir, agent_id) if agent_type == L.WORKER else None
             if brief is not None:
                 reason += f" Your brief is {brief}"
-            finish_deny(run_dir, reason, tool=tool, agent_type=agent_type)
-        finish_allow()
+            return deny(run_dir, reason, tool=tool, agent_type=agent_type)
+        return allow()
     if tool == "Bash":
         if agent_type != L.MASTER or not master_command_ok(ti):
-            finish_deny(
+            return deny(
                 run_dir,
                 "Run only the 'ohmyjob apply ...' commands of your steps, one command and nothing else.",
                 tool=tool,
                 agent_type=agent_type,
                 command=str(ti.get("command"))[:200],
             )
-        finish_allow()
+        return allow()
     if tool in ("Edit", "Write"):
-        finish_deny(run_dir, "This agent edits no files.", tool=tool, agent_type=agent_type)
+        return deny(run_dir, "This agent edits no files.", tool=tool, agent_type=agent_type)
     if tool == "Agent":
         # `tools: Agent(...)` in an agent file restricts nothing for plugin agents: the type is checked here
         allowed = W.MASTER_WORKERS.get(agent_type or "", frozenset())
         if str(ti.get("subagent_type") or "") not in allowed:
-            finish_deny(
+            return deny(
                 run_dir,
                 f"{agent_type} starts only: {', '.join(sorted(allowed)) or 'no agents'}.",
                 tool=tool,
@@ -2022,27 +2013,38 @@ def guard(inp: dict) -> None:
                 if job is not None:
                     job.update({"spawned": True, "spawned_at": time.time()})
                     L.save_state(run_dir, state)
-        finish_allow()
+        return allow()
     if not tool.startswith(PREFIX):
-        emit("guard", NO_DECISION)
+        return NO_DECISION
     short = tool[len(PREFIX) :]
 
     if run_dir is None:
-        finish_deny(None, "No active application run. Start it with /ohmyjob:apply-jobs.")
+        return deny(None, "No active application run. Start it with /ohmyjob:apply-jobs.")
     if agent_type == L.WORKER:
         # the progress watchdog counts this call and stops a worker that is out of budget or stopped already
         stopped = watchdog_locked_count(run_dir, agent_id)
         if stopped is not None:
-            finish_deny(run_dir, stopped, tool=short, agent_id=agent_id, tab=call_tab(ti))
+            return deny(run_dir, stopped, tool=short, agent_id=agent_id, tab=call_tab(ti))
     updated = None
     reason = None
     wait = 0.0
     denied_recorded = False
     folder_for_error = None  # captured when NeedJudge is caught, for Haiku check failure save
+    # A judge request unwinds the rule chain to here, and this loop RE-RUNS the chain from the top against a state it
+    # loads again, inside the lock. Do not turn that into a chain that pauses and resumes: the re-run is load-bearing
+    # three ways. (1) A round that ends in a request never saves (the `pending is None` below), so the writes the
+    # chain already made -- `filled`, `acted`, `clicked`, `choice_dirty`, the focus -- survive only because the same
+    # lines run again; a resumed chain would drop them, and the next call would see an untouched tab, which turns off
+    # the Apply-after-fill and already-clicked refusals. That fails OPEN. `computer` is in BATCH_TOOLS, so one batch
+    # that fills a step and then clicks a new name reaches this. (2) `Ctx.bind` runs again against the fresh state, so
+    # a worker whose tab was claimed meanwhile is denied; a resumed chain has already passed that check.
+    # (3) `check_signin_lease` runs after the answer comes back and writes `signin_hosts`; a stale state saved back
+    # over another worker's lease puts two workers into one Google sign-in. Cost of keeping it: the chain runs up to
+    # MAX_JUDGE_ROUNDS times and rule-side log lines repeat, so count `judge` lines, not rule lines.
     for _round in range(MAX_JUDGE_ROUNDS):
         pending: Optional[L.NeedJudge] = None
         with L.locked(run_dir):
-            state = L.load_state(run_dir)
+            state = L.load_state(run_dir)  # again each round: see the three reasons above
             # after 'finish' the master still closes its own tabs
             cleanup = (
                 agent_type == L.MASTER
@@ -2128,10 +2130,10 @@ def guard(inp: dict) -> None:
     if reason is not None:
         if agent_type == L.WORKER and not denied_recorded:
             reason = watchdog_locked_deny(run_dir, agent_id, reason)
-        finish_deny(run_dir, reason, tool=short, agent_type=agent_type, agent_id=agent_id, tab=call_tab(ti))
+        return deny(run_dir, reason, tool=short, agent_type=agent_type, agent_id=agent_id, tab=call_tab(ti))
     if wait > 0:
         time.sleep(wait)  # outside the run lock: the other workers go on meanwhile
-    finish_allow(updated)
+    return allow(updated)
 
 
 # --------------------------------------------------------------------------- snapshot
@@ -2542,11 +2544,8 @@ def run_hook() -> None:
             sys.stdin = io.StringIO(raw)
             pj_hooks.main()
         emit(command, NO_DECISION)
-    if command == "guard":
-        if not isinstance(inp.get("tool_name"), str):
-            emit(command, deny(None, "ohmyjob: the hook input has no readable tool_name, the call is blocked"))
-        guard(inp)  # still answers through finish_allow / finish_deny (issue #80 converts it)
-        emit(command, None)  # it returned instead: nothing answered this call, so the call is denied
+    if command == "guard" and not isinstance(inp.get("tool_name"), str):
+        emit(command, deny(None, "ohmyjob: the hook input has no readable tool_name, the call is blocked"))
     emit(command, handlers[command](inp))
 
 
