@@ -7,6 +7,7 @@ corrupting a row. save() is atomic; it refuses while Excel or LibreOffice holds 
 the file changed on disk since it was loaded (a stale workbook would revert another run's statuses).
 Text written to a cell is always stored as text (scraped "=..." is no formula), without control characters, clipped.
 """
+
 from __future__ import annotations
 
 import os
@@ -25,8 +26,15 @@ MAX_CELL_CHARS = 32767  # Excel's limit for one cell
 SHEET_NAME = "Jobs"
 HEADERS = ["Job URL", "Status", "Company", "Job Title", "Date Found", "Location", "Source", "Match Score", "Notes"]
 STATUSES = (
-    "Found", "Matched", "Skipped-LowFit", "Resume Built", "Resume Failed",
-    "Pending Review", "Needs Attention", "Submitted", "Deleted",
+    "Found",
+    "Matched",
+    "Skipped-LowFit",
+    "Resume Built",
+    "Resume Failed",
+    "Pending Review",
+    "Needs Attention",
+    "Submitted",
+    "Deleted",
 )
 TERMINAL_STATUSES = frozenset({"Skipped-LowFit", "Submitted", "Deleted"})
 # The job lifecycle, enforced by set_status. Two standing rules live in code, not here:
@@ -55,7 +63,9 @@ _STALE = (
 )
 
 
-_UNSTORABLE_RE = re.compile("[\ud800-\udfff\ufffe\uffff]")  # lone surrogates, U+FFFE/U+FFFF: saved, but the file never loads
+_UNSTORABLE_RE = re.compile(
+    "[\ud800-\udfff\ufffe\uffff]"
+)  # lone surrogates, U+FFFE/U+FFFF: saved, but the file never loads
 
 
 def _clean(value: Any) -> Any:
@@ -82,7 +92,9 @@ def _stamp(path: Path) -> Optional[tuple]:
     return (info.st_ino, info.st_size, info.st_mtime_ns)
 
 
-def _save_atomically(workbook: Workbook, path: Path, expect: Optional[tuple] = None, check: bool = False) -> Optional[tuple]:
+def _save_atomically(
+    workbook: Workbook, path: Path, expect: Optional[tuple] = None, check: bool = False
+) -> Optional[tuple]:
     """Write a temp file, then (when `check`) make sure `path` still has the stamp `expect`, then replace it.
     Returns the stamp of the file that now sits at `path` (taken from the temp file, before the replace)."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -173,7 +185,9 @@ class Tracker:
         if note_line:
             current_notes = self.sheet.cell(row=index + 1, column=self.col["Notes"] + 1).value or ""
             combined = f"{current_notes}\n{note_line}" if current_notes else note_line
-            self.set_cell(index, "Notes", ILLEGAL_CHARACTERS_RE.sub("", combined)[-MAX_CELL_CHARS:])  # a long history loses its oldest lines
+            self.set_cell(
+                index, "Notes", ILLEGAL_CHARACTERS_RE.sub("", combined)[-MAX_CELL_CHARS:]
+            )  # a long history loses its oldest lines
 
     def add_row(self, values: dict) -> int:
         """Append a row from {header: value} (unknown headers, None and "" are skipped); returns its `_index`."""
@@ -192,9 +206,7 @@ class Tracker:
     def save(self) -> None:
         lock = self._lock_file()
         if lock is not None:
-            raise TrackerError(
-                f"Close the tracker in Excel/LibreOffice first ({lock.name} exists). Nothing was saved."
-            )
+            raise TrackerError(f"Close the tracker in Excel/LibreOffice first ({lock.name} exists). Nothing was saved.")
         if _stamp(self.path) != self._loaded_at:
             raise TrackerError(_STALE.format(name=self.path.name))
         self._loaded_at = _save_atomically(self.workbook, self.path, self._loaded_at, check=True)

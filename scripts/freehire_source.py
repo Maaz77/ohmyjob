@@ -56,7 +56,16 @@ MAX_RETRY_WAIT_SECONDS = 30
 log = logging.getLogger(__name__)  # INFO only: silent unless scrape --verbose installs a handler
 USER_AGENT = "ohmyjob"
 UK_SPONSOR_COLLECTION = "uk-skilled-worker-sponsor"
-SENIORITY_LABELS = ("intern", "junior", "middle", "senior", "lead", "staff", "principal", "c_level")  # freehire's closed list
+SENIORITY_LABELS = (
+    "intern",
+    "junior",
+    "middle",
+    "senior",
+    "lead",
+    "staff",
+    "principal",
+    "c_level",
+)  # freehire's closed list
 EXCLUDED_SOURCES = ("adzuna", "jobleads")
 EXCLUDED_SOURCE_PREFIX = "whatjobs"  # one source per country: whatjobs-uk, whatjobs-ie, ... and a global "whatjobs"
 _JOB_TYPES = {"full_time": "fulltime", "part_time": "parttime", "contract": "contract"}
@@ -64,20 +73,82 @@ _UNWANTED_TYPES = {"internship", "fellowship"}  # a missing type is not unwanted
 # freehire's country codes (ISO 3166) for the country names JobSpy 1.4.1 accepts (workspace.COUNTRIES; a test pins the
 # match), the config's aliases, and names people put in a location.
 COUNTRY_CODES = {
-    "argentina": "AR", "australia": "AU", "austria": "AT", "bahrain": "BH", "belgium": "BE", "brazil": "BR",
-    "canada": "CA", "chile": "CL", "china": "CN", "colombia": "CO", "costa rica": "CR", "czech republic": "CZ",
-    "denmark": "DK", "ecuador": "EC", "egypt": "EG", "finland": "FI", "france": "FR", "germany": "DE", "greece": "GR",
-    "hong kong": "HK", "hungary": "HU", "india": "IN", "indonesia": "ID", "ireland": "IE", "israel": "IL", "italy": "IT",
-    "japan": "JP", "kuwait": "KW", "luxembourg": "LU", "malaysia": "MY", "mexico": "MX", "morocco": "MA",
-    "netherlands": "NL", "new zealand": "NZ", "nigeria": "NG", "norway": "NO", "oman": "OM", "pakistan": "PK",
-    "panama": "PA", "peru": "PE", "philippines": "PH", "poland": "PL", "portugal": "PT", "qatar": "QA", "romania": "RO",
-    "saudi arabia": "SA", "singapore": "SG", "south africa": "ZA", "south korea": "KR", "spain": "ES", "sweden": "SE",
-    "switzerland": "CH", "taiwan": "TW", "thailand": "TH", "türkiye": "TR", "ukraine": "UA",
-    "united arab emirates": "AE", "uk": "GB", "usa": "US", "uruguay": "UY", "venezuela": "VE", "vietnam": "VN",
+    "argentina": "AR",
+    "australia": "AU",
+    "austria": "AT",
+    "bahrain": "BH",
+    "belgium": "BE",
+    "brazil": "BR",
+    "canada": "CA",
+    "chile": "CL",
+    "china": "CN",
+    "colombia": "CO",
+    "costa rica": "CR",
+    "czech republic": "CZ",
+    "denmark": "DK",
+    "ecuador": "EC",
+    "egypt": "EG",
+    "finland": "FI",
+    "france": "FR",
+    "germany": "DE",
+    "greece": "GR",
+    "hong kong": "HK",
+    "hungary": "HU",
+    "india": "IN",
+    "indonesia": "ID",
+    "ireland": "IE",
+    "israel": "IL",
+    "italy": "IT",
+    "japan": "JP",
+    "kuwait": "KW",
+    "luxembourg": "LU",
+    "malaysia": "MY",
+    "mexico": "MX",
+    "morocco": "MA",
+    "netherlands": "NL",
+    "new zealand": "NZ",
+    "nigeria": "NG",
+    "norway": "NO",
+    "oman": "OM",
+    "pakistan": "PK",
+    "panama": "PA",
+    "peru": "PE",
+    "philippines": "PH",
+    "poland": "PL",
+    "portugal": "PT",
+    "qatar": "QA",
+    "romania": "RO",
+    "saudi arabia": "SA",
+    "singapore": "SG",
+    "south africa": "ZA",
+    "south korea": "KR",
+    "spain": "ES",
+    "sweden": "SE",
+    "switzerland": "CH",
+    "taiwan": "TW",
+    "thailand": "TH",
+    "türkiye": "TR",
+    "ukraine": "UA",
+    "united arab emirates": "AE",
+    "uk": "GB",
+    "usa": "US",
+    "uruguay": "UY",
+    "venezuela": "VE",
+    "vietnam": "VN",
     # other spellings
-    "czechia": "CZ", "turkey": "TR", "turkiye": "TR", "uae": "AE", "united kingdom": "GB", "us": "US",
-    "united states": "US", "england": "GB", "scotland": "GB", "wales": "GB", "northern ireland": "GB",
-    "great britain": "GB", "slovenia": "SI",
+    "czechia": "CZ",
+    "turkey": "TR",
+    "turkiye": "TR",
+    "uae": "AE",
+    "united kingdom": "GB",
+    "us": "US",
+    "united states": "US",
+    "england": "GB",
+    "scotland": "GB",
+    "wales": "GB",
+    "northern ireland": "GB",
+    "great britain": "GB",
+    "slovenia": "SI",
 }
 
 
@@ -197,12 +268,12 @@ def _ignored_names(meta) -> list[str]:
         return []
     names = []
     params = meta.get("ignored_params")
-    for entry in (params if isinstance(params, list) else []):
+    for entry in params if isinstance(params, list) else []:
         if isinstance(entry, dict) and entry.get("param"):
             hint = f" (did you mean {entry['did_you_mean']}?)" if entry.get("did_you_mean") else ""
             names.append(f"{entry['param']}{hint}")
     values = meta.get("ignored_values")
-    for param, ignored in (values.items() if isinstance(values, dict) else ()):
+    for param, ignored in values.items() if isinstance(values, dict) else ():
         names.extend(f"{param}={value}" for value in (ignored if isinstance(ignored, list) else [ignored]))
     return names
 
@@ -213,7 +284,9 @@ def _report_ignored(meta, reported: set, warn) -> None:
     if not new:
         return
     reported.update(new)
-    warn(f"the API did not use: {'; '.join(new)} (a filter we send was renamed or retired, so results are wider than asked)")
+    warn(
+        f"the API did not use: {'; '.join(new)} (a filter we send was renamed or retired, so results are wider than asked)"
+    )
 
 
 def _span(days: int) -> str:
@@ -339,16 +412,23 @@ def search_freehire_jobs(
                     except Exception as error:  # noqa: BLE001 - one odd result must not cost the rest of the term
                         row = None
                         item_errors += 1
-                        warn(f"term={term!r}: a result ({item.get('public_slug') if isinstance(item, dict) else None}) "
-                             f"could not be read: {type(error).__name__}: {error}")
+                        warn(
+                            f"term={term!r}: a result ({item.get('public_slug') if isinstance(item, dict) else None}) "
+                            f"could not be read: {type(error).__name__}: {error}"
+                        )
                     if row is None:
                         unusable += 1
                     else:
                         term_rows.append(row)
         except Exception as error:  # noqa: BLE001 - whatever goes wrong here must leave the other sources intact
             failed = f"term={term!r}: freehire failed after {fetched} results: {type(error).__name__}: {error}"
-        log.info("FREEHIRE_FETCHED | term=%s | read=%d | usable=%d" + (" | error=%s" if failed else ""),
-                 term, fetched, len(term_rows), *([failed] if failed else []))
+        log.info(
+            "FREEHIRE_FETCHED | term=%s | read=%d | usable=%d" + (" | error=%s" if failed else ""),
+            term,
+            fetched,
+            len(term_rows),
+            *([failed] if failed else []),
+        )
         return term, fetched, unusable, failed, term_rows, term_metas
 
     # Terms are independent; pagination for each term remains sequential so the

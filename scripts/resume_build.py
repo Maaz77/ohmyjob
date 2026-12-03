@@ -8,6 +8,7 @@ Default_Resume_Files) next to itself and prints one line per file. `ohmyjob resu
 Everything in the yaml is data from a model: `tex()` escapes every LaTeX special, so yaml text never reaches LaTeX as a
 command. LuaLaTeX runs with shell escape off, in a throw-away dir in the system temp folder.
 """
+
 import argparse
 import os
 import re
@@ -46,14 +47,34 @@ TEMPLATE_DIR = CLASS_FILE.parent
 TEMPLATE_NAME = "resume.tex.j2"
 # Sections, their order and headings per document, exactly as in upstream's examples/resume/*.tex and examples/cv/*.tex.
 DOCUMENTS = {
-    "resume": {"summary": "Summary", "experience": "Work Experience", "projects": "Projects", "honors": "Honors & Awards",
-               "certificates": "Certificates", "education": "Education"},
-    "cv": {"education": "Education", "skills": "Skills", "experience": "Experience", "projects": "Projects",
-           "extracurricular": "Extracurricular Activity", "honors": "Honors & Awards", "certificates": "Certificates",
-           "presentation": "Presentation", "writing": "Writing", "committees": "Program Committees"},
+    "resume": {
+        "summary": "Summary",
+        "experience": "Work Experience",
+        "projects": "Projects",
+        "honors": "Honors & Awards",
+        "certificates": "Certificates",
+        "education": "Education",
+    },
+    "cv": {
+        "education": "Education",
+        "skills": "Skills",
+        "experience": "Experience",
+        "projects": "Projects",
+        "extracurricular": "Extracurricular Activity",
+        "honors": "Honors & Awards",
+        "certificates": "Certificates",
+        "presentation": "Presentation",
+        "writing": "Writing",
+        "committees": "Program Committees",
+    },
 }
 HONOR_KEYS = ("honors", "certificates", "committees")  # cvhonor lists {award, event, location, date}
-ENTRY_KEYS = ("projects", "extracurricular", "presentation", "writing")  # cventry lists {role, title, location, date, items}
+ENTRY_KEYS = (
+    "projects",
+    "extracurricular",
+    "presentation",
+    "writing",
+)  # cventry lists {role, title, location, date, items}
 # (a project is {title, repo, bullets} in the yaml: _projects() maps it onto that shape, title as the bold role, repo as the title line)
 # yaml key -> the section that shows it (`introduction` is the Summary paragraph)
 KEY_SECTION = {"introduction": "summary"}
@@ -69,8 +90,16 @@ class BuildError(Exception):
 # text escaping
 
 _TEX_SPECIAL = {
-    "\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "&": r"\&", "%": r"\%", "#": r"\#", "_": r"\_", "$": r"\$",
-    "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+    "\\": r"\textbackslash{}",
+    "{": r"\{",
+    "}": r"\}",
+    "&": r"\&",
+    "%": r"\%",
+    "#": r"\#",
+    "_": r"\_",
+    "$": r"\$",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
 }
 _TEX_SPECIAL_RE = re.compile("[" + re.escape("".join(_TEX_SPECIAL)) + "]")
 _BOLD_RE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
@@ -81,8 +110,11 @@ def _clean(value) -> str:
     """Text as one line without control characters, surrogates or zero-width marks."""
     if value is None:
         return ""
-    text = "".join(" " if c in "\t\r\n  " else c for c in str(value)
-                   if c not in _JUNK and unicodedata.category(c) not in ("Cc", "Cs") or c in "\t\r\n")
+    text = "".join(
+        " " if c in "\t\r\n  " else c
+        for c in str(value)
+        if c not in _JUNK and unicodedata.category(c) not in ("Cc", "Cs") or c in "\t\r\n"
+    )
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -95,7 +127,7 @@ def tex(value) -> str:
     text = _clean(value)
     out, pos = [], 0
     for m in _BOLD_RE.finditer(text):
-        out.append(_escape(text[pos:m.start()]))
+        out.append(_escape(text[pos : m.start()]))
         out.append(r"\textbf{" + _escape(m.group(1)) + "}")
         pos = m.end()
     out.append(_escape(text[pos:]))
@@ -126,12 +158,14 @@ def web_url(value, field="address") -> str:
         return ""
     m = _URL_SCHEME_RE.match(text)
     if m:
-        if m.group(1).lower() not in ("http", "https") or not text[m.end():].startswith("//"):
+        if m.group(1).lower() not in ("http", "https") or not text[m.end() :].startswith("//"):
             raise BuildError(f"{field}: only http(s) addresses are allowed, not {text[:40]!r}")
     else:
         text = "https://" + text
-    return "".join(_URL_ESCAPES.get(c) or (c if _URL_SAFE_RE.fullmatch(c) else "".join(f"%{b:02X}" for b in c.encode()))
-                   for c in text)
+    return "".join(
+        _URL_ESCAPES.get(c) or (c if _URL_SAFE_RE.fullmatch(c) else "".join(f"%{b:02X}" for b in c.encode()))
+        for c in text
+    )
 
 
 def link(value, field="address") -> str:
@@ -153,6 +187,7 @@ def cvitems(bullets) -> str:
 
 # ----------------------------------------------------------------------------------------------------------------
 # yaml -> template context
+
 
 def _yes(value) -> bool:
     if isinstance(value, bool):
@@ -218,20 +253,25 @@ def _experience(raw) -> list:
             for j, r in enumerate(roles):
                 rf = f"{f}.roles[{j}]"
                 r = _dict(r, rf)
-                entries.append({
-                    "position": _str(r.get("role"), f"{rf}.role", required=True),
-                    "title": employer if j == 0 else "", "location": location if j == 0 else "",
-                    "dates": _str(r.get("dates", item.get("dates") if j == 0 else ""), f"{rf}.dates"),
-                    "bullets": _bullets(r.get("bullets"), f"{rf}.bullets"),
-                })
+                entries.append(
+                    {
+                        "position": _str(r.get("role"), f"{rf}.role", required=True),
+                        "title": employer if j == 0 else "",
+                        "location": location if j == 0 else "",
+                        "dates": _str(r.get("dates", item.get("dates") if j == 0 else ""), f"{rf}.dates"),
+                        "bullets": _bullets(r.get("bullets"), f"{rf}.bullets"),
+                    }
+                )
         else:
-            entries.append({
-                "position": _str(item.get("role"), f"{f}.role", required=True),
-                "title": _str(item.get("company"), f"{f}.company"),
-                "location": _str(item.get("location"), f"{f}.location"),
-                "dates": _str(item.get("dates"), f"{f}.dates"),
-                "bullets": _bullets(item.get("bullets"), f"{f}.bullets"),
-            })
+            entries.append(
+                {
+                    "position": _str(item.get("role"), f"{f}.role", required=True),
+                    "title": _str(item.get("company"), f"{f}.company"),
+                    "location": _str(item.get("location"), f"{f}.location"),
+                    "dates": _str(item.get("dates"), f"{f}.dates"),
+                    "bullets": _bullets(item.get("bullets"), f"{f}.bullets"),
+                }
+            )
     return entries
 
 
@@ -247,8 +287,14 @@ def _honors(raw, key: str) -> list:
     for i, h in enumerate(_list(raw, key)):
         f = f"{key}[{i}]"
         h = _dict(h, f)
-        out.append({"award": _str(h.get("award"), f"{f}.award", required=True), "event": _str(h.get("event"), f"{f}.event"),
-                    "location": _str(h.get("location"), f"{f}.location"), "date": _str(h.get("date"), f"{f}.date")})
+        out.append(
+            {
+                "award": _str(h.get("award"), f"{f}.award", required=True),
+                "event": _str(h.get("event"), f"{f}.event"),
+                "location": _str(h.get("location"), f"{f}.location"),
+                "date": _str(h.get("date"), f"{f}.date"),
+            }
+        )
     return out
 
 
@@ -257,9 +303,15 @@ def _entries(raw, key: str) -> list:
     for i, e in enumerate(_list(raw, key)):
         f = f"{key}[{i}]"
         e = _dict(e, f)
-        out.append({"role": _str(e.get("role"), f"{f}.role", required=True), "title": _str(e.get("title"), f"{f}.title"),
-                    "location": _str(e.get("location"), f"{f}.location"), "date": _str(e.get("date"), f"{f}.date"),
-                    "items": _bullets(e.get("items"), f"{f}.items")})
+        out.append(
+            {
+                "role": _str(e.get("role"), f"{f}.role", required=True),
+                "title": _str(e.get("title"), f"{f}.title"),
+                "location": _str(e.get("location"), f"{f}.location"),
+                "date": _str(e.get("date"), f"{f}.date"),
+                "items": _bullets(e.get("items"), f"{f}.items"),
+            }
+        )
     return out
 
 
@@ -269,15 +321,22 @@ def _projects(raw) -> list:
     for i, p in enumerate(_list(raw, "projects")):
         f = f"projects[{i}]"
         p = _dict(p, f)
-        out.append({"role": _str(p.get("title"), f"{f}.title", required=True), "title": _str(p.get("repo"), f"{f}.repo"),
-                    "location": "", "date": "", "items": _bullets(p.get("bullets"), f"{f}.bullets")})
+        out.append(
+            {
+                "role": _str(p.get("title"), f"{f}.title", required=True),
+                "title": _str(p.get("repo"), f"{f}.repo"),
+                "location": "",
+                "date": "",
+                "items": _bullets(p.get("bullets"), f"{f}.bullets"),
+            }
+        )
     return out
 
 
 def _accent(data: dict) -> tuple[str, bool]:
     """(upstream colour name, whether the yaml named a colour upstream does not have)."""
     raw = _str(data.get("accent_color"), "accent_color").lower()
-    raw = raw[len("awesome-"):] if raw.startswith("awesome-") else raw
+    raw = raw[len("awesome-") :] if raw.startswith("awesome-") else raw
     if not raw:
         return "red", False
     return (raw, False) if raw in ACCENT_NAMES else ("red", True)
@@ -286,7 +345,9 @@ def _accent(data: dict) -> tuple[str, bool]:
 def ignored_keys(data: dict) -> list[str]:
     """WARNING texts for yaml keys this document type does not print (never a failure)."""
     document = _document(data)
-    shown = {KEY_SECTION.get(k, k) for k in ("introduction", "experience", "education", "skills", *HONOR_KEYS, *ENTRY_KEYS)}
+    shown = {
+        KEY_SECTION.get(k, k) for k in ("introduction", "experience", "education", "skills", *HONOR_KEYS, *ENTRY_KEYS)
+    }
     shown &= set(DOCUMENTS[document])
     out = []
     for key in ("introduction", "skills", "experience", "education", *HONOR_KEYS, *ENTRY_KEYS, *OLD_KEYS):
@@ -295,11 +356,16 @@ def ignored_keys(data: dict) -> list[str]:
             continue
         if value in (None, "", [], {}) or KEY_SECTION.get(key, key) in shown:
             continue
-        out.append(f"{key} is not shown in a {document}" if key not in OLD_KEYS
-                   else f"{key} is no longer shown in any document")
+        out.append(
+            f"{key} is not shown in a {document}"
+            if key not in OLD_KEYS
+            else f"{key} is no longer shown in any document"
+        )
     if _accent(data)[1]:
-        out.append(f"accent_color {_str(data.get('accent_color'), 'accent_color')!r} is not an Awesome-CV colour "
-                   f"({', '.join(ACCENT_NAMES)}); using red")
+        out.append(
+            f"accent_color {_str(data.get('accent_color'), 'accent_color')!r} is not an Awesome-CV colour "
+            f"({', '.join(ACCENT_NAMES)}); using red"
+        )
     return out
 
 
@@ -319,11 +385,15 @@ def _context(data: dict, paper: str, photo: str = "") -> dict:
     for i, d in enumerate(_list(data.get("education"), "education")):
         f = f"education[{i}]"
         d = _dict(d, f)
-        education.append({
-            "degree": _str(d.get("degree"), f"{f}.degree", required=True), "school": _str(d.get("school"), f"{f}.school"),
-            "location": _str(d.get("location"), f"{f}.location"), "dates": _str(d.get("dates"), f"{f}.dates"),
-            "details": _bullets(d.get("details"), f"{f}.details") if show_details else [],
-        })
+        education.append(
+            {
+                "degree": _str(d.get("degree"), f"{f}.degree", required=True),
+                "school": _str(d.get("school"), f"{f}.school"),
+                "location": _str(d.get("location"), f"{f}.location"),
+                "dates": _str(d.get("dates"), f"{f}.dates"),
+                "details": _bullets(d.get("details"), f"{f}.details") if show_details else [],
+            }
+        )
     skills = []
     for i, s in enumerate(_list(data.get("skills"), "skills")):
         f = f"skills[{i}]"
@@ -340,26 +410,48 @@ def _context(data: dict, paper: str, photo: str = "") -> dict:
     present = {"summary": introduction, "experience": experience, "education": education, "skills": skills, **lists}
     order = [k for k in DOCUMENTS[document] if present.get(k)]  # a section without entries is left out
     return {
-        "paper_option": PAPERS[paper], "document": document, "accent": _accent(data)[0], "headings": headings,
-        "name": {"first": _str(name.get("first"), "name.first", required=True),
-                 "last": _str(name.get("last"), "name.last", required=True)},
+        "paper_option": PAPERS[paper],
+        "document": document,
+        "accent": _accent(data)[0],
+        "headings": headings,
+        "name": {
+            "first": _str(name.get("first"), "name.first", required=True),
+            "last": _str(name.get("last"), "name.last", required=True),
+        },
         "title": _str(data.get("title"), "title", required=True),
-        "address": _str(data.get("address"), "address", required=True), "phone": _str(data.get("phone"), "phone", required=True),
-        "email": _str(data.get("email"), "email", required=True), "homepage": web_url(_str(data.get("homepage"), "homepage"), "homepage"),
-        "github": _str(data.get("github"), "github"), "linkedin": _str(data.get("linkedin"), "linkedin"),
-        "extra": _str(data.get("extra"), "extra"), "date_of_birth": _str(data.get("date_of_birth"), "date_of_birth"),
-        "quote": _str(data.get("quote"), "quote"), "photo": photo,
-        "introduction": introduction, "experience": experience, "education": education, "skills": skills,
-        "lists": lists, "order": order,
+        "address": _str(data.get("address"), "address", required=True),
+        "phone": _str(data.get("phone"), "phone", required=True),
+        "email": _str(data.get("email"), "email", required=True),
+        "homepage": web_url(_str(data.get("homepage"), "homepage"), "homepage"),
+        "github": _str(data.get("github"), "github"),
+        "linkedin": _str(data.get("linkedin"), "linkedin"),
+        "extra": _str(data.get("extra"), "extra"),
+        "date_of_birth": _str(data.get("date_of_birth"), "date_of_birth"),
+        "quote": _str(data.get("quote"), "quote"),
+        "photo": photo,
+        "introduction": introduction,
+        "experience": experience,
+        "education": education,
+        "skills": skills,
+        "lists": lists,
+        "order": order,
         "data": data,  # the raw yaml, for sections that only an edited template knows; unvalidated: use the filters
     }
 
 
 _ENV = jinja2.Environment(
-    loader=jinja2.FileSystemLoader(str(TEMPLATE_DIR)), autoescape=False, keep_trailing_newline=True,
-    trim_blocks=True, lstrip_blocks=True, undefined=jinja2.StrictUndefined,
-    block_start_string="<%", block_end_string="%>", variable_start_string="<<", variable_end_string=">>",
-    comment_start_string="<#", comment_end_string="#>",
+    loader=jinja2.FileSystemLoader(str(TEMPLATE_DIR)),
+    autoescape=False,
+    keep_trailing_newline=True,
+    trim_blocks=True,
+    lstrip_blocks=True,
+    undefined=jinja2.StrictUndefined,
+    block_start_string="<%",
+    block_end_string="%>",
+    variable_start_string="<<",
+    variable_end_string=">>",
+    comment_start_string="<#",
+    comment_end_string="#>",
 )
 _ENV.filters.update(tex=tex, plain=plain, cvitems=cvitems)
 
@@ -385,6 +477,7 @@ def render(resume_yaml, *, paper=None, photo: str = "") -> str:
 # ----------------------------------------------------------------------------------------------------------------
 # compile
 
+
 def _lualatex():
     exe = os.environ.get("OHMYJOB_LUALATEX") or shutil.which("lualatex")
     if not exe:
@@ -408,11 +501,13 @@ def _log_error(log: str) -> str:
     lines = log.splitlines()
     for i, line in enumerate(lines):
         if line.startswith("!"):
-            return " ".join(" ".join(lines[i:i + 3]).split())
+            return " ".join(" ".join(lines[i : i + 3]).split())
     return " ".join(" ".join(lines[-3:]).split()) or "lualatex failed without a log"
 
 
-def build(role_yaml: Path, out_pdf: Path, *, max_pages: int | None = None, paper: str | None = None) -> tuple[str, int | None, str]:
+def build(
+    role_yaml: Path, out_pdf: Path, *, max_pages: int | None = None, paper: str | None = None
+) -> tuple[str, int | None, str]:
     """Build `out_pdf`. Returns ("OK" | "OVERFLOW" | "FAIL", pages, detail). max_pages is the page count of the source
     resume (pj.py passes it); None or 0 means no check. paper None: the yaml's `paper` key, else a4.
     On OVERFLOW and FAIL no PDF is written."""
@@ -437,14 +532,27 @@ def build(role_yaml: Path, out_pdf: Path, *, max_pages: int | None = None, paper
             photo = "photo" + src.suffix.lower()
             shutil.copyfile(src, bdir / photo)
         (bdir / "resume.tex").write_text(
-            _ENV.get_template(TEMPLATE_NAME).render(**_context(data, paper, photo)), encoding="utf-8", errors="replace")
+            _ENV.get_template(TEMPLATE_NAME).render(**_context(data, paper, photo)), encoding="utf-8", errors="replace"
+        )
         shutil.copyfile(CLASS_FILE, bdir / CLASS_FILE.name)
         exe = _lualatex()  # only now: bad input is reported as such even where TeX is not installed
         try:
             proc = subprocess.run(
-                [exe, "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", "-jobname=resume", "resume.tex"],
-                cwd=bdir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=LATEX_TIMEOUT,
-                env=_latex_env())
+                [
+                    exe,
+                    "-interaction=nonstopmode",
+                    "-halt-on-error",
+                    "-no-shell-escape",
+                    "-jobname=resume",
+                    "resume.tex",
+                ],
+                cwd=bdir,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=LATEX_TIMEOUT,
+                env=_latex_env(),
+            )
         except subprocess.TimeoutExpired:
             return "FAIL", None, f"lualatex timed out after {LATEX_TIMEOUT}s"
         except OSError as exc:
@@ -481,6 +589,7 @@ def build(role_yaml: Path, out_pdf: Path, *, max_pages: int | None = None, paper
 
 # ----------------------------------------------------------------------------------------------------------------
 # CLI
+
 
 def _one_line(text: str) -> str:
     return " ".join(str(text).split())[:300]
@@ -556,8 +665,11 @@ def build_jobs(text: str) -> int:
     failed_rows = _record_built(built)
     fatal = [line for line in failed_rows if line.startswith("FATAL:")]
     lines += [line for line in failed_rows if not line.startswith("FATAL:")]
-    ok = [] if fatal else [name for name, _pdf in built
-                           if not any(line.startswith(f"FAIL {name} ") for line in failed_rows)]
+    ok = (
+        []
+        if fatal
+        else [name for name, _pdf in built if not any(line.startswith(f"FAIL {name} ") for line in failed_rows)]
+    )
     lines += [f"OK {name}" for name in ok]
     for line in sorted(lines, key=lambda text: text.split(" ", 2)[1] if " " in text else text):
         print(line)
@@ -579,8 +691,10 @@ def _job_max_pages(folder: Path) -> tuple[int | None, str | None]:
         matched = ""
     source = W.DEFAULT_RESUMES / (Path(matched).stem + ".pdf") if matched.strip() else None
     if source is None or not source.is_file():
-        return None, (f"WARNING {folder.name}: the matched resume "
-                      f"'{matched.strip() or '(blank)'}' has no PDF in Default_Resume_Files/; built without a page check")
+        return None, (
+            f"WARNING {folder.name}: the matched resume "
+            f"'{matched.strip() or '(blank)'}' has no PDF in Default_Resume_Files/; built without a page check"
+        )
     try:
         return pj.pdf_pages(source), None
     except Exception as exc:  # noqa: BLE001  (a damaged PDF is no reason to refuse the build)

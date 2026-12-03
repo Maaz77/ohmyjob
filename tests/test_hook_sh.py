@@ -1,5 +1,6 @@
 """scripts/hook.sh: the one entry of every hook. It must end calls that no ohmyjob rule covers without starting
 Python, route the rest by agent_type, and keep the main session usable when the venv is missing."""
+
 import json
 import os
 import re
@@ -56,8 +57,13 @@ def call(hook, event, payload, project, data=None, **env_extra):
 
 
 def hook_input(agent=None, tool="Bash", **tool_input):
-    payload = {"session_id": "s1", "cwd": "/w", "hook_event_name": "PreToolUse", "tool_name": tool,
-               "tool_input": tool_input or {"command": "ls"}}
+    payload = {
+        "session_id": "s1",
+        "cwd": "/w",
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": tool_input or {"command": "ls"},
+    }
     if agent is not None:
         payload = {"agent_id": "a1", "agent_type": agent, **payload}
     return payload
@@ -92,7 +98,9 @@ def test_a_chrome_snapshot_of_any_agent_reaches_hooks_py(plugin, workspace, data
 
 @pytest.mark.parametrize("agent", OTHER_AGENTS)
 @pytest.mark.parametrize("event", ["handback", "capture"])
-def test_an_agent_that_is_not_an_ohmyjob_agent_is_left_alone_for_the_other_events(plugin, workspace, tmp_path, agent, event):
+def test_an_agent_that_is_not_an_ohmyjob_agent_is_left_alone_for_the_other_events(
+    plugin, workspace, tmp_path, agent, event
+):
     for data_dir in (None, tmp_path / "no-venv"):  # with or without a venv: no message either way
         proc = call(plugin, event, hook_input(agent, tool=CHROME), workspace, data_dir)
         assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
@@ -100,14 +108,18 @@ def test_an_agent_that_is_not_an_ohmyjob_agent_is_left_alone_for_the_other_event
 
 @pytest.mark.parametrize("agent", OTHER_AGENTS)
 @pytest.mark.parametrize("tool", ["Read", "Edit", "Write", "Bash", "Agent", "Skill"])
-def test_an_agent_that_is_not_an_ohmyjob_agent_is_left_alone_except_for_chrome_tools(plugin, workspace, tmp_path, agent, tool):
+def test_an_agent_that_is_not_an_ohmyjob_agent_is_left_alone_except_for_chrome_tools(
+    plugin, workspace, tmp_path, agent, tool
+):
     for data_dir in (None, tmp_path / "no-venv"):
         proc = call(plugin, "guard", hook_input(agent, tool=tool), workspace, data_dir)
         assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
 
 
 @pytest.mark.parametrize("agent", OTHER_AGENTS + [None, "ohmyjob:prep-master", "ohmyjob:screen-worker"])
-@pytest.mark.parametrize("tool", [CHROME, "mcp__claude-in-chrome__javascript_tool", "mcp__claude-in-chrome__browser_batch"])
+@pytest.mark.parametrize(
+    "tool", [CHROME, "mcp__claude-in-chrome__javascript_tool", "mcp__claude-in-chrome__browser_batch"]
+)
 def test_every_chrome_guard_call_goes_to_hooks_py_whoever_calls(plugin, workspace, data, agent, tool):
     """Explore and every other agent have Chrome too, so the never-submit rule cannot depend on agent_type. A prep
     agent's Chrome call goes to hooks.py as well; hooks.py hands the parsed prep agent to pj_hooks.py's rules."""
@@ -125,28 +137,31 @@ def test_the_main_session_is_left_alone_except_for_chrome_tools(plugin, workspac
 # --------------------------------------------------------------------------- routing
 
 
-@pytest.mark.parametrize("event, agent, tool, script", [
-    ("guard", "ohmyjob:prep-master", "Bash", "pj_hooks.py"),
-    ("guard", "ohmyjob:screen-worker", "Read", "pj_hooks.py"),
-    ("guard", "ohmyjob:resume-worker", "Edit", "pj_hooks.py"),
-    ("guard", "ohmyjob:application-master", "Bash", "hooks.py"),
-    ("guard", "ohmyjob:application-worker", CHROME, "hooks.py"),
-    ("guard", "ohmyjob:dream-master", "Bash", "hooks.py"),
-    ("guard", "ohmyjob:dream-host-worker", "Read", "hooks.py"),
-    ("handback", "ohmyjob:dream-host-worker", "SubagentHandback", "hooks.py"),
-    ("capture", "ohmyjob:dream-host-worker", "", "hooks.py"),
-    ("guard", None, CHROME, "hooks.py"),
-    ("guard", None, "mcp__claude-in-chrome__javascript_tool", "hooks.py"),
-    ("handback", "ohmyjob:screen-worker", "SubagentHandback", "pj_hooks.py"),
-    ("handback", "ohmyjob:resume-worker", "SubagentHandback", "pj_hooks.py"),
-    ("handback", "ohmyjob:application-worker", "SubagentHandback", "hooks.py"),
-    ("capture", "ohmyjob:resume-worker", "", "pj_hooks.py"),
-    ("capture", "ohmyjob:application-worker", "", "hooks.py"),
-    ("snapshot", "ohmyjob:application-worker", CHROME, "hooks.py"),
-    ("snapshot", "ohmyjob:application-master", CHROME, "hooks.py"),  # preflight reads the master's own tabs
-    ("snapshot", None, CHROME, "hooks.py"),  # the main session: its refs feed the never-submit check
-    ("snapshot", "ohmyjob:screen-worker", CHROME, "hooks.py"),
-])
+@pytest.mark.parametrize(
+    "event, agent, tool, script",
+    [
+        ("guard", "ohmyjob:prep-master", "Bash", "pj_hooks.py"),
+        ("guard", "ohmyjob:screen-worker", "Read", "pj_hooks.py"),
+        ("guard", "ohmyjob:resume-worker", "Edit", "pj_hooks.py"),
+        ("guard", "ohmyjob:application-master", "Bash", "hooks.py"),
+        ("guard", "ohmyjob:application-worker", CHROME, "hooks.py"),
+        ("guard", "ohmyjob:dream-master", "Bash", "hooks.py"),
+        ("guard", "ohmyjob:dream-host-worker", "Read", "hooks.py"),
+        ("handback", "ohmyjob:dream-host-worker", "SubagentHandback", "hooks.py"),
+        ("capture", "ohmyjob:dream-host-worker", "", "hooks.py"),
+        ("guard", None, CHROME, "hooks.py"),
+        ("guard", None, "mcp__claude-in-chrome__javascript_tool", "hooks.py"),
+        ("handback", "ohmyjob:screen-worker", "SubagentHandback", "pj_hooks.py"),
+        ("handback", "ohmyjob:resume-worker", "SubagentHandback", "pj_hooks.py"),
+        ("handback", "ohmyjob:application-worker", "SubagentHandback", "hooks.py"),
+        ("capture", "ohmyjob:resume-worker", "", "pj_hooks.py"),
+        ("capture", "ohmyjob:application-worker", "", "hooks.py"),
+        ("snapshot", "ohmyjob:application-worker", CHROME, "hooks.py"),
+        ("snapshot", "ohmyjob:application-master", CHROME, "hooks.py"),  # preflight reads the master's own tabs
+        ("snapshot", None, CHROME, "hooks.py"),  # the main session: its refs feed the never-submit check
+        ("snapshot", "ohmyjob:screen-worker", CHROME, "hooks.py"),
+    ],
+)
 def test_a_call_is_routed_by_agent_type(plugin, workspace, data, event, agent, tool, script):
     payload = hook_input(agent, tool=tool)
     report = routed(call(plugin, event, payload, workspace, data))
@@ -155,19 +170,28 @@ def test_a_call_is_routed_by_agent_type(plugin, workspace, data, event, agent, t
     assert json.loads(report["stdin"]) == payload  # Python gets the JSON that bash read
 
 
-@pytest.mark.parametrize("event, agent, tool", [
-    ("handback", None, "SubagentHandback"),
-    ("capture", None, ""),
-    ("bogus", "ohmyjob:application-worker", CHROME),
-    ("", "ohmyjob:application-worker", CHROME),
-])
+@pytest.mark.parametrize(
+    "event, agent, tool",
+    [
+        ("handback", None, "SubagentHandback"),
+        ("capture", None, ""),
+        ("bogus", "ohmyjob:application-worker", CHROME),
+        ("", "ohmyjob:application-worker", CHROME),
+    ],
+)
 def test_other_calls_do_not_start_python(plugin, workspace, data, event, agent, tool):
     assert routed(call(plugin, event, hook_input(agent, tool=tool), workspace, data)) is None
 
 
 ALL_AGENTS = [
-    None, "ohmyjob:prep-master", "ohmyjob:screen-worker", "ohmyjob:resume-worker", "ohmyjob:application-master",
-    "ohmyjob:application-worker", "Explore", "other:thing",
+    None,
+    "ohmyjob:prep-master",
+    "ohmyjob:screen-worker",
+    "ohmyjob:resume-worker",
+    "ohmyjob:application-master",
+    "ohmyjob:application-worker",
+    "Explore",
+    "other:thing",
 ]
 
 
@@ -207,7 +231,9 @@ def test_claude_started_in_a_subfolder_of_the_workspace_still_finds_it(plugin, w
 
 
 def test_the_workspace_found_by_bash_is_the_one_python_gets(plugin, workspace, data):
-    report = routed(call(plugin, "guard", hook_input("ohmyjob:prep-master"), workspace, data, OHMYJOB_WORKSPACE="/stale"))
+    report = routed(
+        call(plugin, "guard", hook_input("ohmyjob:prep-master"), workspace, data, OHMYJOB_WORKSPACE="/stale")
+    )
     assert report["workspace"] == str(workspace)
 
 
@@ -219,7 +245,9 @@ def test_the_exit_code_of_python_is_the_exit_code_of_the_hook(plugin, workspace,
 def test_formatting_of_the_json_does_not_matter(plugin, workspace, data):
     pretty = json.dumps(hook_input("ohmyjob:resume-worker"), indent=4).replace('"agent_type":', '"agent_type"  :\n  ')
     assert routed(call(plugin, "guard", pretty, workspace, data))["script"] == "pj_hooks.py"
-    pretty = json.dumps(hook_input("ohmyjob:resume-worker", tool=CHROME), indent=4).replace('"tool_name":', '"tool_name"\t:\n ')
+    pretty = json.dumps(hook_input("ohmyjob:resume-worker", tool=CHROME), indent=4).replace(
+        '"tool_name":', '"tool_name"\t:\n '
+    )
     assert routed(call(plugin, "guard", pretty, workspace, data))["script"] == "hooks.py"
 
 
@@ -234,19 +262,30 @@ def test_a_guard_call_with_no_readable_tool_name_inside_a_workspace_is_denied(pl
 
 def test_agent_type_or_tool_name_inside_a_string_value_cannot_steer_the_routing(plugin, workspace, data):
     """The real keys come LAST here, so a pattern that took the first match would be fooled."""
-    for tool_input in ({"file_path": "x", "note": '"agent_type":"ohmyjob:prep-master"'},
-                       {"command": f'echo "tool_name":"{CHROME}"'}):
-        forged = {"session_id": "s1", "cwd": "/w", "tool_input": tool_input, "tool_name": "Bash", "hook_event_name": "PreToolUse"}
+    for tool_input in (
+        {"file_path": "x", "note": '"agent_type":"ohmyjob:prep-master"'},
+        {"command": f'echo "tool_name":"{CHROME}"'},
+    ):
+        forged = {
+            "session_id": "s1",
+            "cwd": "/w",
+            "tool_input": tool_input,
+            "tool_name": "Bash",
+            "hook_event_name": "PreToolUse",
+        }
         assert routed(call(plugin, "guard", forged, workspace, data)) is None
     # a Chrome call with the real keys last and a nested spoof first: the first match would be "Read"
-    forged = ('{"tool_input":{"tool_name":"Read","agent_type":"ohmyjob:resume-worker"},'
-              f'"cwd":"/w","tool_name":"{CHROME}"}}')
+    forged = (
+        '{"tool_input":{"tool_name":"Read","agent_type":"ohmyjob:resume-worker"},'
+        f'"cwd":"/w","tool_name":"{CHROME}"}}'
+    )
     assert routed(call(plugin, "guard", forged, workspace, data))["script"] == "hooks.py"
 
 
 def test_a_spoofed_key_in_a_nested_object_never_switches_a_guard_off(plugin, workspace, data):
     """browser_batch-like tools take extra keys, so an object in tool_input can hold a real-looking agent_type or
     tool_name. Spoofing is checked for both directions and both key orders."""
+
     def raw(top, nested, nested_first):
         pieces = [f'"tool_input":{json.dumps(nested)}', ",".join(f'"{k}":"{v}"' for k, v in top.items())]
         return "{" + ",".join(pieces if nested_first else pieces[::-1]) + "}"
@@ -375,8 +414,9 @@ def test_hooks_py_loads_its_modules_for_the_workspace_it_found(project, tmp_path
         "print(json.dumps([str(root), str(hooks.W.ROOT), str(hooks.L.PROFILE)]))\n"
     )
     env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(REPO / "scripts"), "OHMYJOB_WORKSPACE": str(candidate)}
-    proc = subprocess.run([sys.executable, "-c", code, str(project / "notes")], capture_output=True, text=True,
-                          env=env, timeout=60)
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(project / "notes")], capture_output=True, text=True, env=env, timeout=60
+    )
     assert proc.returncode == 0, proc.stderr
     root = str((project / "ohmyjob").resolve())
     assert json.loads(proc.stdout) == [root, root, str(Path(root) / "Profile.md")]
@@ -392,10 +432,16 @@ def test_a_big_page_snapshot_arrives_whole(plugin, workspace, data):
 # --------------------------------------------------------------------------- no venv
 
 
-@pytest.mark.parametrize("agent", [
-    "ohmyjob:prep-master", "ohmyjob:screen-worker", "ohmyjob:resume-worker",
-    "ohmyjob:application-master", "ohmyjob:application-worker",
-])
+@pytest.mark.parametrize(
+    "agent",
+    [
+        "ohmyjob:prep-master",
+        "ohmyjob:screen-worker",
+        "ohmyjob:resume-worker",
+        "ohmyjob:application-master",
+        "ohmyjob:application-worker",
+    ],
+)
 @pytest.mark.parametrize("data_dir", ["unset", "empty"])
 def test_without_a_venv_an_ohmyjob_agent_is_denied(plugin, workspace, tmp_path, agent, data_dir):
     data = None if data_dir == "unset" else tmp_path / "empty-data"
@@ -417,8 +463,14 @@ def test_an_unset_or_empty_plugin_data_is_no_venv(plugin, workspace):
     """An unset CLAUDE_PLUGIN_DATA must not turn the venv into /venv/bin/python."""
     for kwargs in ({}, {"CLAUDE_PLUGIN_DATA": ""}):
         env = {"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(workspace), **kwargs}
-        proc = subprocess.run(["bash", str(plugin), "guard"], input=json.dumps(hook_input("ohmyjob:prep-master")),
-                              capture_output=True, text=True, env=env, timeout=60)
+        proc = subprocess.run(
+            ["bash", str(plugin), "guard"],
+            input=json.dumps(hook_input("ohmyjob:prep-master")),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
         assert (proc.returncode, proc.stderr.strip()) == (2, NOT_SET_UP)
 
 
@@ -428,7 +480,9 @@ def test_without_a_venv_the_main_session_gets_a_message_for_chrome_calls_and_is_
     assert json.loads(proc.stdout) == {"systemMessage": NOT_SET_UP}
 
 
-@pytest.mark.parametrize("event, agent", [("snapshot", "ohmyjob:application-worker"), ("capture", "ohmyjob:resume-worker")])
+@pytest.mark.parametrize(
+    "event, agent", [("snapshot", "ohmyjob:application-worker"), ("capture", "ohmyjob:resume-worker")]
+)
 def test_without_a_venv_the_other_events_only_warn(plugin, workspace, event, agent):
     proc = call(plugin, event, hook_input(agent, tool=CHROME), workspace, None)
     assert proc.returncode == 0

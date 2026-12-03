@@ -4,6 +4,7 @@ Progress is a new page, the first fill of a field, the first click on a choice c
 sign-in step. A worker is stopped for a lack of progress, for the same denial repeated, for the call budget, and its
 slot is freed when it ends or stays idle. The limits come from Worker_Limits.json in the workspace.
 """
+
 from __future__ import annotations
 
 import json
@@ -36,8 +37,10 @@ class TestFingerprint(unittest.TestCase):
         self.assertEqual(S.page_fingerprint(PAGE, url), S.page_fingerprint(more, url))
 
     def test_a_query_change_does_not_change_it(self):
-        self.assertEqual(S.page_fingerprint(PAGE, "https://example.com/apply?step=1"),
-                         S.page_fingerprint(PAGE, "https://example.com/apply?step=2"))
+        self.assertEqual(
+            S.page_fingerprint(PAGE, "https://example.com/apply?step=1"),
+            S.page_fingerprint(PAGE, "https://example.com/apply?step=2"),
+        )
 
     def test_a_new_step_is_a_new_fingerprint(self):
         step1 = 'heading "Contact Info" [ref_1]\ntextbox "Email" [ref_2]\n'
@@ -46,8 +49,10 @@ class TestFingerprint(unittest.TestCase):
         self.assertNotEqual(S.page_fingerprint(step1, url), S.page_fingerprint(step2, url))
 
     def test_another_path_is_a_new_fingerprint(self):
-        self.assertNotEqual(S.page_fingerprint(PAGE, "https://example.com/apply"),
-                            S.page_fingerprint(PAGE, "https://example.com/apply/step2"))
+        self.assertNotEqual(
+            S.page_fingerprint(PAGE, "https://example.com/apply"),
+            S.page_fingerprint(PAGE, "https://example.com/apply/step2"),
+        )
 
 
 class TestLimits(unittest.TestCase):
@@ -64,8 +69,13 @@ class TestLimits(unittest.TestCase):
 
     def test_a_missing_file_gives_the_defaults(self):
         limits = L.worker_limits()
-        self.assertEqual([limits[k] for k in ("stall_nudge_calls", "stall_stop_calls", "repeat_deny_stop",
-                                              "call_budget", "idle_minutes")], [15, 25, 5, 150, 6])
+        self.assertEqual(
+            [
+                limits[k]
+                for k in ("stall_nudge_calls", "stall_stop_calls", "repeat_deny_stop", "call_budget", "idle_minutes")
+            ],
+            [15, 25, 5, 150, 6],
+        )
         self.assertEqual(limits["_warnings"], [])
 
     def test_the_template_holds_the_defaults(self):
@@ -115,8 +125,13 @@ class TestLimits(unittest.TestCase):
 class TestCounters(unittest.TestCase):
     """record_stall / record_deny / record_progress on a watchdog dict: the nudge, the stops, the reset."""
 
-    limits = {"stall_nudge_calls": 3, "stall_stop_calls": 5, "repeat_deny_stop": 3,
-              "call_budget": 110, "idle_minutes": 5}
+    limits = {
+        "stall_nudge_calls": 3,
+        "stall_stop_calls": 5,
+        "repeat_deny_stop": 3,
+        "call_budget": 110,
+        "idle_minutes": 5,
+    }
 
     def setUp(self):
         self.job: dict = {}
@@ -159,8 +174,10 @@ class TestCounters(unittest.TestCase):
         self.assertEqual(self.wd["stall"], 1)
 
     def test_a_sign_in_lease_wait_counts_for_nothing(self):
-        state = {"tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "f"}},
-                 "signin_hosts": {"example.com": {"holder": "200", "status": "pending", "since": time.time()}}}
+        state = {
+            "tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "f"}},
+            "signin_hosts": {"example.com": {"holder": "200", "status": "pending", "since": time.time()}},
+        }
         reason = "Tab 200 is signing in to example.com. Wait, then read the page again."
         for _ in range(24):
             hooks.record_deny(self.wd, reason, self.limits, self.job, state, "A1")
@@ -168,8 +185,7 @@ class TestCounters(unittest.TestCase):
 
     def test_the_worker_tab_comes_from_the_registry_key(self):
         """4.7 defect 1: a tab entry has no "tab" key; the tab id IS the key."""
-        state = {"tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "f"}},
-                 "jobs": {"f": {"tab": 100}}}
+        state = {"tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "f"}}, "jobs": {"f": {"tab": 100}}}
         self.assertEqual(hooks.worker_tab(state, "A1"), "100")
         self.assertEqual(hooks.worker_job(state, "A1"), {"tab": 100})
         self.assertIsNone(hooks.worker_tab(state, "A2"))
@@ -196,7 +212,6 @@ class RunBase(Base):
 
     def watchdog(self, folder: str) -> dict:
         return self.state()["jobs"][folder].get("watchdog") or {}
-
 
     def give_up_log(self) -> list[dict]:
         lines = (self.run_dir() / "guard.log").read_text(encoding="utf-8").splitlines()
@@ -225,22 +240,33 @@ class TestWatchdogInTheRun(RunBase):
         folder, _tab = self.worker()
         brief = self.run_dir() / "jobs" / folder / "brief.md"
         before = self.watchdog(folder).get("calls", 0)
-        self.assertExplicitAllow(self.hook("guard", {"hook_event_name": "PreToolUse", "tool_name": "Read",
-                                                     "tool_input": {"file_path": str(brief)},
-                                                     "agent_type": W, "agent_id": "A1"}))
+        self.assertExplicitAllow(
+            self.hook(
+                "guard",
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": str(brief)},
+                    "agent_type": W,
+                    "agent_id": "A1",
+                },
+            )
+        )
         self.assertEqual(self.watchdog(folder)["calls"], before + 1)
 
     def test_the_nudge_is_added_to_the_tool_result_once(self):
         self.limits(stall_nudge_calls=2, stall_stop_calls=9)
         folder, tab = self.worker()
-        self.page(tab, "constructed_form_page.txt")      # progress: a new page
-        self.page(tab, "constructed_form_page.txt")      # the same page: one stall step
-        proc = self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                         sample("constructed_form_page.txt"), W, "A1")  # the second: the nudge
+        self.page(tab, "constructed_form_page.txt")  # progress: a new page
+        self.page(tab, "constructed_form_page.txt")  # the same page: one stall step
+        proc = self.post(
+            "read_page", {"tabId": tab, "filter": "interactive"}, sample("constructed_form_page.txt"), W, "A1"
+        )  # the second: the nudge
         self.assertIn("no progress in your last", proc.stdout)
         self.assertTrue(self.watchdog(folder)["nudged"])
-        again = self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                          sample("constructed_form_page.txt"), W, "A1")
+        again = self.post(
+            "read_page", {"tabId": tab, "filter": "interactive"}, sample("constructed_form_page.txt"), W, "A1"
+        )
         self.assertNotIn("no progress in your last", again.stdout)
 
     def test_the_stall_limit_denies_the_next_call(self):
@@ -249,25 +275,29 @@ class TestWatchdogInTheRun(RunBase):
         for _ in range(4):
             self.page(tab, "constructed_form_page.txt")
         self.assertEqual(self.state()["jobs"][folder]["stopped_by"], "stall")
-        self.assertDenied(self.guard(C + "read_page", {"tabId": tab, "filter": "interactive"}, W, "A1"),
-                          "no progress in your last calls")
+        self.assertDenied(
+            self.guard(C + "read_page", {"tabId": tab, "filter": "interactive"}, W, "A1"),
+            "no progress in your last calls",
+        )
 
     def test_the_call_budget_denies_the_next_call(self):
         self.limits(call_budget=2)
         folder, tab = self.worker()
         self.assertExplicitAllow(self.guard(C + "read_page", {"tabId": tab, "filter": "interactive"}, W, "A1"))
-        self.assertDenied(self.guard(C + "read_page", {"tabId": tab, "filter": "interactive"}, W, "A1"),
-                          "call budget")
+        self.assertDenied(self.guard(C + "read_page", {"tabId": tab, "filter": "interactive"}, W, "A1"), "call budget")
         self.assertEqual(self.state()["jobs"][folder]["stopped_by"], "budget")
 
     def test_the_same_denial_repeated_stops_the_worker(self):
         self.limits(repeat_deny_stop=3)
         folder, tab = self.worker()
         for _ in range(2):
-            self.assertDenied(self.guard(C + "computer", {"tabId": tab, "action": "key", "text": "Return"}, W, "A1"),
-                              "press only")
-        self.assertDenied(self.guard(C + "computer", {"tabId": tab, "action": "key", "text": "Return"}, W, "A1"),
-                          "the same denial repeated")
+            self.assertDenied(
+                self.guard(C + "computer", {"tabId": tab, "action": "key", "text": "Return"}, W, "A1"), "press only"
+            )
+        self.assertDenied(
+            self.guard(C + "computer", {"tabId": tab, "action": "key", "text": "Return"}, W, "A1"),
+            "the same denial repeated",
+        )
         self.assertEqual(self.state()["jobs"][folder]["stopped_by"], "repeat_deny")
 
     def test_a_denied_call_keeps_its_counters_but_changes_nothing_else(self):
@@ -297,24 +327,45 @@ class TestWatchdogInTheRun(RunBase):
     def test_a_stopped_worker_is_denied_with_its_stop_message(self):
         folder, tab = self.worker()
         self.set_job(folder, stopped_by="idle")
-        self.assertDenied(self.guard(C + "read_page", {"tabId": tab, "filter": "interactive"}, W, "A1"),
-                          "idle too long")
+        self.assertDenied(
+            self.guard(C + "read_page", {"tabId": tab, "filter": "interactive"}, W, "A1"), "idle too long"
+        )
 
     def test_a_late_report_of_an_idle_worker_is_still_accepted(self):
         folder, tab = self.worker()
         self.set_job(folder, stopped_by="idle")
-        report = json.dumps({"folder": folder, "tab": tab, "status": "blocked", "where": "step 1",
-                             "final_button": "", "url": "https://careers.example.com/a", "filled": [],
-                             "uploaded": None, "drafted": [], "open": [], "questions": [], "declarations": [],
-                             "blocker": "STALLED: nothing moved"})
+        report = json.dumps(
+            {
+                "folder": folder,
+                "tab": tab,
+                "status": "blocked",
+                "where": "step 1",
+                "final_button": "",
+                "url": "https://careers.example.com/a",
+                "filled": [],
+                "uploaded": None,
+                "drafted": [],
+                "open": [],
+                "questions": [],
+                "declarations": [],
+                "blocker": "STALLED: nothing moved",
+            }
+        )
         self.assertAllowed(self.handback(report))
         self.assertTrue((self.run_dir() / "jobs" / folder / "result.json").exists())
 
     def test_capture_sets_ended_at_only_when_the_worker_really_ends(self):
         """4.7 defect 3: a blocked stop (the report is corrected) is not the end of the worker."""
         folder, _tab = self.worker()
-        proc = self.hook("capture", {"hook_event_name": "SubagentStop", "agent_type": W, "agent_id": "A1",
-                                     "last_assistant_message": "I am done, no JSON here."})
+        proc = self.hook(
+            "capture",
+            {
+                "hook_event_name": "SubagentStop",
+                "agent_type": W,
+                "agent_id": "A1",
+                "last_assistant_message": "I am done, no JSON here.",
+            },
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("decision", proc.stdout)  # the stop was blocked
         self.assertIsNone(self.state()["jobs"][folder].get("ended_at"))
@@ -334,15 +385,23 @@ class TestRetryResetsTheSlot(RunBase):
         """4.7 defect 2: ended_at, stopped_by, last_call_at and the counters of the last worker are dropped."""
         folder, tab = self.worker()
         job_dir = self.run_dir() / "jobs" / folder
-        L.write_json(job_dir / "result.json", {"folder": folder, "tab": tab, "status": "blocked",
-                                               "blocker": "UPLOAD_HANG: the upload never finished"})
-        self.set_job(folder, ended_at=time.time(), stopped_by="ended", last_call_at=time.time(),
-                     watchdog={**L.init_watchdog(), "calls": 99, "stall": 20})
+        L.write_json(
+            job_dir / "result.json",
+            {"folder": folder, "tab": tab, "status": "blocked", "blocker": "UPLOAD_HANG: the upload never finished"},
+        )
+        self.set_job(
+            folder,
+            ended_at=time.time(),
+            stopped_by="ended",
+            last_call_at=time.time(),
+            watchdog={**L.init_watchdog(), "calls": 99, "stall": 20},
+        )
         workers = self.aa_json("next")["workers"]
         self.assertIn(folder, [w["folder"] for w in workers])
         job = self.state()["jobs"][folder]
         for key in ("ended_at", "stopped_by", "last_call_at", "watchdog"):
             self.assertIsNone(job.get(key), key)
+
 
 class TestRetryNameClash(RunBase):
     """Recommendation 6: the rename must not overwrite another resume of the job."""
@@ -356,9 +415,10 @@ class TestRetryNameClash(RunBase):
         pdf = Path(self.state()["jobs"][folder]["pdf"])
         short = pdf.parent / (f"Alex_{folder.split('_')[1]}.pdf")
         short.write_bytes(b"%PDF-1.4\n% another resume\n")
-        L.write_json(self.run_dir() / "jobs" / folder / "result.json",
-                     {"folder": folder, "tab": tab, "status": "blocked",
-                      "blocker": "UPLOAD_HANG: the upload never finished"})
+        L.write_json(
+            self.run_dir() / "jobs" / folder / "result.json",
+            {"folder": folder, "tab": tab, "status": "blocked", "blocker": "UPLOAD_HANG: the upload never finished"},
+        )
         self.aa_json("next")
         self.assertTrue(pdf.exists() and short.exists())
         self.assertIn("exists already", self.state()["jobs"][folder]["error"])

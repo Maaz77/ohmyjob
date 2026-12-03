@@ -3,6 +3,7 @@
 Pages are never fetched: add_job.fetch is replaced by a table of HTML samples. The last tests run the real prep, apply
 and reconcile scripts (subprocesses) on what add_job wrote.
 """
+
 import json
 import os
 import shutil
@@ -21,17 +22,25 @@ from job_key import job_key
 from tracker import Tracker
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
-FILLER = ("You will analyse weekly operations data, build reports in SQL and spreadsheets, and work with the planning team "
-          "to find and fix delays in the warehouse. We expect two years of experience with data, clear writing and a "
-          "habit of checking your own numbers before anyone else does.")
+FILLER = (
+    "You will analyse weekly operations data, build reports in SQL and spreadsheets, and work with the planning team "
+    "to find and fix delays in the warehouse. We expect two years of experience with data, clear writing and a "
+    "habit of checking your own numbers before anyone else does."
+)
 URL = "https://careers.harborline.example/jobs/ops-analyst-42"
 URL2 = "https://careers.harborline.example/jobs/coordinator-7"
 
 
 def ldjson(company="Harborline Freight", title="Operations Analyst", city="Hamburg", description=FILLER, **more):
-    posting = {"@context": "https://schema.org", "@type": "JobPosting", "title": title, "datePosted": "2026-11-03T08:00:00Z",
-               "hiringOrganization": {"@type": "Organization", "name": company}, "employmentType": ["FULL_TIME"],
-               "description": f"<p>{description}</p><h2>Requirements</h2><ul><li>SQL</li><li>Excel</li></ul>"}
+    posting = {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "title": title,
+        "datePosted": "2026-11-03T08:00:00Z",
+        "hiringOrganization": {"@type": "Organization", "name": company},
+        "employmentType": ["FULL_TIME"],
+        "description": f"<p>{description}</p><h2>Requirements</h2><ul><li>SQL</li><li>Excel</li></ul>",
+    }
     if city:
         posting["jobLocation"] = {"@type": "Place", "address": {"addressLocality": city, "addressCountry": "DE"}}
     posting.update(more)
@@ -39,8 +48,10 @@ def ldjson(company="Harborline Freight", title="Operations Analyst", city="Hambu
 
 
 def page(*, ld="", title="Careers", body=FILLER):
-    return (f"<html><head><title>{title}</title>{ld}</head><body><nav>Home Jobs About us Sign in</nav>"
-            f"<main><h1>Open role</h1><p>{body}</p></main><footer>Cookies Imprint</footer></body></html>")
+    return (
+        f"<html><head><title>{title}</title>{ld}</head><body><nav>Home Jobs About us Sign in</nav>"
+        f"<main><h1>Open role</h1><p>{body}</p></main><footer>Cookies Imprint</footer></body></html>"
+    )
 
 
 @pytest.fixture
@@ -95,7 +106,9 @@ def test_url_add_writes_the_folder_job_md_and_a_found_row(env, capsys):
     assert folders(root) == [f"{key}_Harborline-Freight_Operations-Analyst"]
     ov = overview(root, folders(root)[0])
     assert ov["Job URL"] == URL and ov["Source"] == "Added by hand (careers.harborline.example)"
-    assert ov["Location"] == "Hamburg, DE" and ov["Employment type"] == "Full-time" and ov["Date Posted"] == "2026-11-03"
+    assert (
+        ov["Location"] == "Hamburg, DE" and ov["Employment type"] == "Full-time" and ov["Date Posted"] == "2026-11-03"
+    )
     description = L.job_description((root / "Applications" / folders(root)[0] / "job.md").read_text(encoding="utf-8"))
     assert "weekly operations data" in description and "- SQL" in description
     (row,) = rows(root)
@@ -127,7 +140,10 @@ def test_page_without_a_job_posting_needs_input_for_company_and_title(env, capsy
     pages[URL] = page(title="Operations Analyst | Careers", body=FILLER)
     assert add(root, URL) == 2
     out = capsys.readouterr().out
-    assert f'needs input: {URL}: the company and title could not be told with confidence (the page is titled "Operations Analyst | Careers")' in out
+    assert (
+        f'needs input: {URL}: the company and title could not be told with confidence (the page is titled "Operations Analyst | Careers")'
+        in out
+    )
     assert rows(root) == [] and folders(root) == []
 
 
@@ -141,7 +157,8 @@ def test_the_same_url_twice_creates_nothing_and_names_the_row(env, capsys):
     capsys.readouterr()
     assert add(root, URL + "?utm_source=x") == 0
     assert capsys.readouterr().out.splitlines()[0] == (
-        f"already known: {URL}: Harborline Freight - Operations Analyst, sheet row 2, status Found")
+        f"already known: {URL}: Harborline Freight - Operations Analyst, sheet row 2, status Found"
+    )
     assert len(rows(root)) == 1 and len(folders(root)) == 1 and fetched == [URL]  # not fetched again
 
 
@@ -156,12 +173,21 @@ def test_the_same_url_twice_in_one_call(env, capsys):
 def test_a_job_that_a_board_found_is_known_by_its_id_and_its_final_status_is_named(env, capsys):
     root, pages, fetched = env
     t = Tracker(root / "Job_Tracker.xlsx")
-    t.add_row({"Job URL": "https://www.linkedin.com/jobs/view/4399000099", "Status": "Skipped-LowFit", "Company": "Acme",
-               "Job Title": "Analyst", "Location": "Berlin"})
+    t.add_row(
+        {
+            "Job URL": "https://www.linkedin.com/jobs/view/4399000099",
+            "Status": "Skipped-LowFit",
+            "Company": "Acme",
+            "Job Title": "Analyst",
+            "Location": "Berlin",
+        }
+    )
     t.save()
     assert add(root, "https://www.linkedin.com/jobs/view/4399000099?trk=abc") == 0
-    assert ("already known: https://www.linkedin.com/jobs/view/4399000099: Acme - Analyst, sheet row 2, status Skipped-LowFit"
-            in capsys.readouterr().out)
+    assert (
+        "already known: https://www.linkedin.com/jobs/view/4399000099: Acme - Analyst, sheet row 2, status Skipped-LowFit"
+        in capsys.readouterr().out
+    )
     assert fetched == [] and len(rows(root)) == 1 and folders(root) == []
 
 
@@ -169,52 +195,95 @@ def test_a_folder_without_a_row_is_known_too(env, capsys):
     root, pages, fetched = env
     (root / "Applications" / f"{job_key(URL)}_Old_Folder").mkdir()
     assert add(root, URL) == 0
-    assert "already known: " + URL + ": a job folder with this id exists, without a tracker row" in capsys.readouterr().out
+    assert (
+        "already known: " + URL + ": a job folder with this id exists, without a tracker row" in capsys.readouterr().out
+    )
     assert rows(root) == [] and fetched == []
 
 
 def test_a_twin_of_a_row_from_a_board_is_not_added_and_the_row_is_named(env, capsys):
     root, pages, fetched = env
     t = Tracker(root / "Job_Tracker.xlsx")
-    t.add_row({"Job URL": "https://de.indeed.com/viewjob?jk=4be1a09c37d5f268", "Status": "Resume Built",
-               "Company": "Harborline Freight GmbH", "Job Title": "Operations Analyst (m/f/d)", "Location": "Hamburg, Germany",
-               "Date Found": "2020-01-01 09:00"})  # an old row still counts
+    t.add_row(
+        {
+            "Job URL": "https://de.indeed.com/viewjob?jk=4be1a09c37d5f268",
+            "Status": "Resume Built",
+            "Company": "Harborline Freight GmbH",
+            "Job Title": "Operations Analyst (m/f/d)",
+            "Location": "Hamburg, Germany",
+            "Date Found": "2020-01-01 09:00",
+        }
+    )  # an old row still counts
     t.save()
     pages[URL] = page(ld=ldjson())
     assert add(root, URL) == 0
-    assert (f"already known: {URL}: same company, title and city as Harborline Freight GmbH - Operations Analyst (m/f/d), "
-            "sheet row 2, status Resume Built") in capsys.readouterr().out
+    assert (
+        f"already known: {URL}: same company, title and city as Harborline Freight GmbH - Operations Analyst (m/f/d), "
+        "sheet row 2, status Resume Built"
+    ) in capsys.readouterr().out
     assert len(rows(root)) == 1 and folders(root) == []
 
 
-def test_a_posting_without_a_location_is_a_twin_in_any_city_but_one_with_a_city_is_not_a_twin_of_a_row_without_one(env, capsys):
+def test_a_posting_without_a_location_is_a_twin_in_any_city_but_one_with_a_city_is_not_a_twin_of_a_row_without_one(
+    env, capsys
+):
     root, pages, fetched = env
     t = Tracker(root / "Job_Tracker.xlsx")
-    t.add_row({"Job URL": "https://x.example/1", "Status": "Found", "Company": "Harborline Freight", "Job Title": "Operations Analyst",
-               "Location": "Berlin"})
-    t.add_row({"Job URL": "https://x.example/2", "Status": "Found", "Company": "Other Co", "Job Title": "Operations Analyst"})
+    t.add_row(
+        {
+            "Job URL": "https://x.example/1",
+            "Status": "Found",
+            "Company": "Harborline Freight",
+            "Job Title": "Operations Analyst",
+            "Location": "Berlin",
+        }
+    )
+    t.add_row(
+        {"Job URL": "https://x.example/2", "Status": "Found", "Company": "Other Co", "Job Title": "Operations Analyst"}
+    )
     t.save()
     pages[URL] = page(ld=ldjson(city=""))
     pages[URL2] = page(ld=ldjson(company="Other Co", city="Hamburg"))
     assert add(root, URL, URL2) == 0
     out = capsys.readouterr().out
-    assert f"already known: {URL}: same company, title and city as Harborline Freight - Operations Analyst, sheet row 2" in out
+    assert (
+        f"already known: {URL}: same company, title and city as Harborline Freight - Operations Analyst, sheet row 2"
+        in out
+    )
     assert "added: Other Co - Operations Analyst" in out
 
 
 # --------------------------------------------------------------------------- unreadable
 
 
-@pytest.mark.parametrize("html, why", [
-    (None, "the page could not be loaded"),
-    (page(ld="", title="Sign in", body="Sign in to see this job and who you know there. Join now to see the full description. " * 3), "a sign-in, script or cookie wall"),
-    ("<html><body><div id=app></div><noscript>You need to enable JavaScript to run this app.</noscript></body></html>", "the text is empty"),
-    (page(ld=ldjson(description="Great job. Apply now.")), "empty or too short"),
-    (page(ld=ldjson(description="")), "empty or too short"),
-    (page(ld=ldjson().replace('"description"', '"x-description"'), title="Sign in",
-          body="Sign in to see this job and who you know there. Join now to see the full description. " * 3),
-     "a sign-in, script or cookie wall"),
-])
+@pytest.mark.parametrize(
+    "html, why",
+    [
+        (None, "the page could not be loaded"),
+        (
+            page(
+                ld="",
+                title="Sign in",
+                body="Sign in to see this job and who you know there. Join now to see the full description. " * 3,
+            ),
+            "a sign-in, script or cookie wall",
+        ),
+        (
+            "<html><body><div id=app></div><noscript>You need to enable JavaScript to run this app.</noscript></body></html>",
+            "the text is empty",
+        ),
+        (page(ld=ldjson(description="Great job. Apply now.")), "empty or too short"),
+        (page(ld=ldjson(description="")), "empty or too short"),
+        (
+            page(
+                ld=ldjson().replace('"description"', '"x-description"'),
+                title="Sign in",
+                body="Sign in to see this job and who you know there. Join now to see the full description. " * 3,
+            ),
+            "a sign-in, script or cookie wall",
+        ),
+    ],
+)
 def test_an_unreadable_page_creates_no_row_and_no_folder(env, capsys, html, why):
     root, pages, fetched = env
     if html is not None:
@@ -234,7 +303,10 @@ def test_an_error_status_a_sign_in_redirect_and_a_pdf_are_unreadable(monkeypatch
     class Response(io.BytesIO):
         def __init__(self, final, kind, body=b"x"):
             super().__init__(body)
-            self.final, self.headers = final, type("H", (), {"get_content_type": lambda s: kind, "get_content_charset": lambda s: None})()
+            self.final, self.headers = (
+                final,
+                type("H", (), {"get_content_type": lambda s: kind, "get_content_charset": lambda s: None})(),
+            )
 
         def geturl(self):
             return self.final
@@ -250,6 +322,7 @@ def test_an_error_status_a_sign_in_redirect_and_a_pdf_are_unreadable(monkeypatch
             if isinstance(response, Exception):
                 raise response
             return response
+
         monkeypatch.setattr(urllib.request, "urlopen", urlopen)
 
     serve(urllib.error.HTTPError(URL, 403, "Forbidden", {}, None))
@@ -280,8 +353,15 @@ def configure(root, **search):
 
 def test_no_search_filter_drops_a_posting_the_candidate_chose(env, capsys):
     root, pages, fetched = env
-    search = configure(root, title_filter="strict", search_query=["Operations Analyst"], filter_title_terms=["sales"],
-                       exclude_seniority_level=["senior"], employment_types=["fulltime"], recency_days=1)
+    search = configure(
+        root,
+        title_filter="strict",
+        search_query=["Operations Analyst"],
+        filter_title_terms=["sales"],
+        exclude_seniority_level=["senior"],
+        employment_types=["fulltime"],
+        recency_days=1,
+    )
     pages[URL] = page(ld=ldjson(title="Senior Sales Chef", datePosted="2019-01-01", employmentType=["CONTRACTOR"]))
     assert add(root, URL, search=search) == 0
     assert "added: Harborline Freight - Senior Sales Chef" in capsys.readouterr().out
@@ -294,7 +374,10 @@ def test_an_excluded_company_is_added_with_one_warning(env, capsys):
     pages[URL] = page(ld=ldjson())
     assert add(root, URL, search=search) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == "WARNING Harborline Freight matches exclude_companies entry 'Harborline'; added anyway, you chose this job"
+    assert (
+        out[0]
+        == "WARNING Harborline Freight matches exclude_companies entry 'Harborline'; added anyway, you chose this job"
+    )
     assert out[1].startswith("added:") and [r["Status"] for r in rows(root)] == ["Found"] and len(folders(root)) == 1
 
 
@@ -302,14 +385,21 @@ def test_an_excluded_company_is_added_with_one_warning(env, capsys):
 
 
 def run_main(root, *args):
-    return subprocess.run([sys.executable, str(SCRIPTS / "add_job.py"), *args], capture_output=True, text=True,
-                          env={**os.environ, "OHMYJOB_WORKSPACE": str(root)})
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / "add_job.py"), *args],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "OHMYJOB_WORKSPACE": str(root)},
+    )
 
 
-@pytest.mark.parametrize("name, text", [
-    ("ohmyjob.json", None),
-    ("Profile.md", "OHMYJOB-TEMPLATE: mock data\n# Fit Preferences\n"),
-])
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("ohmyjob.json", None),
+        ("Profile.md", "OHMYJOB-TEMPLATE: mock data\n# Fit Preferences\n"),
+    ],
+)
 def test_mock_guard_refuses_with_one_fatal_line_naming_the_file(env, name, text):
     root, pages, fetched = env
     if text is None:
@@ -331,7 +421,11 @@ def test_no_address_is_a_usage_error(env):
 
 def test_a_value_that_is_no_web_address_is_unreadable(env, capsys):
     root, pages, fetched = env
-    assert add(root, "ftp://files.example/job.txt") == 2 and "not a web address" in capsys.readouterr().out and fetched == []
+    assert (
+        add(root, "ftp://files.example/job.txt") == 2
+        and "not a web address" in capsys.readouterr().out
+        and fetched == []
+    )
 
 
 def test_the_tracker_open_in_excel_stops_the_run_after_job_md_was_written(env):
@@ -367,7 +461,9 @@ def test_prep_start_pairs_the_folder_with_its_row_and_queues_it_for_screening(en
     start = json.loads(sub(root, "pj.py", "start", code="import sys, pj; pj.main(sys.argv[1:])"))
     assert (start["screen"], start["build"]) == (1, 0)
     (after,) = rows(root)
-    assert after["Status"] == "Found" and after["_key"] == row["_key"] and len(rows(root)) == 1  # no row made, none deleted
+    assert (
+        after["Status"] == "Found" and after["_key"] == row["_key"] and len(rows(root)) == 1
+    )  # no row made, none deleted
     assert folders(root) == [name]
 
 
@@ -384,9 +480,15 @@ def test_apply_start_queues_an_added_job_like_a_scraped_one(env):
 def test_reconcile_pairs_the_added_folder_with_its_row(env):
     root, name, row = added_job(env)
     t = Tracker(root / "Job_Tracker.xlsx")
-    t.set_cell(1, "Status", "Pending Review")  # seeded directly: Found -> Pending Review is not a legal step, and this tests reconcile
+    t.set_cell(
+        1, "Status", "Pending Review"
+    )  # seeded directly: Found -> Pending Review is not a legal step, and this tests reconcile
     t.save()
     (root / "Applications" / name).rename(root / "Pending-Review" / name)
     out = sub(root, "reconcile.py", "--apply")
-    assert "Pending Review -> Submitted" in out and "Unresolved folders: 0" in out and "Invariant: 1 Submitted rows == 1" in out
+    assert (
+        "Pending Review -> Submitted" in out
+        and "Unresolved folders: 0" in out
+        and "Invariant: 1 Submitted rows == 1" in out
+    )
     assert [r["Status"] for r in rows(root)] == ["Submitted"] and (root / "Submitted" / name / "job.md").exists()

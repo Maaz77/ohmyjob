@@ -1,4 +1,5 @@
 """Title matching (plan 7.7): Unicode tokens, lemmas per language, aliases, the software preset."""
+
 import json
 from unittest import mock
 from pathlib import Path
@@ -49,7 +50,9 @@ def test_aliases_work_on_both_sides_and_title_only_aliases_one_way():
     assert matcher(["Ops Analyst"], preset=False, title_aliases={"ops": "operations"}).matches("Operations Analyst")
     one_way = matcher(["Project Coordinator"], preset=False, title_only_aliases={"manager": "coordinator"})
     assert one_way.matches("Project Manager")
-    assert not matcher(["Project Manager"], preset=False, title_only_aliases={"manager": "coordinator"}).matches("Project Coordinator")
+    assert not matcher(["Project Manager"], preset=False, title_only_aliases={"manager": "coordinator"}).matches(
+        "Project Coordinator"
+    )
 
 
 def test_alias_table_cannot_explode():

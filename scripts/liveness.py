@@ -25,6 +25,7 @@ address is fetched once); nothing is kept between runs.
 
 Set OHMYJOB_NO_LIVENESS=1 to turn the check off (the tests do, so that no test asks a real site).
 """
+
 from __future__ import annotations
 
 import ipaddress
@@ -39,11 +40,11 @@ from urllib.parse import parse_qsl, urlsplit
 from job_key import is_linkedin_url
 
 KILL_SWITCH = "OHMYJOB_NO_LIVENESS"
-TIMEOUT_SECONDS = 8          # one request
-DEADLINE_SECONDS = 40        # the whole check; the masters run `start` through a Bash call that times out at 2 minutes
-PAUSE_SECONDS = 1.0          # between two calls to one host
+TIMEOUT_SECONDS = 8  # one request
+DEADLINE_SECONDS = 40  # the whole check; the masters run `start` through a Bash call that times out at 2 minutes
+PAUSE_SECONDS = 1.0  # between two calls to one host
 PAUSE_LINKEDIN_SECONDS = 1.5  # LinkedIn rate-limits
-STOP_AFTER = 3               # refusals in a row, then the host is left alone for the rest of the call
+STOP_AFTER = 3  # refusals in a row, then the host is left alone for the rest of the call
 MAX_HOSTS_AT_ONCE = 6
 MAX_BODY_BYTES = 400_000
 
@@ -58,7 +59,7 @@ CLOSED_TEXT = {
 
 class Reply(NamedTuple):
     status: int
-    url: str   # the address after redirects
+    url: str  # the address after redirects
     body: str
 
 
@@ -76,7 +77,8 @@ def note(code: str, today: str) -> str:
 
 _WALL_PATH_RE = re.compile(r"/(auth-?wall|log-?in|sign-?in|sign-?up|uas/login|checkpoint|sso)(/|$)")
 _LINKEDIN_BANNER_RE = re.compile(
-    r"<[a-z0-9]+\b[^>]*\bclass=\"[^\"]*\bclosed-job__flavor[\w-]*[^\"]*\"[^>]*>\s*([^<]{0,200})", re.I)
+    r"<[a-z0-9]+\b[^>]*\bclass=\"[^\"]*\bclosed-job__flavor[\w-]*[^\"]*\"[^>]*>\s*([^<]{0,200})", re.I
+)
 _LINKEDIN_PHRASE_RE = re.compile(r"no longer accepting applications", re.I)  # matched at the START of the banner's text
 _LEVER_POSTING_RE = re.compile(r"^/[^/]+/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(/|$)", re.I)
 _GREENHOUSE_POSTING_RE = re.compile(r"/jobs/\d+(/|$)")
@@ -115,17 +117,24 @@ def classify(url: str, reply: Reply) -> Verdict:
         return Verdict("closed", "http-404-lever")
     if status != 200:
         return Verdict("unknown", f"http-{status}")
-    if (_registrable(host) == "greenhouse.io" and _GREENHOUSE_POSTING_RE.search(urlsplit(url).path)
-            and not _GREENHOUSE_POSTING_RE.search(final.path) and ("error", "true") in parse_qsl(final.query)):
+    if (
+        _registrable(host) == "greenhouse.io"
+        and _GREENHOUSE_POSTING_RE.search(urlsplit(url).path)
+        and not _GREENHOUSE_POSTING_RE.search(final.path)
+        and ("error", "true") in parse_qsl(final.query)
+    ):
         return Verdict("closed", "greenhouse-closed-redirect")
     return Verdict("open", "ok")
 
 
 # --------------------------------------------------------------------------- fetch
 
+
 def fetch(url: str) -> Reply:
     """GET with the scraper's own session and headers (JobSpy's LinkedIn ones). Raises on a network error."""
-    from jobspy.linkedin.constant import headers  # lazy: importing JobSpy takes a moment, a run without a check skips it
+    from jobspy.linkedin.constant import (
+        headers,
+    )  # lazy: importing JobSpy takes a moment, a run without a check skips it
     from jobspy.util import RequestsRotating
 
     with RequestsRotating(clear_cookies=True) as session:
@@ -199,7 +208,9 @@ def check(jobs: Iterable[tuple[str, str]]) -> dict[str, Verdict]:
         stop_at = time.monotonic() + DEADLINE_SECONDS
         if hosts:
             with ThreadPoolExecutor(max_workers=min(MAX_HOSTS_AT_ONCE, len(hosts))) as pool:
-                for done in pool.map(lambda h: _run_host(is_linkedin_url(f"https://{h[0]}/"), h[1], stop_at), hosts.items()):
+                for done in pool.map(
+                    lambda h: _run_host(is_linkedin_url(f"https://{h[0]}/"), h[1], stop_at), hosts.items()
+                ):
                     out.update(done)
     except Exception:  # noqa: BLE001  (a check that cannot finish must not stop the run)
         pass

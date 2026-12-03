@@ -10,6 +10,7 @@ cannot be read, whose description is empty or only boilerplate, or whose company
 line per posting (`added`, `already known`, `unreadable`, `needs input`), `WARNING ...` lines, a `total:` line, and
 `FATAL: ...` (exit 1). Exit 2: the run finished but some posting was unreadable or needs input.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -40,8 +41,11 @@ USER_AGENT = "Mozilla/5.0 (compatible; ohmyjob add-job)"
 # ponytail: a word count and a few English wall phrases decide "boilerplate only"; a smarter test when a real page slips through.
 MIN_WORDS = 30  # fewer words than this is no posting
 WALL_WORDS = 200  # a fetched page with fewer words than this and a wall phrase is a wall, not a posting
-WALL_RE = re.compile(r"sign in|log in|enable javascript|javascript is (disabled|required)|captcha|verify you are human|"
-                     r"access denied|are you a robot|join now|accept (all )?cookies", re.I)
+WALL_RE = re.compile(
+    r"sign in|log in|enable javascript|javascript is (disabled|required)|captcha|verify you are human|"
+    r"access denied|are you a robot|join now|accept (all )?cookies",
+    re.I,
+)
 LOGIN_URL_RE = re.compile(r"/(login|log-in|signin|sign-in|authwall|uas/login|checkpoint)\b", re.I)
 
 
@@ -52,7 +56,24 @@ class Unreadable(Exception):
 # --------------------------------------------------------------------------- reading a page
 
 _SKIP_TAGS = {"script", "style", "noscript", "template", "svg", "nav", "header", "footer", "aside"}
-_BLOCK_TAGS = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6"}
+_BLOCK_TAGS = {
+    "p",
+    "div",
+    "br",
+    "li",
+    "ul",
+    "ol",
+    "tr",
+    "table",
+    "section",
+    "article",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+}
 
 
 class _Reader(HTMLParser):
@@ -128,7 +149,9 @@ def _location(posting: dict) -> str:
         if isinstance(address, dict):
             country = address.get("addressCountry")
             country = country.get("name") if isinstance(country, dict) else country
-            found = ", ".join(t for t in (_s(address.get("addressLocality")), _s(address.get("addressRegion")), _s(country)) if t)
+            found = ", ".join(
+                t for t in (_s(address.get("addressLocality")), _s(address.get("addressRegion")), _s(country)) if t
+            )
             if found:
                 return found
     return "Remote" if _s(posting.get("jobLocationType")).upper() == "TELECOMMUTE" else ""
@@ -141,8 +164,16 @@ def parse_page(markup: str) -> dict:
     wrongly. The description is the posting's own, else the visible text of the whole page.
     """
     reader = _read(markup)
-    found = {"company": "", "title": "", "location": "", "description": "", "posted": "", "employment": "",
-             "page_title": C.one_line(html.unescape(reader.title)), "from_posting": False}
+    found = {
+        "company": "",
+        "title": "",
+        "location": "",
+        "description": "",
+        "posted": "",
+        "employment": "",
+        "page_title": C.one_line(html.unescape(reader.title)),
+        "from_posting": False,
+    }
     for block in reader.ld:
         try:
             data = json.loads(block)
@@ -154,11 +185,20 @@ def parse_page(markup: str) -> dict:
             raw = html.unescape(raw) if isinstance(raw, str) and "&lt;" in raw else raw
             kinds = posting.get("employmentType")
             found.update(
-                company=_s(org.get("name") if isinstance(org, dict) else org), title=_s(posting.get("title")),
-                location=_location(posting), posted=_s(posting.get("datePosted"))[:10],
+                company=_s(org.get("name") if isinstance(org, dict) else org),
+                title=_s(posting.get("title")),
+                location=_location(posting),
+                posted=_s(posting.get("datePosted"))[:10],
                 description=_read(raw).text() if isinstance(raw, str) else "",
-                employment=C.employment_label(",".join(t.lower().replace("_", "") for t in (kinds if isinstance(kinds, list) else [kinds]) if isinstance(t, str))),
-                from_posting=True)
+                employment=C.employment_label(
+                    ",".join(
+                        t.lower().replace("_", "")
+                        for t in (kinds if isinstance(kinds, list) else [kinds])
+                        if isinstance(t, str)
+                    )
+                ),
+                from_posting=True,
+            )
             break
         if found["from_posting"]:
             break
@@ -171,8 +211,9 @@ def parse_page(markup: str) -> dict:
 def fetch(url: str) -> str:
     """The HTML of a page. Raises Unreadable (with the reason) for a network error, an error status, a redirect to a
     sign-in page or an answer that is not a web page."""
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml",
-                                                   "Accept-Language": "en"})
+    request = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en"}
+    )
     try:
         with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT) as response:
             final, kind = response.geturl(), response.headers.get_content_type()
@@ -204,6 +245,7 @@ def thin_reason(text: str, fetched: bool) -> Optional[str]:
 
 # --------------------------------------------------------------------------- the books
 
+
 def host_of(url: str) -> str:
     return (urlsplit(url).hostname or "").removeprefix("www.")
 
@@ -225,8 +267,10 @@ def twin_line(rows: list[dict], company: str, title: str, location: str) -> Opti
     for row in rows:
         old = C.twin_key(row["Company"], row["Job Title"], row["Location"])
         if C.is_twin(new, old) and (not new[2] or new[2] == old[2]):
-            return (f"same company, title and city as {row['Company'] or '?'} - {row['Job Title'] or '?'}, "
-                    f"sheet row {row['_index'] + 1}, status {row['Status']}")
+            return (
+                f"same company, title and city as {row['Company'] or '?'} - {row['Job Title'] or '?'}, "
+                f"sheet row {row['_index'] + 1}, status {row['Status']}"
+            )
     return None
 
 
@@ -251,11 +295,22 @@ def resolve(url: str, rows: list[dict], folders: set[str]) -> tuple[str, str, Op
         missing = " and ".join(n for n, v in (("company", page["company"]), ("title", page["title"])) if not v)
         hint = f' (the page is titled "{page["page_title"]}")' if page["page_title"] else ""
         return "needs input", f"the {missing} could not be told with confidence{hint}; ask the candidate", None
-    return "ready", "", {
-        "key": key, "url": url, "apply_url": "", "title": page["title"], "company": page["company"],
-        "location": page["location"], "posted": page["posted"], "employment": page["employment"],
-        "description": page["description"], "source": f"Added by hand ({host_of(url)})",
-    }
+    return (
+        "ready",
+        "",
+        {
+            "key": key,
+            "url": url,
+            "apply_url": "",
+            "title": page["title"],
+            "company": page["company"],
+            "location": page["location"],
+            "posted": page["posted"],
+            "employment": page["employment"],
+            "description": page["description"],
+            "source": f"Added by hand ({host_of(url)})",
+        },
+    )
 
 
 def run(root: Path, postings: list[str], search: dict) -> int:
@@ -274,7 +329,9 @@ def run(root: Path, postings: list[str], search: dict) -> int:
     counts = {"added": 0, "already known": 0, "unreadable": 0, "needs input": 0}
     for item, (kind, message, job) in zip(postings, results):
         if job is not None:
-            message = known_line(rows, folders, job["key"]) or twin_line(rows, job["company"], job["title"], job["location"])
+            message = known_line(rows, folders, job["key"]) or twin_line(
+                rows, job["company"], job["title"], job["location"]
+            )
             kind = "already known" if message else "ready"
         if kind == "ready":
             folder = root / "Applications" / C.folder_name(job["key"], job["company"], job["title"])
@@ -289,13 +346,32 @@ def run(root: Path, postings: list[str], search: dict) -> int:
             except BaseException:
                 shutil.rmtree(folder, ignore_errors=True)  # an empty folder would make the id known for good
                 raise
-            index = tracker.add_row({"Job URL": job["url"], "Company": job["company"], "Job Title": job["title"],
-                                     "Date Found": found, "Location": job["location"], "Source": job["source"],
-                                     "Status": "Found", "Notes": "Added by hand with /ohmyjob:add-job"})
-            rows.append({"_key": job["key"], "_index": index, "Company": job["company"], "Job Title": job["title"],
-                         "Location": job["location"], "Status": "Found"})
+            index = tracker.add_row(
+                {
+                    "Job URL": job["url"],
+                    "Company": job["company"],
+                    "Job Title": job["title"],
+                    "Date Found": found,
+                    "Location": job["location"],
+                    "Source": job["source"],
+                    "Status": "Found",
+                    "Notes": "Added by hand with /ohmyjob:add-job",
+                }
+            )
+            rows.append(
+                {
+                    "_key": job["key"],
+                    "_index": index,
+                    "Company": job["company"],
+                    "Job Title": job["title"],
+                    "Location": job["location"],
+                    "Status": "Found",
+                }
+            )
             if (entry := C.find_excluded_company_match(job["company"], search["exclude_companies"])) is not None:
-                warnings.append(f"WARNING {job['company']} matches exclude_companies entry '{entry}'; added anyway, you chose this job")
+                warnings.append(
+                    f"WARNING {job['company']} matches exclude_companies entry '{entry}'; added anyway, you chose this job"
+                )
             lines.append(f"added: {job['company']} - {job['title']} ({folder.name})")
             counts["added"] += 1
             continue
@@ -305,11 +381,16 @@ def run(root: Path, postings: list[str], search: dict) -> int:
         if counts["added"]:
             tracker.save()
     except TrackerError as exc:
-        raise Stop(f"{exc} The {counts['added']} new folders are in Applications/; /ohmyjob:prep-jobs adds their rows at Found.") from exc
+        raise Stop(
+            f"{exc} The {counts['added']} new folders are in Applications/; /ohmyjob:prep-jobs adds their rows at Found."
+        ) from exc
     for text in warnings + lines:
         say(text)
-    say("total: " + ", ".join(f"{n} {name.replace('needs', 'need')}" for name, n in counts.items())
-        + ("; run /ohmyjob:prep-jobs" if counts["added"] else ""))
+    say(
+        "total: "
+        + ", ".join(f"{n} {name.replace('needs', 'need')}" for name, n in counts.items())
+        + ("; run /ohmyjob:prep-jobs" if counts["added"] else "")
+    )
     return EXIT_SOME_LEFT if counts["unreadable"] or counts["needs input"] else EXIT_OK
 
 
@@ -321,8 +402,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         root = W.find_root()
         template = W.template_files(root)
         if template:  # mock values must not become tracked jobs
-            raise Stop(f"{template[0].name} still has the template marker ({W.TEMPLATE_MARKER}): replace the mock data with "
-                       "yours and delete the marker line (the `_template` line in ohmyjob.json), then run again")
+            raise Stop(
+                f"{template[0].name} still has the template marker ({W.TEMPLATE_MARKER}): replace the mock data with "
+                "yours and delete the marker line (the `_template` line in ohmyjob.json), then run again"
+            )
         return run(root, [normalize(u) for u in args.urls], W.load_config(root)["search"])
     except (W.WorkspaceError, Stop) as exc:
         say(f"FATAL: {exc}")

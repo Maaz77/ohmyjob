@@ -9,6 +9,7 @@ A folder goes only when it sits in Applications/ and its leading id is the job_k
 Default is a dry run with a plan digest; `--apply --expect <digest>` copies Job_Tracker.xlsx to .ohmyjob/backup/Job_Tracker-<UTC>.pre-undo.xlsx (the next reconcile --apply deletes it),
 then writes the tracker and deletes the folders. Exit codes: 0 done / dry run, 3 fatal.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -43,21 +44,32 @@ def plan(tracker: Tracker, prefix: Optional[str]):
     remove = [r for r in run if str(r["Status"] or "").strip() in UNDOABLE]
     keep = [r for r in run if r not in remove]
     keys = {r["_key"] for r in remove} - {r["_key"] for r in keep}  # an id shared with a kept row keeps its folder
-    folders = sorted(p for p in W.APPLICATIONS.iterdir()
-                     if p.is_dir() and (m := FOLDER_ID_RE.match(p.name)) and m.group(1) in keys) if W.APPLICATIONS.is_dir() else []
+    folders = (
+        sorted(
+            p
+            for p in W.APPLICATIONS.iterdir()
+            if p.is_dir() and (m := FOLDER_ID_RE.match(p.name)) and m.group(1) in keys
+        )
+        if W.APPLICATIONS.is_dir()
+        else []
+    )
     return prefix, remove, keep, folders
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="undo-find-jobs")
-    parser.add_argument("run", nargs="?", help="Date Found prefix: YYYY-MM-DD or 'YYYY-MM-DD HH:MM' (default: newest date)")
+    parser.add_argument(
+        "run", nargs="?", help="Date Found prefix: YYYY-MM-DD or 'YYYY-MM-DD HH:MM' (default: newest date)"
+    )
     parser.add_argument("--apply", action="store_true", help="back up, remove the rows, delete the folders")
     parser.add_argument("--expect", metavar="DIGEST", help="with --apply: refuse when the plan digest differs")
     args = parser.parse_args(argv)
     try:
         tracker = Tracker(W.TRACKER)
         prefix, remove, keep, folders = plan(tracker, args.run)
-        digest = hashlib.sha256("\n".join([prefix, *(str(r["_index"]) + r["_key"] for r in remove), *(p.name for p in folders)]).encode()).hexdigest()[:12]
+        digest = hashlib.sha256(
+            "\n".join([prefix, *(str(r["_index"]) + r["_key"] for r in remove), *(p.name for p in folders)]).encode()
+        ).hexdigest()[:12]
         if args.apply:
             if args.expect != digest:
                 fatal(f"--apply needs --expect <digest> from the dry run (now {digest}); the plan may have changed.")

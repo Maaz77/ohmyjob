@@ -4,6 +4,7 @@ Scripts read their paths at import, so every command runs in a subprocess that i
 `workspace` fixture. The workers are simulated by calling the hooks with the payloads Claude Code sends. The compile is
 a fake (PJ_COMPILE_CMD), or a fake resume_build module put first on the path (the real one needs lualatex).
 """
+
 from __future__ import annotations
 
 import importlib
@@ -24,7 +25,16 @@ SCRIPTS = REPO / "scripts"
 
 
 BUILDER = "ohmyjob:resume-worker"
-LOW = {"junk": False, "agency": False, "score": 4, "dealbreaker": None, "matched_resume": None, "why": [], "gaps": [], "note": "Low fit"}
+LOW = {
+    "junk": False,
+    "agency": False,
+    "score": 4,
+    "dealbreaker": None,
+    "matched_resume": None,
+    "why": [],
+    "gaps": [],
+    "note": "Low fit",
+}
 ALLOW = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}
 
 
@@ -85,7 +95,9 @@ def test_screen_brief_puts_the_fit_preferences_first(pe):
     pe.pj("start")
     [(job, brief)] = pe.workers(pe.pj("assign-screen"))
     text = Path(brief).read_text(encoding="utf-8")
-    prefs = (pe.root / "Profile.md").read_text(encoding="utf-8").split("# Fit Preferences", 1)[1].split("# Resume", 1)[0]
+    prefs = (
+        (pe.root / "Profile.md").read_text(encoding="utf-8").split("# Fit Preferences", 1)[1].split("# Resume", 1)[0]
+    )
     head = text.split("## Profile.md (full text)", 1)[0]
     assert "CANDIDATE FIT PREFERENCES" in head and prefs.strip() in head
     assert "Seniority / experience level" in head and "Dealbreakers" in head
@@ -158,7 +170,9 @@ def test_worker_time_limit_counts_from_the_first_guarded_call(pe):
     pe.bind(SCREEN, "s1", brief)
     state = json.loads((pe.run_dir() / "state.json").read_text())
     assert "started_at" in state["jobs"][job]
-    pe.edit_state(lambda st: st["jobs"][job].update(started_at=st["jobs"][job]["started_at"] - aa_lib.WORKER_SECONDS - 1))
+    pe.edit_state(
+        lambda st: st["jobs"][job].update(started_at=st["jobs"][job]["started_at"] - aa_lib.WORKER_SECONDS - 1)
+    )
     late = pe.guard(SCREEN, "s1", "Read", {"file_path": brief})
     assert late.returncode == 2 and "Time is up" in late.stderr
     # a job whose started_at is missing gets its clock at the next guarded call
@@ -201,28 +215,41 @@ def test_spoofed_text_in_tool_input_decides_nothing(pe):
 def test_non_prep_agent_runs_the_hooks_py_rules(pe, tmp_path):
     fake = tmp_path / "fakehooks"
     fake.mkdir()
-    (fake / "hooks.py").write_text("import sys\ndef main():\n    print('hooks.py', sys.argv[1], sys.stdin.read()[:20])\n")
+    (fake / "hooks.py").write_text(
+        "import sys\ndef main():\n    print('hooks.py', sys.argv[1], sys.stdin.read()[:20])\n"
+    )
     env = {**pe.env, "PYTHONPATH": f"{fake}{os.pathsep}{SCRIPTS}"}
     code = "import sys, pj_hooks; sys.argv = ['pj_hooks.py', sys.argv[1]]; pj_hooks.main()"
-    for payload in ({"tool_name": "mcp__claude-in-chrome__computer"},
-                    {"tool_name": "Read", "agent_type": "ohmyjob:application-worker"},
-                    {"tool_name": "Bash", "agent_type": "Explore", "tool_input": {"agent_type": SCREEN}}):
+    for payload in (
+        {"tool_name": "mcp__claude-in-chrome__computer"},
+        {"tool_name": "Read", "agent_type": "ohmyjob:application-worker"},
+        {"tool_name": "Bash", "agent_type": "Explore", "tool_input": {"agent_type": SCREEN}},
+    ):
         proc = pe.run(code, "guard", env=env, stdin=json.dumps({"cwd": str(pe.root), **payload}))
         assert proc.stdout.startswith("hooks.py guard"), (payload, proc.stdout, proc.stderr)
     # a prep agent is never handed over; outside a workspace nothing happens
-    proc = pe.run(code, "guard", env=env, stdin=json.dumps({"cwd": str(pe.root), "agent_type": MASTER, "tool_name": "Read"}))
+    proc = pe.run(
+        code, "guard", env=env, stdin=json.dumps({"cwd": str(pe.root), "agent_type": MASTER, "tool_name": "Read"})
+    )
     assert proc.returncode == 2 and "hooks.py" not in proc.stdout
     gone = {k: v for k, v in env.items() if k != "OHMYJOB_WORKSPACE"}
     proc = pe.run(code, "guard", env=gone, stdin=json.dumps({"cwd": "/", "agent_type": MASTER, "tool_name": "Read"}))
     assert (proc.returncode, proc.stdout) == (0, "")
 
 
-@pytest.mark.parametrize("stdin", [
-    "not json", "", "[1]", "null", "[" * 100_000,
-    {"agent_type": MASTER, "tool_name": "Agent", "tool_input": {"subagent_type": [1]}},
-    {"agent_type": SCREEN, "tool_name": "Read", "tool_input": {"file_path": "/a\x00b"}},
-    {"agent_type": SCREEN, "tool_name": "Read", "cwd": "/a\x00b"},
-])
+@pytest.mark.parametrize(
+    "stdin",
+    [
+        "not json",
+        "",
+        "[1]",
+        "null",
+        "[" * 100_000,
+        {"agent_type": MASTER, "tool_name": "Agent", "tool_input": {"subagent_type": [1]}},
+        {"agent_type": SCREEN, "tool_name": "Read", "tool_input": {"file_path": "/a\x00b"}},
+        {"agent_type": SCREEN, "tool_name": "Read", "cwd": "/a\x00b"},
+    ],
+)
 def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
     """A crash exits 1; only exit 2 is certain to block the call. Bad input must not depend on CLAUDE_PROJECT_DIR."""
     pe.folder("1001", "Acme", "Analyst")
@@ -230,8 +257,14 @@ def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
     if isinstance(stdin, dict):
         stdin = json.dumps({"cwd": str(pe.root), **stdin})
     env = {k: v for k, v in pe.env.items() if k != "CLAUDE_PROJECT_DIR"}
-    proc = subprocess.run([sys.executable, str(SCRIPTS / "pj_hooks.py"), "guard"], input=stdin,
-                          capture_output=True, text=True, env=env, cwd=pe.root)
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPTS / "pj_hooks.py"), "guard"],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=pe.root,
+    )
     assert proc.returncode == 2, proc.stderr
     assert "blocked" in proc.stderr and "Traceback" not in proc.stderr
 
@@ -240,8 +273,14 @@ def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
 def test_only_the_guard_turns_a_crash_into_a_block(pe, command):
     proc = pe.hook(command, {"cwd": "/a\x00b", "agent_type": SCREEN})
     assert proc.returncode == 1 and "Traceback" in proc.stderr
-    proc = subprocess.run([sys.executable, str(SCRIPTS / "pj_hooks.py"), command], input="not json",
-                          capture_output=True, text=True, env={**pe.env, "CLAUDE_PROJECT_DIR": ""}, cwd=pe.root)
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPTS / "pj_hooks.py"), command],
+        input="not json",
+        capture_output=True,
+        text=True,
+        env={**pe.env, "CLAUDE_PROJECT_DIR": ""},
+        cwd=pe.root,
+    )
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
 
 
@@ -258,16 +297,26 @@ def test_full_run(pe):
     h = pe.folder("1009", "Eta", "Analyst")
     (h / "Alex_Eta_Analyst.pdf").write_bytes(b"%PDF")  # already built: never touched
     i = pe.folder("1010", "Iota", "Analyst", score="7", resume="Nope.pdf")
-    for job_id, company, title, status in [("1001", "Acme", "Operations Analyst", "Found"), ("1002", "Beta", "Data Analyst", "Found"),
-                                           ("1003", "Gamma Staffing", "Planner", "Found"), ("1004", "Ghost", "Analyst", "Found"),
-                                           ("1007", "Acme", "Backend Planner", "Found"), ("1008", "Acme", "Backend Planner", "Found"),
-                                           ("1009", "Eta", "Analyst", "Found"), ("1010", "Iota", "Analyst", "Matched")]:
+    for job_id, company, title, status in [
+        ("1001", "Acme", "Operations Analyst", "Found"),
+        ("1002", "Beta", "Data Analyst", "Found"),
+        ("1003", "Gamma Staffing", "Planner", "Found"),
+        ("1004", "Ghost", "Analyst", "Found"),
+        ("1007", "Acme", "Backend Planner", "Found"),
+        ("1008", "Acme", "Backend Planner", "Found"),
+        ("1009", "Eta", "Analyst", "Found"),
+        ("1010", "Iota", "Analyst", "Matched"),
+    ]:
         pe.row(job_id, company, title, status)
 
     start = json.loads(pe.pj("start"))
     assert (start["screen"], start["build"]) == (5, 1)  # 1001 1002 1003 1005 1008 / 1010
     rows = pe.rows()
-    assert rows["1004"]["Status"] == "Deleted" and rows["1005"]["Status"] == "Found" and rows["1007"]["Status"] == "Deleted"
+    assert (
+        rows["1004"]["Status"] == "Deleted"
+        and rows["1005"]["Status"] == "Found"
+        and rows["1007"]["Status"] == "Deleted"
+    )
     assert "duplicate of job 1008" in rows["1007"]["Notes"]
     assert not g1.exists() and g2.exists() and h.exists() and rows["1009"]["Status"] == "Found"
 
@@ -282,15 +331,34 @@ def test_full_run(pe):
     assert pe.report(SCREEN, "s1001", {"job": "1001"}).returncode == 2  # bad report: retry
     ok = pe.report(SCREEN, "s1001", {"job": "1001", "score": 8, **MATCH})
     assert ok.returncode == 0, ok.stderr
-    assert "saved by the hook" in ok.stdout and json.loads(ok.stdout)["hookSpecificOutput"]["permissionDecision"] == "allow"
+    assert (
+        "saved by the hook" in ok.stdout
+        and json.loads(ok.stdout)["hookSpecificOutput"]["permissionDecision"] == "allow"
+    )
     bad = pe.report(SCREEN, "s1002", {"job": "1002"}, how="capture")  # capture asks for a fix too
     assert json.loads(bad.stdout)["decision"] == "block"
-    no_reason = pe.report(SCREEN, "s1002", {"job": "1002", **{**LOW, "junk": True, "score": None, "note": ""}}, how="capture")
+    no_reason = pe.report(
+        SCREEN, "s1002", {"job": "1002", **{**LOW, "junk": True, "score": None, "note": ""}}, how="capture"
+    )
     assert json.loads(no_reason.stdout)["decision"] == "block"  # a junk verdict needs its reason
-    assert pe.report(SCREEN, "s1002", {"job": "1002", **{**LOW, "junk": True, "score": None, "note": "Asks for a training fee"}},
-                     how="capture").returncode == 0
-    assert pe.report(SCREEN, "s1003", {"job": "1003", **{**LOW, "agency": True, "score": None, "note": "Skipped, recruiter"}},
-                     how="capture").returncode == 0
+    assert (
+        pe.report(
+            SCREEN,
+            "s1002",
+            {"job": "1002", **{**LOW, "junk": True, "score": None, "note": "Asks for a training fee"}},
+            how="capture",
+        ).returncode
+        == 0
+    )
+    assert (
+        pe.report(
+            SCREEN,
+            "s1003",
+            {"job": "1003", **{**LOW, "agency": True, "score": None, "note": "Skipped, recruiter"}},
+            how="capture",
+        ).returncode
+        == 0
+    )
     assert pe.report(SCREEN, "s1005", {"job": "1005", "score": 6, **MATCH}).returncode == 0
     nothing = pe.report(SCREEN, "s1008", None, how="capture")  # a null last_assistant_message
     assert (nothing.returncode, nothing.stdout) == (0, "")
@@ -310,7 +378,10 @@ def test_full_run(pe):
 
     # build wave: 1010 (earlier Matched, its resume yaml is missing: a blocker), 1001 and 1005 (screened in now)
     out = json.loads(pe.pj("assign-build"))
-    jobs = {re.match(r"job=(\d+)", w["prompt"]).group(1): re.search(r"brief=(.+)$", w["prompt"]).group(1) for w in out["workers"]}
+    jobs = {
+        re.match(r"job=(\d+)", w["prompt"]).group(1): re.search(r"brief=(.+)$", w["prompt"]).group(1)
+        for w in out["workers"]
+    }
     assert sorted(jobs) == ["1001", "1005"] and len(out["failed_without_worker"]) == 1
     assert out["subagent_type"] == BUILDER
     yaml_a = a / "Alex_Acme_Operations-Analyst.yaml"
@@ -329,17 +400,35 @@ def test_full_run(pe):
     original = yaml_a.read_text()
     yaml_a.write_text(original.replace("title: Operations Analyst", "title: Senior Operations Analyst", 1))
     assert "seniority word" in pe.pj("build", "1001")
-    yaml_a.write_text(original.replace("Excel, SQL, Power BI, forecasting, KPI design", "SQL, Excel, Power BI, forecasting, KPI design"))
+    yaml_a.write_text(
+        original.replace(
+            "Excel, SQL, Power BI, forecasting, KPI design", "SQL, Excel, Power BI, forecasting, KPI design"
+        )
+    )
     assert "OVERFLOW: 2 pages" in pe.pj("build", "1001", env={**pe.env, "FAKE_PAGES": "2"})
     assert "Builds used 2/4" in pe.pj("build", "1001", env={**pe.env, "FAKE_PAGES": "2"})
     assert pe.pj("build", "1001").startswith("OK: exactly 1 page")
     assert (a / "Alex_Acme_Operations-Analyst.pdf").exists()
-    built = {"job": "1001", "status": "built", "ground": None, "reason": "", "title": "Operations Analyst",
-             "edits_md": "- **Skills:** reordered the analysis row.", "ladder": "fit one page on the third build; nothing dropped"}
+    built = {
+        "job": "1001",
+        "status": "built",
+        "ground": None,
+        "reason": "",
+        "title": "Operations Analyst",
+        "edits_md": "- **Skills:** reordered the analysis row.",
+        "ladder": "fit one page on the third build; nothing dropped",
+    }
     assert pe.report(BUILDER, "r1001", built).returncode == 0
     yaml_e = e / "Alex_Delta_Chip-Designer.yaml"
-    reject = {"job": "1005", "status": "rejected", "ground": "wrong-discipline", "reason": "ASIC design role",
-              "title": "", "edits_md": "", "ladder": ""}
+    reject = {
+        "job": "1005",
+        "status": "rejected",
+        "ground": "wrong-discipline",
+        "reason": "ASIC design role",
+        "title": "",
+        "edits_md": "",
+        "ladder": "",
+    }
     yaml_e.write_text(yaml_e.read_text() + "\n")
     refused = pe.report(BUILDER, "r1005", reject, how="capture")  # capture refuses it too
     assert json.loads(refused.stdout)["decision"] == "block"
@@ -414,7 +503,9 @@ def test_a_source_pdf_that_cannot_be_read_is_a_blocker_not_a_crash(pe):
 
 def finish_screen(pe, job, brief, matched):
     pe.bind(SCREEN, f"s{job}", brief)
-    assert pe.report(SCREEN, f"s{job}", {"job": job, "score": 8, **{**MATCH, "matched_resume": matched}}).returncode == 0
+    assert (
+        pe.report(SCREEN, f"s{job}", {"job": job, "score": 8, **{**MATCH, "matched_resume": matched}}).returncode == 0
+    )
 
 
 def test_a_resume_worker_starts_while_other_screen_workers_still_run(pe):
@@ -430,7 +521,9 @@ def test_a_resume_worker_starts_while_other_screen_workers_still_run(pe):
     second = json.loads(pe.pj("next", env=env))["workers"]
     assert [w["subagent_type"] for w in second] == [BUILDER] and "job=1001" in second[0]["prompt"]
     state = json.loads((pe.run_dir() / "state.json").read_text())
-    assert sum(1 for j in state["jobs"].values() if j["assigned"] and not j["done"]) == 3  # 2 screens + 1 resume, 4 slots
+    assert (
+        sum(1 for j in state["jobs"].values() if j["assigned"] and not j["done"]) == 3
+    )  # 2 screens + 1 resume, 4 slots
 
 
 def test_a_ready_build_takes_the_free_slot_before_a_waiting_screen(pe):
@@ -496,7 +589,9 @@ def test_a_copy_of_each_template_goes_through_the_whole_prep_path(pe, template):
     pe.bind(BUILDER, "r1", brief)
     yaml_path = next((pe.root / "Applications").glob("1001_*/*.yaml"))
     assert pe.guard(BUILDER, "r1", "Edit", {"file_path": str(yaml_path)}).returncode == 0
-    assert pe.pj("build", job, env={**pe.env, "FAKE_PAGES": "2"}).startswith("OK: exactly 2 pages")  # checks pass unchanged
+    assert pe.pj("build", job, env={**pe.env, "FAKE_PAGES": "2"}).startswith(
+        "OK: exactly 2 pages"
+    )  # checks pass unchanged
     # the checks still bite: a frozen key, and (resume only) the introduction opening
     data = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
     data["address"] = "Elsewhere 1"
@@ -540,9 +635,11 @@ def test_stale_tracker_is_a_stop_not_an_overwrite(pe):
         pe.bind(SCREEN, f"s{job}", jobs[job])
         assert pe.report(SCREEN, f"s{job}", {"job": job, **LOW}).returncode == 0
     # another command changes the tracker between the load and the save of record
-    code = ("import sys, pj, tracker\nreal = tracker.Tracker.save\n"
-            "def save(self):\n    t = tracker.Tracker(self.path); t.set_cell(1, 'Notes', 'by hand'); real(t)\n    real(self)\n"
-            "tracker.Tracker.save = save\npj.main(['record'])\n")
+    code = (
+        "import sys, pj, tracker\nreal = tracker.Tracker.save\n"
+        "def save(self):\n    t = tracker.Tracker(self.path); t.set_cell(1, 'Notes', 'by hand'); real(t)\n    real(self)\n"
+        "tracker.Tracker.save = save\npj.main(['record'])\n"
+    )
     proc = pe.run(code)
     assert "FATAL" in proc.stdout and "changed on disk" in proc.stdout, (proc.stdout, proc.stderr)
     rows = pe.rows()
@@ -567,18 +664,38 @@ def test_end_prints_the_run_tokens(pe):
 
     def agent(agent_id: str, meta: dict, outputs: list[int], model: str) -> None:
         (sub / f"agent-{agent_id}.meta.json").write_text(json.dumps(meta))
-        lines = [{"type": "assistant", "message": {"id": "msg1", "model": model, "usage": {
-            "input_tokens": 2, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 50, "output_tokens": o}}}
-            for o in outputs]
+        lines = [
+            {
+                "type": "assistant",
+                "message": {
+                    "id": "msg1",
+                    "model": model,
+                    "usage": {
+                        "input_tokens": 2,
+                        "cache_creation_input_tokens": 100,
+                        "cache_read_input_tokens": 50,
+                        "output_tokens": o,
+                    },
+                },
+            }
+            for o in outputs
+        ]
         (sub / f"agent-{agent_id}.jsonl").write_text("\n".join(json.dumps(x) for x in lines))
 
     agent("m1", {"agentType": "ohmyjob:prep-master"}, [3], "claude-sonnet-5-5")
     agent("w1", {"agentType": "ohmyjob:screen-worker", "parentAgentId": "m1"}, [5, 9], "claude-haiku-5-5")
     agent("x1", {"agentType": "ohmyjob:screen-worker", "parentAgentId": "other-run"}, [1000], "claude-haiku-5-5")
     pe.pj("start")
-    pe.hook("guard", {"agent_type": MASTER, "agent_id": "m1", "tool_name": "Bash",
-                      "transcript_path": str(pe.root / "transcripts" / "sess.jsonl"),
-                      "tool_input": {"command": "ohmyjob prep end"}})
+    pe.hook(
+        "guard",
+        {
+            "agent_type": MASTER,
+            "agent_id": "m1",
+            "tool_name": "Bash",
+            "transcript_path": str(pe.root / "transcripts" / "sess.jsonl"),
+            "tool_input": {"command": "ohmyjob prep end"},
+        },
+    )
     out = pe.pj("end")
     assert re.search(r"Run cost ≈ \$0\.000 \(API-equivalent", out), out  # no job was screened: no screening line
     assert re.search(r"overhead\s+master\s+\$0\.000", out), out
@@ -688,8 +805,15 @@ def test_yaml_rules(pj, workspace):
 
 
 def test_senior_title_in_the_source_is_kept(pj):
-    src = {"title": "Senior Buyer", "introduction": "Senior Buyer with ten years.", "experience": [], "projects": [],
-           "skills": [], "interests": "no", "education_details": "no"}
+    src = {
+        "title": "Senior Buyer",
+        "introduction": "Senior Buyer with ten years.",
+        "experience": [],
+        "projects": [],
+        "skills": [],
+        "interests": "no",
+        "education_details": "no",
+    }
     assert pj.check_yaml(copy(src), src, False, "") == []
 
 
@@ -740,6 +864,7 @@ def test_grouped_roles(pj, workspace):
 
 def test_fill_is_idempotent(pj):
     import aa_lib
+
     md = job_md("https://www.linkedin.com/jobs/view/1", "A", "T")
     once = pj.fill_section(pj.fill_overview(md, "Match Score", "7"), r"Gaps\??", ["one"])
     assert pj.fill_section(pj.fill_overview(once, "Match Score", "7"), r"Gaps\??", ["one"]) == once
@@ -777,7 +902,9 @@ def test_the_stale_cutoff_counts_from_the_workers_start(pe):
     pe.pj("start")
     [(job, brief)] = pe.workers(pe.pj("next"))
     pe.bind(SCREEN, "s1", brief)  # started just now, but assigned long ago
-    pe.edit_state(lambda st: st["jobs"][job].update(assigned_at=st["jobs"][job]["assigned_at"] - aa_lib.STALE_SECONDS - 5))
+    pe.edit_state(
+        lambda st: st["jobs"][job].update(assigned_at=st["jobs"][job]["assigned_at"] - aa_lib.STALE_SECONDS - 5)
+    )
     pe.pj("next", env={**pe.env, "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "2"})
     state = json.loads((pe.run_dir() / "state.json").read_text())["jobs"][job]
     assert state["done"] is False and "outcome" not in state
@@ -794,13 +921,24 @@ def test_paths_must_be_absolute_and_inside_the_job(pe):
     read = lambda p: pe.guard(BUILDER, "r1", "Read", {"file_path": p}).returncode  # noqa: E731
     edit = lambda p: pe.guard(BUILDER, "r1", "Edit", {"file_path": p}).returncode  # noqa: E731
     assert read(str(yaml_path)) == 0 and edit(str(yaml_path)) == 0
-    assert read(str(folder / ".." / "1001_Acme_Analyst" / yaml_path.name)) == 0  # `..` that lands on the file is the file
+    assert (
+        read(str(folder / ".." / "1001_Acme_Analyst" / yaml_path.name)) == 0
+    )  # `..` that lands on the file is the file
     assert read(str(folder / ".." / ".." / "Profile.md")) == 2
     assert edit(str(folder / ".." / ".." / "Profile.md")) == 2
     # a relative path would resolve against the hook's folder, not the agent's: refused even when it names the file
     hook_dir_env = {**pe.env}
-    rel = pe.hook("guard", {"agent_type": BUILDER, "agent_id": "r1", "tool_name": "Edit", "cwd": str(folder),
-                            "tool_input": {"file_path": yaml_path.name}}, env=hook_dir_env)
+    rel = pe.hook(
+        "guard",
+        {
+            "agent_type": BUILDER,
+            "agent_id": "r1",
+            "tool_name": "Edit",
+            "cwd": str(folder),
+            "tool_input": {"file_path": yaml_path.name},
+        },
+        env=hook_dir_env,
+    )
     assert rel.returncode == 2 and "absolute" in rel.stderr
     link = pe.root / "Applications" / "link.yaml"  # a symlink to the secret is the secret
     link.symlink_to(pe.root / "Profile.md")
@@ -829,8 +967,15 @@ def test_the_compile_command_in_job_md_works_after_the_run(pe):
     [(job, brief)] = pe.workers(pe.pj("assign-build"))
     pe.bind(BUILDER, "r1", brief)
     assert pe.pj("build", job).startswith("OK")
-    built = {"job": job, "status": "built", "ground": None, "reason": "", "title": "Operations Analyst",
-             "edits_md": "- **Skills:** none.", "ladder": "nothing dropped"}
+    built = {
+        "job": job,
+        "status": "built",
+        "ground": None,
+        "reason": "",
+        "title": "Operations Analyst",
+        "edits_md": "- **Skills:** none.",
+        "ladder": "nothing dropped",
+    }
     assert pe.report(BUILDER, "r1", built).returncode == 0
     pe.pj("record")
     md = next((pe.root / "Applications").glob("1001_*/job.md")).read_text()
@@ -849,26 +994,42 @@ def test_resume_build_signature_is_the_one_pj_calls():
     assert list(params) == ["role_yaml", "out_pdf", "max_pages", "paper"]
     assert params["max_pages"].kind is inspect.Parameter.KEYWORD_ONLY and params["max_pages"].default is None
     assert params["paper"].kind is inspect.Parameter.KEYWORD_ONLY and params["paper"].default is None
-    assert callable(module.rendered_len) and isinstance(module.BULLET_BUDGET, int) and isinstance(module.SKILLS_BUDGET, int)
+    assert (
+        callable(module.rendered_len)
+        and isinstance(module.BULLET_BUDGET, int)
+        and isinstance(module.SKILLS_BUDGET, int)
+    )
 
 
 def test_real_hooks_py_denies_a_main_session_javascript_call(pe):
     proc = pe.hook("guard", {"tool_name": "mcp__claude-in-chrome__javascript_tool", "tool_input": {"text": "1"}})
     assert proc.returncode == 2 and proc.stderr.strip(), (proc.stdout, proc.stderr)
     # a spoofed prep agent_type inside tool_input changes nothing
-    proc = pe.hook("guard", {"tool_name": "mcp__claude-in-chrome__javascript_tool",
-                             "tool_input": {"agent_type": MASTER, "text": "1"}})
+    proc = pe.hook(
+        "guard",
+        {"tool_name": "mcp__claude-in-chrome__javascript_tool", "tool_input": {"agent_type": MASTER, "text": "1"}},
+    )
     assert proc.returncode == 2
 
 
 def test_a_fake_cwd_in_tool_input_does_not_pick_the_workspace(pe, tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    payload = {"cwd": str(elsewhere), "agent_type": MASTER, "tool_name": "Read",
-               "tool_input": {"cwd": str(pe.root), "file_path": "x"}}
+    payload = {
+        "cwd": str(elsewhere),
+        "agent_type": MASTER,
+        "tool_name": "Read",
+        "tool_input": {"cwd": str(pe.root), "file_path": "x"},
+    }
     env = {k: v for k, v in pe.env.items() if k != "CLAUDE_PROJECT_DIR"}  # OHMYJOB_WORKSPACE still names the workspace
-    proc = subprocess.run([sys.executable, str(SCRIPTS / "pj_hooks.py"), "guard"], input=json.dumps(payload),
-                          capture_output=True, text=True, env=env, cwd=elsewhere)
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPTS / "pj_hooks.py"), "guard"],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=elsewhere,
+    )
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
 
 
@@ -877,7 +1038,9 @@ def test_a_fake_cwd_in_tool_input_does_not_pick_the_workspace(pe, tmp_path):
 
 def test_the_mock_guard_refuses_while_profile_has_the_marker(pe):
     prof = pe.root / "Profile.md"
-    prof.write_text("<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->\n" + prof.read_text())
+    prof.write_text(
+        "<!-- OHMYJOB-TEMPLATE: replace the mock data with yours, then delete this line -->\n" + prof.read_text()
+    )
     out = pe.pj("start")
     assert out.count("\n") == 0 and out.startswith("FATAL") and "Profile.md" in out
     assert not (pe.root / ".ohmyjob" / "run" / "prep").exists()
@@ -901,9 +1064,11 @@ def test_catalog_lists_yaml_and_ready_made_resumes_but_never_templates(pe):
     assert "registered nurse" in text.lower() and "ten years of ward experience" in text
     assert "Operations analyst with six years" in text and "Template" not in text and "Marked" not in text
     # a tailorable resume is judged on its roles too, both yaml shapes (employer + roles, and role + company)
-    assert ("- experience: Senior Operations Analyst, Harborline Freight Group (2022 - Present) | "
-            "Operations Analyst, Harborline Freight Group (2020 - 2022) | "
-            "Supply Planning Analyst, Brightwater Foods (2018 - 2020)") in text
+    assert (
+        "- experience: Senior Operations Analyst, Harborline Freight Group (2022 - Present) | "
+        "Operations Analyst, Harborline Freight Group (2020 - 2022) | "
+        "Supply Planning Analyst, Brightwater Foods (2018 - 2020)"
+    ) in text
     [(job, brief)] = pe.workers(pe.pj("assign-screen"))
     body = Path(brief).read_text()
     assert "- Nurse-ICU.pdf (ready-made)" in body and f"- {OPS} (tailorable)" in body
@@ -911,9 +1076,16 @@ def test_catalog_lists_yaml_and_ready_made_resumes_but_never_templates(pe):
     pe.bind(SCREEN, "s1", brief)
     cat = str(pe.root / ".ohmyjob" / "catalog" / "catalog.md")
     assert pe.guard(SCREEN, "s1", "Read", {"file_path": cat}).returncode == 0
-    assert pe.guard(SCREEN, "s1", "Read", {"file_path": str(pe.root / "Default_Resume_Files" / "Nurse-ICU.pdf")}).returncode == 2
+    assert (
+        pe.guard(
+            SCREEN, "s1", "Read", {"file_path": str(pe.root / "Default_Resume_Files" / "Nurse-ICU.pdf")}
+        ).returncode
+        == 2
+    )
     assert pe.guard(MASTER, "m", "Read", {"file_path": cat}).returncode == 2
-    other = pe.hook("guard", {"agent_type": BUILDER, "agent_id": "r9", "tool_name": "Read", "tool_input": {"file_path": cat}})
+    other = pe.hook(
+        "guard", {"agent_type": BUILDER, "agent_id": "r9", "tool_name": "Read", "tool_input": {"file_path": cat}}
+    )
     assert other.returncode == 2
 
 
@@ -941,10 +1113,16 @@ def test_a_ready_made_match_is_copied_and_set_to_resume_built(pe):
     assert pe.pj("record").startswith("OK recorded: 1 Resume Built")
     row = pe.rows()[job]
     assert (row["Status"], row["Match Score"]) == ("Resume Built", 9)
-    assert (folder / "Alex_Acme_ICU-Nurse.pdf").read_bytes() == (pe.root / "Default_Resume_Files" / "Nurse-ICU.pdf").read_bytes()
+    assert (folder / "Alex_Acme_ICU-Nurse.pdf").read_bytes() == (
+        pe.root / "Default_Resume_Files" / "Nurse-ICU.pdf"
+    ).read_bytes()
     assert not list(folder.glob("*.yaml"))
     md = (folder / "job.md").read_text()
-    assert "- Matched Resume: Nurse-ICU.pdf" in md and "# Resume Preparation" in md and "Ready-made resume used as it is" in md
+    assert (
+        "- Matched Resume: Nurse-ICU.pdf" in md
+        and "# Resume Preparation" in md
+        and "Ready-made resume used as it is" in md
+    )
     assert json.loads(pe.pj("next")) == {"done": True}  # no build job, no resume-worker
     summary = pe.pj("end")
     assert "Resumes built: 1 (1 ready-made)" in summary and "Folder check OK" in summary
@@ -957,10 +1135,15 @@ def test_a_ready_made_copy_is_undone_when_the_tracker_is_stale(pe):
     pe.pj("start")
     [(job, brief)] = pe.workers(pe.pj("assign-screen"))
     pe.bind(SCREEN, "s1", brief)
-    assert pe.report(SCREEN, "s1", {"job": job, "score": 9, **{**MATCH, "matched_resume": "Nurse-ICU.pdf"}}).returncode == 0
-    code = ("import pj, tracker\nreal = tracker.Tracker.save\n"
-            "def save(self):\n    t = tracker.Tracker(self.path); t.set_cell(1, 'Notes', 'by hand'); real(t)\n    real(self)\n"
-            "tracker.Tracker.save = save\npj.main(['record'])\n")
+    assert (
+        pe.report(SCREEN, "s1", {"job": job, "score": 9, **{**MATCH, "matched_resume": "Nurse-ICU.pdf"}}).returncode
+        == 0
+    )
+    code = (
+        "import pj, tracker\nreal = tracker.Tracker.save\n"
+        "def save(self):\n    t = tracker.Tracker(self.path); t.set_cell(1, 'Notes', 'by hand'); real(t)\n    real(self)\n"
+        "tracker.Tracker.save = save\npj.main(['record'])\n"
+    )
     assert "FATAL" in pe.run(code).stdout
     assert not list(folder.glob("*.pdf")) and pe.rows()[job]["Status"] == "Found"
 
@@ -989,10 +1172,16 @@ def test_pdf_text_is_extracted_with_pypdf(pj, workspace):
 def test_header_and_education_are_frozen_in_the_one_file_yaml(pj, workspace):
     src = load(workspace, "Operations-Analyst")
     assert pj.check_yaml(copy(src), src, False, "") == []
-    for key, value in (("name", {"first": "Sam", "last": "Other"}), ("email", "sam@example.com"), ("phone", "1"),
-                       ("address", "Elsewhere 1"), ("linkedin", "sam"), ("sections", {"skills": "Other"}),
-                       ("education", [{"degree": "PhD", "school": "X", "location": "Y", "dates": "1", "details": []}]),
-                       ("education_details", "no")):
+    for key, value in (
+        ("name", {"first": "Sam", "last": "Other"}),
+        ("email", "sam@example.com"),
+        ("phone", "1"),
+        ("address", "Elsewhere 1"),
+        ("linkedin", "sam"),
+        ("sections", {"skills": "Other"}),
+        ("education", [{"degree": "PhD", "school": "X", "location": "Y", "dates": "1", "details": []}]),
+        ("education_details", "no"),
+    ):
         new = copy(src)
         new[key] = value
         assert any(f"'{key}' must stay unchanged" in e for e in pj.check_yaml(new, src, False, "")), key
@@ -1013,4 +1202,6 @@ def test_copies_of_the_mock_template_pdf_are_never_ready_made(pe):
     start = json.loads(pe.pj("start"))
     index = json.loads((pe.root / ".ohmyjob" / "catalog" / "index.json").read_text())
     assert index == {OPS: "tailorable", COORD: "tailorable", "Real.pdf": "ready-made"}
-    assert any("Nurse.pdf: skipped" in i for i in start["issues"]) and any("Mock-Name.pdf: skipped" in i for i in start["issues"])
+    assert any("Nurse.pdf: skipped" in i for i in start["issues"]) and any(
+        "Mock-Name.pdf: skipped" in i for i in start["issues"]
+    )

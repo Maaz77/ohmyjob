@@ -3,6 +3,7 @@
 The plugin ships five generic notes; the workspace's own ats/ folder holds the notes this user learned, and a note
 there replaces the plugin note with the same stem.
 """
+
 from __future__ import annotations
 
 import json
@@ -33,20 +34,25 @@ class AtsNotes(unittest.TestCase):
     def run_py(self, code: str, *args: str) -> str:
         env = {**os.environ, "OHMYJOB_WORKSPACE": str(self.root)}
         env.pop("CLAUDE_PROJECT_DIR", None)
-        proc = subprocess.run([sys.executable, "-c", code, str(SCRIPTS), *args],
-                              capture_output=True, text=True, env=env, cwd=self.root)
+        proc = subprocess.run(
+            [sys.executable, "-c", code, str(SCRIPTS), *args], capture_output=True, text=True, env=env, cwd=self.root
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout.strip()
 
     def notes(self) -> list[dict]:
-        return json.loads(self.run_py("import json, sys; sys.path.insert(0, sys.argv[1])\n"
-                                      "import aa_lib as L\n"
-                                      "print(json.dumps(L.ats_notes()))"))
+        return json.loads(
+            self.run_py(
+                "import json, sys; sys.path.insert(0, sys.argv[1])\n"
+                "import aa_lib as L\n"
+                "print(json.dumps(L.ats_notes()))"
+            )
+        )
 
     def key(self, url: str) -> str:
-        return self.run_py("import sys; sys.path.insert(0, sys.argv[1])\n"
-                           "import aa_lib as L\n"
-                           "print(L.ats_key(sys.argv[2]))", url)
+        return self.run_py(
+            "import sys; sys.path.insert(0, sys.argv[1])\nimport aa_lib as L\nprint(L.ats_key(sys.argv[2]))", url
+        )
 
     def test_every_shipped_note_has_a_hosts_line_after_its_h1(self):
         for path in sorted(ATS.glob("*.md")):
@@ -65,7 +71,8 @@ class AtsNotes(unittest.TestCase):
     def test_a_workspace_note_replaces_the_plugin_note_of_the_same_stem(self):
         (self.user_ats / "workday.md").write_text(
             "# Workday (my own lessons)\nhosts: *.myworkdayjobs.com, workday.example\n\n- Learned thing.\n",
-            encoding="utf-8")
+            encoding="utf-8",
+        )
         notes = {n["key"]: n for n in self.notes()}
         self.assertEqual(notes["workday"]["title"], "Workday (my own lessons)")
         self.assertEqual(notes["workday"]["path"], str((self.user_ats / "workday.md").resolve()))
@@ -74,7 +81,8 @@ class AtsNotes(unittest.TestCase):
 
     def test_a_workspace_note_of_a_new_host_is_added(self):
         (self.user_ats / "jobs.lever.co.md").write_text(
-            "# Lever\nhosts: jobs.lever.co, *.lever.co\n\n- Learned thing.\n", encoding="utf-8")
+            "# Lever\nhosts: jobs.lever.co, *.lever.co\n\n- Learned thing.\n", encoding="utf-8"
+        )
         self.assertIn("jobs.lever.co", [n["key"] for n in self.notes()])
         self.assertEqual(self.key("https://jobs.lever.co/acme/1"), "jobs.lever.co")
 

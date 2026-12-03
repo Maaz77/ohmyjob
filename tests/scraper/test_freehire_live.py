@@ -85,5 +85,3 @@ def test_the_seniority_labels_in_the_data_are_the_ones_we_know():
     } - {None}
 
     assert seen <= set(fh.SENIORITY_LABELS), sorted(seen - set(fh.SENIORITY_LABELS))
-
-

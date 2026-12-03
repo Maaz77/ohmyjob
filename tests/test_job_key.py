@@ -3,6 +3,7 @@
 Folders and tracker rows already written carry these numbers: change an expected key only by changing the rule
 on purpose, and then migrate the folders and rows with it.
 """
+
 import re
 
 import pytest
@@ -95,7 +96,10 @@ def test_two_sites_with_the_same_number_in_their_path_stay_apart():
 
 
 def test_query_order_scheme_case_and_utm_do_not_change_the_key():
-    same = ("https://boards.example.com/jobs?a=1&b=2", "http://BOARDS.example.com/jobs/?b=2&a=1&utm_source=x&UTM_medium=y")
+    same = (
+        "https://boards.example.com/jobs?a=1&b=2",
+        "http://BOARDS.example.com/jobs/?b=2&a=1&utm_source=x&UTM_medium=y",
+    )
     assert job_key(same[0]) == job_key(same[1])
     assert job_key(same[0]) != job_key("https://boards.example.com/jobs?a=1&b=3")
 
@@ -128,13 +132,17 @@ def test_strip_tracking_removes_the_question_mark_when_nothing_is_left():
 
 @pytest.mark.parametrize("param", sorted(VOLATILE_PARAMS))
 def test_strip_tracking_drops_every_volatile_param(param):
-    assert strip_tracking(f"https://jobs.example.org/p/9?id=7&{param.upper()}=abc") == "https://jobs.example.org/p/9?id=7"
+    assert (
+        strip_tracking(f"https://jobs.example.org/p/9?id=7&{param.upper()}=abc") == "https://jobs.example.org/p/9?id=7"
+    )
 
 
 @pytest.mark.parametrize("param", sorted(LINKEDIN_PARAMS))
 def test_linkedin_only_params_are_dropped_on_linkedin_hosts_and_kept_elsewhere(param):
-    assert strip_tracking(f"https://www.linkedin.com/comm/jobs/view/1?id=7&{param.upper()}=abc") == \
-        "https://www.linkedin.com/comm/jobs/view/1?id=7"
+    assert (
+        strip_tracking(f"https://www.linkedin.com/comm/jobs/view/1?id=7&{param.upper()}=abc")
+        == "https://www.linkedin.com/comm/jobs/view/1?id=7"
+    )
     other = f"https://jobs.example.org/p?{param}=abc"
     assert strip_tracking(other) is other
 
@@ -145,13 +153,16 @@ def test_two_postings_that_differ_only_in_refid_are_not_one_job_on_another_site(
     assert one != two and job_key(one) != job_key(two)
 
 
-@pytest.mark.parametrize("url", [
-    "https://jobs.example.org/p/9",
-    "https://jobs.example.org/p/9?id=7&ref=abc",
-    "https://www.linkedin.com/jobs/view/4399000001",
-    "http://[bad",
-    "",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://jobs.example.org/p/9",
+        "https://jobs.example.org/p/9?id=7&ref=abc",
+        "https://www.linkedin.com/jobs/view/4399000001",
+        "http://[bad",
+        "",
+    ],
+)
 def test_strip_tracking_returns_an_address_with_nothing_to_remove_untouched(url):
     assert strip_tracking(url) is url
 

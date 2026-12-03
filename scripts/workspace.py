@@ -7,6 +7,7 @@ The path constants are computed once, at import, from find_root(). Outside a wor
 folder, so that importing never fails; find_root() and load_config() are the strict checks. Code that needs another
 workspace sets OHMYJOB_WORKSPACE and runs in a subprocess (or passes `root` to the functions that take one).
 """
+
 from __future__ import annotations
 
 import copy
@@ -124,7 +125,9 @@ QUESTIONS_FILE = STATE_DIR / "questions.json"
 REPORT_FILE = STATE_DIR / "last_report.txt"
 TRACES_DIR = STATE_DIR / "traces"  # ledger.jsonl and one trace per interesting job: what Dream learns from
 DREAM_DIR = STATE_DIR / "run" / "dream"  # the dream run's own folder (bundles, results, state)
-USER_ATS_DIR = ROOT / "ats"  # the notes this user learned (Dream writes them); a note here replaces the plugin's with the same stem
+USER_ATS_DIR = (
+    ROOT / "ats"
+)  # the notes this user learned (Dream writes them); a note here replaces the plugin's with the same stem
 
 # --------------------------------------------------------------------------- agents and guard commands
 
@@ -149,14 +152,17 @@ MASTER_WORKERS = {
 }
 
 # The only Bash commands the guards let an agent run (matched against the stripped command).
-PREP_MASTER_CMD_RE = re.compile(r"^ohmyjob prep (start( --ids [A-Za-z0-9,]+( [A-Za-z0-9,]+)*)?|next|record|end|assign-(screen|build)( --max \d+)?)$", re.ASCII)
+PREP_MASTER_CMD_RE = re.compile(
+    r"^ohmyjob prep (start( --ids [A-Za-z0-9,]+( [A-Za-z0-9,]+)*)?|next|record|end|assign-(screen|build)( --max \d+)?)$",
+    re.ASCII,
+)
 RESUME_BUILD_CMD_RE = re.compile(r"^ohmyjob prep build (\d+)$", re.ASCII)  # group 1: the job key
 # --selected takes one double-quoted list of job names: letters, digits, spaces and , . _ & + ( ) - only. No quote, $,
 # backtick, backslash, ! or ; can reach the shell from it. --top-k-match is a small whole number.
 SELECTED_TEXT_RE = r"[A-Za-z0-9 ,._&+()-]{1,300}"
 APPLICATION_MASTER_CMD_RE = re.compile(
     r"^ohmyjob apply (start( --continue)?"
-    rf'|start --top-k-match [1-9]\d{{0,3}}'
+    rf"|start --top-k-match [1-9]\d{{0,3}}"
     rf'|start --selected "{SELECTED_TEXT_RE}"'
     r"|preflight --tab \d+( --home-only)?|assign( --tabs \d+(,\d+)*)?( --continue)?"
     r"|next|retry-plan|finish|group-plan|cleanup-plan|end|adopt-plan|adopted)$",
@@ -233,32 +239,156 @@ def file_prefix(root: Optional[Path] = None) -> str:
 
 # The JobSpy 1.4.1 values (tests/test_workspace.py checks them against the installed package), plus freehire.
 JOBSPY_SOURCES = (
-    "linkedin", "indeed", "zip_recruiter", "glassdoor", "google", "bayt", "naukri", "bdjobs", "hellowork",
+    "linkedin",
+    "indeed",
+    "zip_recruiter",
+    "glassdoor",
+    "google",
+    "bayt",
+    "naukri",
+    "bdjobs",
+    "hellowork",
 )
 SOURCES = JOBSPY_SOURCES + ("freehire",)
 EMPLOYMENT_TYPES = (
-    "fulltime", "parttime", "contract", "temporary", "internship", "perdiem", "other", "volunteer",
+    "fulltime",
+    "parttime",
+    "contract",
+    "temporary",
+    "internship",
+    "perdiem",
+    "other",
+    "volunteer",
 )
 COUNTRIES = (
-    "argentina", "australia", "austria", "bahrain", "belgium", "brazil", "canada", "chile", "china",
-    "colombia", "costa rica", "czech republic", "denmark", "ecuador", "egypt", "finland", "france",
-    "germany", "greece", "hong kong", "hungary", "india", "indonesia", "ireland", "israel", "italy",
-    "japan", "kuwait", "luxembourg", "malaysia", "mexico", "morocco", "netherlands", "new zealand",
-    "nigeria", "norway", "oman", "pakistan", "panama", "peru", "philippines", "poland", "portugal", "qatar",
-    "romania", "saudi arabia", "singapore", "south africa", "south korea", "spain", "sweden", "switzerland",
-    "taiwan", "thailand", "türkiye", "ukraine", "united arab emirates", "uk", "usa", "uruguay", "venezuela",
+    "argentina",
+    "australia",
+    "austria",
+    "bahrain",
+    "belgium",
+    "brazil",
+    "canada",
+    "chile",
+    "china",
+    "colombia",
+    "costa rica",
+    "czech republic",
+    "denmark",
+    "ecuador",
+    "egypt",
+    "finland",
+    "france",
+    "germany",
+    "greece",
+    "hong kong",
+    "hungary",
+    "india",
+    "indonesia",
+    "ireland",
+    "israel",
+    "italy",
+    "japan",
+    "kuwait",
+    "luxembourg",
+    "malaysia",
+    "mexico",
+    "morocco",
+    "netherlands",
+    "new zealand",
+    "nigeria",
+    "norway",
+    "oman",
+    "pakistan",
+    "panama",
+    "peru",
+    "philippines",
+    "poland",
+    "portugal",
+    "qatar",
+    "romania",
+    "saudi arabia",
+    "singapore",
+    "south africa",
+    "south korea",
+    "spain",
+    "sweden",
+    "switzerland",
+    "taiwan",
+    "thailand",
+    "türkiye",
+    "ukraine",
+    "united arab emirates",
+    "uk",
+    "usa",
+    "uruguay",
+    "venezuela",
     "vietnam",
 )
 COUNTRY_ALIASES = {
-    "czechia": "czech republic", "turkey": "türkiye", "uae": "united arab emirates",
-    "united kingdom": "uk", "us": "usa", "united states": "usa",
+    "czechia": "czech republic",
+    "turkey": "türkiye",
+    "uae": "united arab emirates",
+    "united kingdom": "uk",
+    "us": "usa",
+    "united states": "usa",
 }
 # The languages simplemma 2.0 can lemmatize (tests/test_workspace.py checks the tuple against the installed package;
 # workspace.py itself stays standard-library only). Any other code fails in the middle of a scrape.
 LANGUAGES = (
-    "ar", "ast", "bg", "ca", "cs", "cy", "da", "de", "el", "en", "enm", "eo", "es", "et", "fa", "fi", "fr", "ga", "gd",
-    "gl", "grc", "gv", "hbs", "he", "hi", "hu", "hy", "id", "is", "it", "ka", "la", "lb", "lt", "lv", "mk", "ml", "ms",
-    "nb", "nl", "nn", "pl", "pt", "ro", "ru", "se", "sk", "sl", "sq", "sv", "sw", "tl", "tr", "uk",
+    "ar",
+    "ast",
+    "bg",
+    "ca",
+    "cs",
+    "cy",
+    "da",
+    "de",
+    "el",
+    "en",
+    "enm",
+    "eo",
+    "es",
+    "et",
+    "fa",
+    "fi",
+    "fr",
+    "ga",
+    "gd",
+    "gl",
+    "grc",
+    "gv",
+    "hbs",
+    "he",
+    "hi",
+    "hu",
+    "hy",
+    "id",
+    "is",
+    "it",
+    "ka",
+    "la",
+    "lb",
+    "lt",
+    "lv",
+    "mk",
+    "ml",
+    "ms",
+    "nb",
+    "nl",
+    "nn",
+    "pl",
+    "pt",
+    "ro",
+    "ru",
+    "se",
+    "sk",
+    "sl",
+    "sq",
+    "sv",
+    "sw",
+    "tl",
+    "tr",
+    "uk",
 )
 COUNTRY_BOARDS = ("indeed", "glassdoor")  # JobSpy searches the USA on these when no country is given
 MAX_RECENCY_DAYS = 3650  # a typo must not stop the run
@@ -308,8 +438,18 @@ def _strings(allowed: Optional[tuple] = None, lower: bool = False, nonempty: boo
 
 def _whole(minimum: int, maximum: Optional[int] = None) -> Callable:
     def check(key: str, value: Any) -> int:
-        if not isinstance(value, int) or isinstance(value, bool) or value < minimum or (maximum is not None and value > maximum):
-            _fail(key, f"must be a whole number from {minimum} to {maximum}" if maximum is not None else f"must be a whole number, {minimum} or more")
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or value < minimum
+            or (maximum is not None and value > maximum)
+        ):
+            _fail(
+                key,
+                f"must be a whole number from {minimum} to {maximum}"
+                if maximum is not None
+                else f"must be a whole number, {minimum} or more",
+            )
         return value
 
     return check
@@ -394,8 +534,11 @@ def validate_config(raw: Any) -> dict:
             config[section][key] = CHECKS[f"{section}.{key}"](f"{section}.{key}", value)
     search = config["search"]
     if not search["country"] and any(board in COUNTRY_BOARDS for board in search["sources"]):
-        _fail("search.country", f"is empty, but {' and '.join(COUNTRY_BOARDS)} need a country to search. "
-                                f"Set a country, or leave {' and '.join(COUNTRY_BOARDS)} out of search.sources")
+        _fail(
+            "search.country",
+            f"is empty, but {' and '.join(COUNTRY_BOARDS)} need a country to search. "
+            f"Set a country, or leave {' and '.join(COUNTRY_BOARDS)} out of search.sources",
+        )
     return config
 
 

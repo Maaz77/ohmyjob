@@ -3,6 +3,7 @@
 Two workers that sign in to one host at the same time lose each other's session, so the second one waits and then
 loads its page again. The lease lives in state["signin_hosts"][host] = {holder, since, status, hinted}.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -32,8 +33,10 @@ class TestLeaseRules(unittest.TestCase):
 
     def ctx(self, tab: int, agent: str, **lease):
         state = {
-            "tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "job1"},
-                     "200": {"role": "job", "agent_id": "A2", "folder": "job2"}},
+            "tabs": {
+                "100": {"role": "job", "agent_id": "A1", "folder": "job1"},
+                "200": {"role": "job", "agent_id": "A2", "folder": "job2"},
+            },
             "tab_urls": {"100": URL, "200": URL},
             "signin_hosts": {HOST: dict(lease)} if lease else {},
         }
@@ -57,8 +60,9 @@ class TestLeaseRules(unittest.TestCase):
         hooks.check_signin_lease(ctx, 100)  # no Deny
 
     def test_a_lease_that_is_too_old_is_taken_over(self):
-        ctx, state = self.ctx(200, "A2", holder="100", since=time.time() - L.LEASE_SECONDS - 1,
-                              status="pending", hinted=[])
+        ctx, state = self.ctx(
+            200, "A2", holder="100", since=time.time() - L.LEASE_SECONDS - 1, status="pending", hinted=[]
+        )
         hooks.check_signin_lease(ctx, 200)
         self.assertEqual(state["signin_hosts"][HOST]["holder"], "200")
 
@@ -82,8 +86,10 @@ class TestSignInDone(unittest.TestCase):
 
     def state(self) -> dict:
         return {
-            "tabs": {"100": {"role": "job", "agent_id": "A1", "folder": "job1", "google_clicks": 1},
-                     "150": {"role": "signin", "opener": 100, "agent_id": "A1", "google_clicks": 0}},
+            "tabs": {
+                "100": {"role": "job", "agent_id": "A1", "folder": "job1", "google_clicks": 1},
+                "150": {"role": "signin", "opener": 100, "agent_id": "A1", "google_clicks": 0},
+            },
             "tab_urls": {"100": URL},
             "signin_hosts": {HOST: {"holder": "100", "since": time.time(), "status": "pending", "hinted": []}},
         }
@@ -135,8 +141,13 @@ class TestLeaseInTheRun(Base):
         (folder, tab1, _b1), (folder2, tab2, _b2) = self.assign(101, 102)
         for tab, agent in ((tab1, "A1"), (tab2, "A2")):
             self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": URL}, W, agent))
-            self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                      f'button "Continue with Google" [ref_3]\n\nTab Context:\n- tab {tab}', W, agent)
+            self.post(
+                "read_page",
+                {"tabId": tab, "filter": "interactive"},
+                f'button "Continue with Google" [ref_3]\n\nTab Context:\n- tab {tab}',
+                W,
+                agent,
+            )
         self.assertAllowed(self.click(tab1, "ref_3", "A1", "Signs in with Google"))
         return folder, tab1, folder2, tab2
 

@@ -1,4 +1,5 @@
 """The snapshot module (scripts/snapshot.py): the enclosure readers on a loaded page, the duplicate-ref policies, save_page."""
+
 from __future__ import annotations
 
 import json
@@ -14,8 +15,10 @@ class TestDuplicateRefPolicies(unittest.TestCase):
     """A partial read appends to the page, so one ref can stand in it twice. Each reader keeps its own copy."""
 
     # ref_1 stands twice: first inside group "First", empty; then inside region "Other", with two names below it
-    TWICE = ('group "First" [ref_9]\n link [ref_1]\n'
-             'region "Other" [ref_8]\n link [ref_1]\n  generic "Alex" [ref_2]\n  generic "alex@x.com" [ref_3]\n')
+    TWICE = (
+        'group "First" [ref_9]\n link [ref_1]\n'
+        'region "Other" [ref_8]\n link [ref_1]\n  generic "Alex" [ref_2]\n  generic "alex@x.com" [ref_3]\n'
+    )
 
     def test_subtree_names_takes_the_richest_copy(self):
         self.assertEqual(S.Snapshot(self.TWICE).subtree_names("ref_1"), ["Alex", "alex@x.com"])
@@ -31,11 +34,15 @@ class TestDuplicateRefPolicies(unittest.TestCase):
         self.assertEqual(S.Snapshot(page).field_beside("ref_7"), "Company")
 
     def test_consent_offers_nothing_else_takes_the_first_copy(self):
-        page = ('dialog "Cookies" [ref_40]\n button "OK" [ref_41]\n'
-                'dialog "Cookies" [ref_44]\n button "OK" [ref_41]\n button "Reject all" [ref_42]\n')
+        page = (
+            'dialog "Cookies" [ref_40]\n button "OK" [ref_41]\n'
+            'dialog "Cookies" [ref_44]\n button "OK" [ref_41]\n button "Reject all" [ref_42]\n'
+        )
         self.assertTrue(S.Snapshot(page).consent_offers_nothing_else("ref_41"))
 
-    FLAT_LAST = ('listbox "Cities" [ref_10]\n option "Paris" [ref_11]\n  button "Paris" [ref_12]\n   generic "Paris" [ref_13]\n')
+    FLAT_LAST = (
+        'listbox "Cities" [ref_10]\n option "Paris" [ref_11]\n  button "Paris" [ref_12]\n   generic "Paris" [ref_13]\n'
+    )
 
     def test_listbox_suggestion_takes_the_last_copy(self):
         self.assertTrue(S.Snapshot(self.FLAT_LAST).listbox_suggestion("ref_12", "Paris"))
@@ -54,7 +61,9 @@ class TestReaders(unittest.TestCase):
         lone = 'dialog "Cookies" [ref_40]\n paragraph "We use cookies"\n button "OK" [ref_41]\n'
         self.assertTrue(S.Snapshot(lone).consent_offers_nothing_else("ref_41"))
         self.assertFalse(S.Snapshot(lone + ' button "Reject all" [ref_42]\n').consent_offers_nothing_else("ref_41"))
-        self.assertFalse(S.Snapshot('group "Form" [ref_1]\n button "OK" [ref_2]\n').consent_offers_nothing_else("ref_2"))
+        self.assertFalse(
+            S.Snapshot('group "Form" [ref_1]\n button "OK" [ref_2]\n').consent_offers_nothing_else("ref_2")
+        )
         self.assertFalse(S.Snapshot(lone).consent_offers_nothing_else("ref_999"))
 
     def test_listbox_suggestion(self):
@@ -74,10 +83,19 @@ class TestReaders(unittest.TestCase):
 
     def test_final_controls_from_refs_alone_when_the_text_is_empty(self):
         # refs present, no text file: the enclosure rules are skipped and a named final button still counts
-        refs = {"ref_1": {"role": "button", "name": "Submit application", "attrs": {}, "line": 'button "Submit application"'}}
+        refs = {
+            "ref_1": {
+                "role": "button",
+                "name": "Submit application",
+                "attrs": {},
+                "line": 'button "Submit application"',
+            }
+        }
         self.assertEqual(S.final_controls(S.Snapshot("", refs), False), ["Submit application"])
         # a nameless button has no child lines to read, so with no text it takes `inside` kept from an "all" read
-        nameless = {"ref_2": {"role": "button", "name": "", "attrs": {}, "line": "button", "inside": "Submit application"}}
+        nameless = {
+            "ref_2": {"role": "button", "name": "", "attrs": {}, "line": "button", "inside": "Submit application"}
+        }
         self.assertEqual(S.final_controls(S.Snapshot("", nameless), False), ["Submit application"])
 
     def test_subtree_names_of_a_missing_ref_is_empty(self):
@@ -87,8 +105,14 @@ class TestReaders(unittest.TestCase):
         # ancestor_names counts any whitespace as indent; field_beside counts spaces only
         tabbed = 'dialog "Cookie" [ref_60]\n\tbutton "Go" [ref_61]\n'
         self.assertEqual(S.Snapshot(tabbed).ancestor_names("ref_61"), "Cookie")
-        rows = ['group "G" [ref_70]', 'textbox "A" [ref_71]', 'generic "x" [ref_73]', 'generic "y" [ref_74]',
-                'generic "z" [ref_75]', 'button "Del" [ref_72]']
+        rows = [
+            'group "G" [ref_70]',
+            'textbox "A" [ref_71]',
+            'generic "x" [ref_73]',
+            'generic "y" [ref_74]',
+            'generic "z" [ref_75]',
+            'button "Del" [ref_72]',
+        ]
         self.assertEqual(S.Snapshot("\n".join(rows[:1] + [" " + r for r in rows[1:]])).field_beside("ref_72"), "A")
         self.assertIsNone(S.Snapshot("\n".join(rows[:1] + ["\t" + r for r in rows[1:]])).field_beside("ref_72"))
 

@@ -1,4 +1,5 @@
 """scrape.run with jobspy.scrape_jobs replaced by DataFrames shaped like JobSpy 1.4.1's output."""
+
 import json
 import subprocess
 from datetime import date, timedelta
@@ -21,8 +22,14 @@ def rows(root):
 def test_writes_folder_job_md_and_tracker_row(setup, capsys):
     root, boards, calls, configure = setup
     boards["linkedin"] = frame(post(url="https://www.linkedin.com/jobs/view/111?trk=abc&utm_source=x"))
-    boards["indeed"] = frame(post(title="Operations Analyst", company="Beta AG", url="https://de.indeed.com/viewjob?jk=abc123",
-                                  job_url_direct="https://careers.beta.example/ops?utm_medium=x"))
+    boards["indeed"] = frame(
+        post(
+            title="Operations Analyst",
+            company="Beta AG",
+            url="https://de.indeed.com/viewjob?jk=abc123",
+            job_url_direct="https://careers.beta.example/ops?utm_medium=x",
+        )
+    )
     assert scrape.run(root, configure(sources=["linkedin", "indeed"])) == 0
     out = capsys.readouterr().out
     assert "Added             : 2 new job(s)" in out
@@ -38,14 +45,25 @@ def test_writes_folder_job_md_and_tracker_row(setup, capsys):
     assert ov["Apply URL"] == "https://careers.beta.example/ops" and ov["Source"] == "indeed"
     got = {r["Source"]: r for r in rows(root)}
     assert got["linkedin"]["Status"] == "Found" and got["linkedin"]["_key"] == "111"
-    assert got["indeed"]["Job URL"] == "https://de.indeed.com/viewjob?jk=abc123" and got["indeed"]["_key"] == job_key(got["indeed"]["Job URL"])
+    assert got["indeed"]["Job URL"] == "https://de.indeed.com/viewjob?jk=abc123" and got["indeed"]["_key"] == job_key(
+        got["indeed"]["Job URL"]
+    )
     assert ind.name.startswith(got["indeed"]["_key"] + "_")
 
 
 def test_jobspy_arguments(setup):
     root, boards, calls, configure = setup
-    scrape.run(root, configure(sources=["google", "indeed"], recency_days=2, results_per_term=7, location="Berlin, Germany",
-                               country="germany", employment_types=["contract"]))
+    scrape.run(
+        root,
+        configure(
+            sources=["google", "indeed"],
+            recency_days=2,
+            results_per_term=7,
+            location="Berlin, Germany",
+            country="germany",
+            employment_types=["contract"],
+        ),
+    )
     google, indeed = calls
     assert google["site_name"] == ["google"] and indeed["site_name"] == ["indeed"]  # one board per call, in order
     assert google["google_search_term"] == "Operations Analyst jobs near Berlin, Germany in the last 3 days"
@@ -58,11 +76,15 @@ def test_jobspy_arguments(setup):
 
 def test_employment_type_filter_runs_for_every_board(setup):
     root, boards, calls, configure = setup
-    boards["linkedin"] = frame(post(url="https://www.linkedin.com/jobs/view/1", job_type=["internship"]),
-                               post(url="https://www.linkedin.com/jobs/view/2", company="B", job_type=None, description=None),
-                               post(url="https://www.linkedin.com/jobs/view/3", company="C", job_type=["contract", "fulltime"]))
-    boards["google"] = frame(post(title="Operations Analyst", company="G Co", url="https://jobs.g.example/1", job_type=["parttime"]),
-                             post(title="Operations Analyst", company="H Co", url="https://jobs.g.example/2", job_type=None))
+    boards["linkedin"] = frame(
+        post(url="https://www.linkedin.com/jobs/view/1", job_type=["internship"]),
+        post(url="https://www.linkedin.com/jobs/view/2", company="B", job_type=None, description=None),
+        post(url="https://www.linkedin.com/jobs/view/3", company="C", job_type=["contract", "fulltime"]),
+    )
+    boards["google"] = frame(
+        post(title="Operations Analyst", company="G Co", url="https://jobs.g.example/1", job_type=["parttime"]),
+        post(title="Operations Analyst", company="H Co", url="https://jobs.g.example/2", job_type=None),
+    )
     scrape.run(root, configure(sources=["linkedin", "google"], employment_types=["fulltime", "contract"]))
     # LinkedIn without a type means its detail page did not load (dropped, not tracked); another board may leave it out
     assert sorted(r["_key"] for r in rows(root) if r["Source"] == "linkedin") == ["3"]
@@ -71,8 +93,10 @@ def test_employment_type_filter_runs_for_every_board(setup):
 
 def test_junk_posting_is_dropped(setup, capsys):
     root, boards, calls, configure = setup
-    boards["linkedin"] = frame(post(url="https://www.linkedin.com/jobs/view/6", description="Pay the $99 starter kit fee to begin."),
-                               post(url="https://www.linkedin.com/jobs/view/7"))
+    boards["linkedin"] = frame(
+        post(url="https://www.linkedin.com/jobs/view/6", description="Pay the $99 starter kit fee to begin."),
+        post(url="https://www.linkedin.com/jobs/view/7"),
+    )
     scrape.run(root, configure())
     assert "Junk              : 1" in capsys.readouterr().out and [r["_key"] for r in rows(root)] == ["7"]
 
@@ -92,11 +116,20 @@ def test_excludes_are_applied(setup, capsys):
         post(url="https://www.linkedin.com/jobs/view/1", company="Example Staffing Ltd"),
         post(title="Director Operations Analyst", url="https://www.linkedin.com/jobs/view/2", company="B"),
         post(title="Sales Operations Analyst", url="https://www.linkedin.com/jobs/view/3", company="C"),
-        post(url="https://www.linkedin.com/jobs/view/4", company="D"))
-    scrape.run(root, configure(exclude_companies=["Example Staffing"], exclude_seniority_level=["director"],
-                               filter_title_terms=["sales"]))
+        post(url="https://www.linkedin.com/jobs/view/4", company="D"),
+    )
+    scrape.run(
+        root,
+        configure(
+            exclude_companies=["Example Staffing"], exclude_seniority_level=["director"], filter_title_terms=["sales"]
+        ),
+    )
     out = capsys.readouterr().out
-    assert "Job level         : 1" in out and "Filter terms      : 1" in out and "Auto-excluded     : 1 by company name" in out
+    assert (
+        "Job level         : 1" in out
+        and "Filter terms      : 1" in out
+        and "Auto-excluded     : 1 by company name" in out
+    )
     got = {r["_key"]: r for r in rows(root)}
     assert sorted(got) == ["1", "4"]
     # an excluded company is recorded as Deleted with a note, and gets no folder
@@ -104,14 +137,20 @@ def test_excludes_are_applied(setup, capsys):
     assert got["4"]["Status"] == "Found"
     assert not list((root / "Applications").glob("1_*")) and list((root / "Applications").glob("4_*"))
     scrape.run(root, configure(exclude_companies=["Example Staffing"]))
-    assert "Skipped           : 2 already tracked" in capsys.readouterr().out  # keys 1 and 4 are met again: known, not added twice
+    assert (
+        "Skipped           : 2 already tracked" in capsys.readouterr().out
+    )  # keys 1 and 4 are met again: known, not added twice
 
 
 def test_twin_from_later_source_is_dropped_and_order_decides(setup, capsys):
     root, boards, calls, configure = setup
-    boards["linkedin"] = frame(post(title="Operations Analyst (m/f/d)", location={"city": "Berlin", "state": "BE", "country": "germany"}))
-    boards["indeed"] = frame(post(company="ACME", url="https://de.indeed.com/viewjob?jk=zz"),
-                             post(title="Operations Analyst", company="Other", url="https://de.indeed.com/viewjob?jk=yy"))
+    boards["linkedin"] = frame(
+        post(title="Operations Analyst (m/f/d)", location={"city": "Berlin", "state": "BE", "country": "germany"})
+    )
+    boards["indeed"] = frame(
+        post(company="ACME", url="https://de.indeed.com/viewjob?jk=zz"),
+        post(title="Operations Analyst", company="Other", url="https://de.indeed.com/viewjob?jk=yy"),
+    )
     scrape.run(root, configure(sources=["linkedin", "indeed"]))
     assert "Twin of earlier   : 1" in capsys.readouterr().out
     assert sorted(r["Source"] + ":" + r["Company"] for r in rows(root)) == ["indeed:Other", "linkedin:Acme GmbH"]
@@ -128,13 +167,32 @@ def test_twin_priority_follows_sources_order(setup):
 def test_twin_of_recent_tracker_row_only(setup):
     root, boards, calls, configure = setup
     tracker = Tracker(root / "Job_Tracker.xlsx")
-    tracker.add_row({"Job URL": "https://other.example/a", "Status": "Submitted", "Company": "Acme", "Job Title": "Operations Analyst",
-                     "Date Found": (date.today() - timedelta(days=3)).isoformat() + " 08:00", "Location": "Berlin"})
-    tracker.add_row({"Job URL": "https://other.example/b", "Status": "Found", "Company": "Old Co", "Job Title": "Operations Analyst",
-                     "Date Found": (date.today() - timedelta(days=90)).isoformat() + " 08:00", "Location": "Berlin"})
+    tracker.add_row(
+        {
+            "Job URL": "https://other.example/a",
+            "Status": "Submitted",
+            "Company": "Acme",
+            "Job Title": "Operations Analyst",
+            "Date Found": (date.today() - timedelta(days=3)).isoformat() + " 08:00",
+            "Location": "Berlin",
+        }
+    )
+    tracker.add_row(
+        {
+            "Job URL": "https://other.example/b",
+            "Status": "Found",
+            "Company": "Old Co",
+            "Job Title": "Operations Analyst",
+            "Date Found": (date.today() - timedelta(days=90)).isoformat() + " 08:00",
+            "Location": "Berlin",
+        }
+    )
     tracker.save()
     boards["linkedin"] = frame(post(), post(company="Old Co", url="https://www.linkedin.com/jobs/view/222"))
-    scrape.run(root, configure(), )
+    scrape.run(
+        root,
+        configure(),
+    )
     assert sorted(r["Company"] for r in rows(root)) == ["Acme", "Old Co", "Old Co"]
     assert [r["_key"] for r in rows(root) if r["Source"] == "linkedin"] == ["222"]
 
@@ -153,7 +211,6 @@ def test_existing_folder_and_row_are_skipped_never_overwritten(setup, capsys):
     assert "Skipped           : 2 already tracked" in out
     # the folder makes the job known, so it is dropped before the write; the WARNING of scrape.py covers the race
     # where a folder appears after that check (it cannot be produced from here without patching the scan)
-
 
 
 def test_same_posting_twice_keeps_one_key(setup, capsys):
@@ -176,7 +233,9 @@ def test_board_error_is_reported_and_all_failing_is_fatal(setup, capsys):
     with pytest.raises(scrape.Stop, match="every board failed"):
         scrape.run(root, configure(sources=["linkedin"]))
     assert "WARNING linkedin: ERROR 'Operations Analyst': response status code 429" in capsys.readouterr().out
-    assert scrape.run(root, configure(sources=["linkedin", "indeed"])) == scrape.EXIT_BOARD_FAILED  # one board failed, the other ran
+    assert (
+        scrape.run(root, configure(sources=["linkedin", "indeed"])) == scrape.EXIT_BOARD_FAILED
+    )  # one board failed, the other ran
     assert len(rows(root)) == 1
 
     def boom(kwargs):
@@ -253,18 +312,32 @@ def test_git_snapshot_opt_in(setup, capsys, monkeypatch):
     boards["linkedin"] = frame(post())
     scrape.run(root, configure(), git_snapshot=True)
     assert "--git-snapshot: the workspace is not a git repo; skipped" in capsys.readouterr().out
-    for name, value in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@e.x"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@e.x")):
+    for name, value in (
+        ("GIT_AUTHOR_NAME", "t"),
+        ("GIT_AUTHOR_EMAIL", "t@e.x"),
+        ("GIT_COMMITTER_NAME", "t"),
+        ("GIT_COMMITTER_EMAIL", "t@e.x"),
+    ):
         monkeypatch.setenv(name, value)
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     boards["linkedin"] = frame(post(url="https://www.linkedin.com/jobs/view/333"))
     scrape.run(root, configure(), git_snapshot=True)
     log = subprocess.run(["git", "-C", str(root), "log", "--format=%s"], capture_output=True, text=True).stdout
     assert log.startswith("ohmyjob snapshot")
-    shown = subprocess.run(["git", "-C", str(root), "show", "--stat", "--format="], capture_output=True, text=True).stdout
+    shown = subprocess.run(
+        ["git", "-C", str(root), "show", "--stat", "--format="], capture_output=True, text=True
+    ).stdout
     assert "Job_Tracker.xlsx" in shown and "111_Acme-GmbH" in shown and "333_" not in shown  # the state before this run
     before = len(log.splitlines())
     scrape.run(root, configure())
-    assert len(subprocess.run(["git", "-C", str(root), "log", "--format=%s"], capture_output=True, text=True).stdout.splitlines()) == before
+    assert (
+        len(
+            subprocess.run(
+                ["git", "-C", str(root), "log", "--format=%s"], capture_output=True, text=True
+            ).stdout.splitlines()
+        )
+        == before
+    )
 
 
 def test_main_prints_fatal_lines(workspace, capsys, monkeypatch):
@@ -291,9 +364,13 @@ def test_fetch_description_is_always_requested(setup):
 
 def test_google_linkedin_slug_links_get_the_linkedin_key(setup):
     root, boards, calls, configure = setup
-    boards["google"] = frame(post(url="https://www.linkedin.com/jobs/view/operations-analyst-at-acme-4399000077?utm_source=google"))
+    boards["google"] = frame(
+        post(url="https://www.linkedin.com/jobs/view/operations-analyst-at-acme-4399000077?utm_source=google")
+    )
     scrape.run(root, configure(sources=["google"]))
-    assert [(r["_key"], r["Job URL"]) for r in rows(root)] == [("4399000077", "https://www.linkedin.com/jobs/view/4399000077")]
+    assert [(r["_key"], r["Job URL"]) for r in rows(root)] == [
+        ("4399000077", "https://www.linkedin.com/jobs/view/4399000077")
+    ]
 
 
 def test_board_warnings_are_printed(setup, capsys):
@@ -310,7 +387,8 @@ def test_job_level_is_a_whole_value_and_aliases_apply(setup):
         post(url="https://www.linkedin.com/jobs/view/1", company="A", job_level="Mid-Senior level"),
         post(title="Sr. Operations Analyst", url="https://www.linkedin.com/jobs/view/2", company="B"),
         post(url="https://www.linkedin.com/jobs/view/3", company="C", job_level="Senior"),
-        post(url="https://www.linkedin.com/jobs/view/4", company="D", job_level="Director"))
+        post(url="https://www.linkedin.com/jobs/view/4", company="D", job_level="Director"),
+    )
     scrape.run(root, configure(exclude_seniority_level=["senior"]))  # "Sr." is "senior" by the built-in aliases
     assert sorted(r["_key"] for r in rows(root)) == ["1", "4"]
 
@@ -328,10 +406,25 @@ def test_decided_tracker_rows_never_age_out_and_need_the_same_city(setup):
     root, boards, calls, configure = setup
     tracker = Tracker(root / "Job_Tracker.xlsx")
     old = "2024-01-01 08:00"
-    tracker.add_row({"Job URL": "https://o.example/1", "Status": "Submitted", "Company": "Acme", "Job Title": "Operations Analyst",
-                     "Date Found": old, "Location": "Berlin"})
-    tracker.add_row({"Job URL": "https://o.example/2", "Status": "Found", "Company": "NoCity", "Job Title": "Operations Analyst",
-                     "Date Found": date.today().isoformat() + " 08:00"})
+    tracker.add_row(
+        {
+            "Job URL": "https://o.example/1",
+            "Status": "Submitted",
+            "Company": "Acme",
+            "Job Title": "Operations Analyst",
+            "Date Found": old,
+            "Location": "Berlin",
+        }
+    )
+    tracker.add_row(
+        {
+            "Job URL": "https://o.example/2",
+            "Status": "Found",
+            "Company": "NoCity",
+            "Job Title": "Operations Analyst",
+            "Date Found": date.today().isoformat() + " 08:00",
+        }
+    )
     tracker.save()
     boards["linkedin"] = frame(post(), post(company="NoCity", url="https://www.linkedin.com/jobs/view/9"))
     scrape.run(root, configure())
@@ -340,15 +433,24 @@ def test_decided_tracker_rows_never_age_out_and_need_the_same_city(setup):
 
 def test_git_snapshot_commits_only_its_paths(setup, monkeypatch):
     root, boards, calls, configure = setup
-    for name, value in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@e.x"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@e.x")):
+    for name, value in (
+        ("GIT_AUTHOR_NAME", "t"),
+        ("GIT_AUTHOR_EMAIL", "t@e.x"),
+        ("GIT_COMMITTER_NAME", "t"),
+        ("GIT_COMMITTER_EMAIL", "t@e.x"),
+    ):
         monkeypatch.setenv(name, value)
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     (root / "notes.txt").write_text("mine", encoding="utf-8")
     subprocess.run(["git", "-C", str(root), "add", "notes.txt"], check=True)
     scrape.run(root, configure(), git_snapshot=True)
-    shown = subprocess.run(["git", "-C", str(root), "show", "--stat", "--format="], capture_output=True, text=True).stdout
+    shown = subprocess.run(
+        ["git", "-C", str(root), "show", "--stat", "--format="], capture_output=True, text=True
+    ).stdout
     assert "Job_Tracker.xlsx" in shown and "notes.txt" not in shown
-    staged = subprocess.run(["git", "-C", str(root), "diff", "--cached", "--name-only"], capture_output=True, text=True).stdout
+    staged = subprocess.run(
+        ["git", "-C", str(root), "diff", "--cached", "--name-only"], capture_output=True, text=True
+    ).stdout
     assert staged.split() == ["notes.txt"]
 
 
@@ -365,10 +467,18 @@ def test_unexpected_errors_are_one_fatal_line(workspace, capsys, monkeypatch):
 
 
 def fh_item(n=1, **more):
-    base = {"public_slug": f"slug-{n}", "source": "greenhouse", "url": f"https://boards.example.org/acme/jobs/{n}?utm_source=freehire.me",
-            "title": "Operations Analyst", "company": "Freehire Co", "location": "Berlin, Germany",
-            "description": "## About\nKeep it running.", "collections": [], "posted_at": "2026-11-01T00:00:00Z",
-            "enrichment": {"employment_type": "full_time"}}
+    base = {
+        "public_slug": f"slug-{n}",
+        "source": "greenhouse",
+        "url": f"https://boards.example.org/acme/jobs/{n}?utm_source=freehire.me",
+        "title": "Operations Analyst",
+        "company": "Freehire Co",
+        "location": "Berlin, Germany",
+        "description": "## About\nKeep it running.",
+        "collections": [],
+        "posted_at": "2026-11-01T00:00:00Z",
+        "enrichment": {"employment_type": "full_time"},
+    }
     base.update(more)
     return base
 
@@ -386,8 +496,10 @@ def freehire(monkeypatch):
     def fetch(params, probe=False):
         if params["limit"] != 1:  # a one-result request only explains an empty search
             api.calls.append(dict(params))
-        return {"data": list(api.items) if params["offset"] == 0 and params["limit"] != 1 else [],
-                "meta": {"total": len(api.items) if params["limit"] != 1 else 0}}
+        return {
+            "data": list(api.items) if params["offset"] == 0 and params["limit"] != 1 else [],
+            "meta": {"total": len(api.items) if params["limit"] != 1 else 0},
+        }
 
     monkeypatch.setattr(freehire_source, "_fetch", fetch)
     return api
@@ -395,8 +507,16 @@ def freehire(monkeypatch):
 
 def test_freehire_rows_get_a_folder_a_source_and_a_note(setup, freehire, capsys):
     root, boards, calls, configure = setup
-    freehire.items = [fh_item(1), fh_item(2, title="Operations Analyst II", company="Other Co", source="reed",
-                                          url="https://www.reed.example/jobs/22?gclid=zz")]
+    freehire.items = [
+        fh_item(1),
+        fh_item(
+            2,
+            title="Operations Analyst II",
+            company="Other Co",
+            source="reed",
+            url="https://www.reed.example/jobs/22?gclid=zz",
+        ),
+    ]
     assert scrape.run(root, configure(sources=["freehire"], recency_days=3)) == 0
     assert calls == [] and freehire.calls[0]["open_within_days"] == 3 and freehire.calls[0]["countries"] == "DE"
     assert "Added             : 2 new job(s)" in capsys.readouterr().out
@@ -421,8 +541,12 @@ def test_uk_sponsor_only_drives_the_collection_parameter(setup, freehire):
 def test_freehire_seniority_label_feeds_exclude_seniority_level(setup, freehire):
     root, boards, calls, configure = setup
     level = lambda label: {"employment_type": "full_time", "seniority": label}  # noqa: E731
-    freehire.items = [fh_item(1, company="A", enrichment=level("lead")), fh_item(2, company="B", enrichment=level("senior")),
-                      fh_item(3, company="C", enrichment=level(None)), fh_item(4, company="D", enrichment=level("c_level"))]
+    freehire.items = [
+        fh_item(1, company="A", enrichment=level("lead")),
+        fh_item(2, company="B", enrichment=level("senior")),
+        fh_item(3, company="C", enrichment=level(None)),
+        fh_item(4, company="D", enrichment=level("c_level")),
+    ]
     scrape.run(root, configure(sources=["freehire"], exclude_seniority_level=["lead", "c_level"]))
     assert sorted(r["Company"] for r in rows(root)) == ["B", "C"]
 
@@ -466,9 +590,12 @@ def test_freehire_failure_is_an_error_line_and_exit_2(setup, freehire, monkeypat
 
 def test_same_title_and_company_under_another_id_is_one_job(setup, capsys):
     root, boards, calls, configure = setup
-    boards["linkedin"] = frame(post(url="https://www.linkedin.com/jobs/view/1"), post(url="https://www.linkedin.com/jobs/view/2"),
-                               post(url="https://www.linkedin.com/jobs/view/3", company="Other"),
-                               post(url="https://www.linkedin.com/jobs/view/4", title="Operations Analyst II"))
+    boards["linkedin"] = frame(
+        post(url="https://www.linkedin.com/jobs/view/1"),
+        post(url="https://www.linkedin.com/jobs/view/2"),
+        post(url="https://www.linkedin.com/jobs/view/3", company="Other"),
+        post(url="https://www.linkedin.com/jobs/view/4", title="Operations Analyst II"),
+    )
     scrape.run(root, configure())
     assert "Duplicate title   : 1" in capsys.readouterr().out
     assert sorted(r["_key"] for r in rows(root)) == ["1", "3", "4"]
@@ -478,7 +605,9 @@ def test_the_same_job_met_under_two_terms_is_kept_once_in_term_order(setup, caps
     root, boards, calls, configure = setup
 
     def by_term(kwargs):
-        title = {"Operations Analyst": "Operations Analyst", "Project Coordinator": "Project Coordinator"}[kwargs["search_term"]]
+        title = {"Operations Analyst": "Operations Analyst", "Project Coordinator": "Project Coordinator"}[
+            kwargs["search_term"]
+        ]
         return frame(post(title=title, url="https://www.linkedin.com/jobs/view/9"))
 
     boards["linkedin"] = by_term
@@ -514,13 +643,26 @@ def test_twin_window_and_acted_rows(setup):
     root, boards, calls, configure = setup
     tracker = Tracker(root / "Job_Tracker.xlsx")
     forty_days_ago = (date.today() - timedelta(days=40)).isoformat() + " 08:00"
-    for n, (status, company) in enumerate([("Found", "Old Found"), ("Pending Review", "Old Pending"),
-                                           ("needs attention", "Old Attention")]):
-        tracker.add_row({"Job URL": f"https://o.example/{n}", "Status": status if status != "needs attention" else "Needs Attention",
-                         "Company": company, "Job Title": "Operations Analyst", "Date Found": forty_days_ago, "Location": "Berlin"})
+    for n, (status, company) in enumerate(
+        [("Found", "Old Found"), ("Pending Review", "Old Pending"), ("needs attention", "Old Attention")]
+    ):
+        tracker.add_row(
+            {
+                "Job URL": f"https://o.example/{n}",
+                "Status": status if status != "needs attention" else "Needs Attention",
+                "Company": company,
+                "Job Title": "Operations Analyst",
+                "Date Found": forty_days_ago,
+                "Location": "Berlin",
+            }
+        )
     tracker.save()
-    boards["linkedin"] = frame(*[post(company=c, url=f"https://www.linkedin.com/jobs/view/{n}")
-                                 for n, c in enumerate(["Old Found", "Old Pending", "Old Attention"], 1)])
+    boards["linkedin"] = frame(
+        *[
+            post(company=c, url=f"https://www.linkedin.com/jobs/view/{n}")
+            for n, c in enumerate(["Old Found", "Old Pending", "Old Attention"], 1)
+        ]
+    )
     # recency_days 2: the window is 30 days, so a 40-day-old "Found" row is out of it; acted rows never expire
     scrape.run(root, configure(recency_days=2))
     assert sorted(r["Company"] for r in rows(root) if r["Source"] == "linkedin") == ["Old Found"]
@@ -529,8 +671,16 @@ def test_twin_window_and_acted_rows(setup):
 def test_recency_zero_checks_every_tracker_row(setup):
     root, boards, calls, configure = setup
     tracker = Tracker(root / "Job_Tracker.xlsx")
-    tracker.add_row({"Job URL": "https://o.example/1", "Status": "Found", "Company": "Acme GmbH", "Job Title": "Operations Analyst",
-                     "Date Found": "2020-01-01 08:00", "Location": "Berlin"})
+    tracker.add_row(
+        {
+            "Job URL": "https://o.example/1",
+            "Status": "Found",
+            "Company": "Acme GmbH",
+            "Job Title": "Operations Analyst",
+            "Date Found": "2020-01-01 08:00",
+            "Location": "Berlin",
+        }
+    )
     tracker.save()
     boards["linkedin"] = frame(post())
     scrape.run(root, configure(recency_days=0))
@@ -540,13 +690,20 @@ def test_recency_zero_checks_every_tracker_row(setup):
 
 def test_a_job_the_board_gave_no_details_for_gets_neutral_placeholders(setup):
     root, boards, calls, configure = setup
-    boards["indeed"] = frame(post(url="https://de.indeed.com/viewjob?jk=aa", description=None, location=None,
-                                  date_posted=None, job_type=None))
+    boards["indeed"] = frame(
+        post(
+            url="https://de.indeed.com/viewjob?jk=aa", description=None, location=None, date_posted=None, job_type=None
+        )
+    )
     scrape.run(root, configure(sources=["indeed"]))
     folder = next(p for p in (root / "Applications").iterdir() if "Acme" in p.name)
     text = (folder / "job.md").read_text(encoding="utf-8")
     ov = L.job_overview(text)
-    assert (ov["Date Posted"], ov["Location"], ov["Employment type"]) == ("Not available", "Not specified", "Not specified")
+    assert (ov["Date Posted"], ov["Location"], ov["Employment type"]) == (
+        "Not available",
+        "Not specified",
+        "Not specified",
+    )
     assert "No description available." in text
 
 
@@ -554,7 +711,10 @@ def test_each_board_has_its_own_term_parallelism(setup, monkeypatch):
     import threading
     import time
 
-    assert all(scrape.workers_for(b) == 2 for b in ("linkedin", "indeed", "glassdoor", "zip_recruiter", "google", "bayt", "naukri"))
+    assert all(
+        scrape.workers_for(b) == 2
+        for b in ("linkedin", "indeed", "glassdoor", "zip_recruiter", "google", "bayt", "naukri")
+    )
     root, boards, calls, configure = setup
     live, peak, lock = [0], [0], threading.Lock()
 
@@ -575,9 +735,11 @@ def test_each_board_has_its_own_term_parallelism(setup, monkeypatch):
 def test_one_role_in_two_cities_is_two_jobs(setup, capsys):
     root, boards, calls, configure = setup
     paris = {"city": "Paris", "country": "france"}
-    boards["linkedin"] = frame(post(url="https://www.linkedin.com/jobs/view/1", location=paris),
-                               post(url="https://www.linkedin.com/jobs/view/2", location={"city": "Lyon", "country": "france"}),
-                               post(url="https://www.linkedin.com/jobs/view/3", location=paris))
+    boards["linkedin"] = frame(
+        post(url="https://www.linkedin.com/jobs/view/1", location=paris),
+        post(url="https://www.linkedin.com/jobs/view/2", location={"city": "Lyon", "country": "france"}),
+        post(url="https://www.linkedin.com/jobs/view/3", location=paris),
+    )
     scrape.run(root, configure(sources=["linkedin"]))
     assert "Duplicate title   : 1" in capsys.readouterr().out
     assert sorted(r["_key"] for r in rows(root)) == ["1", "2"]
@@ -589,7 +751,9 @@ def test_freehire_unusable_and_repeated_results_are_counted_one_by_one(setup, fr
     scrape.run(root, configure(sources=["freehire"], search_query=["Operations Analyst", "Project Coordinator"]))
     out = capsys.readouterr().out
     # per term: 3 read, 2 unusable; the second term meets job 1 again
-    assert "Freehire unusable : 4" in out and "Freehire duplicate: 1" in out and "Added             : 1 new job(s)" in out
+    assert (
+        "Freehire unusable : 4" in out and "Freehire duplicate: 1" in out and "Added             : 1 new job(s)" in out
+    )
 
 
 def test_a_failed_job_md_write_leaves_no_folder(setup, monkeypatch):
@@ -607,7 +771,12 @@ def test_a_failed_job_md_write_leaves_no_folder(setup, monkeypatch):
 
 def test_git_snapshot_respects_gitignore(setup, capsys, monkeypatch):
     root, boards, calls, configure = setup
-    for name, value in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@e.x"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@e.x")):
+    for name, value in (
+        ("GIT_AUTHOR_NAME", "t"),
+        ("GIT_AUTHOR_EMAIL", "t@e.x"),
+        ("GIT_COMMITTER_NAME", "t"),
+        ("GIT_COMMITTER_EMAIL", "t@e.x"),
+    ):
         monkeypatch.setenv(name, value)
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     (root / ".gitignore").write_text("Job_Tracker.xlsx\nApplications/\n", encoding="utf-8")
@@ -617,11 +786,15 @@ def test_git_snapshot_respects_gitignore(setup, capsys, monkeypatch):
     assert log == ""
     (root / ".gitignore").write_text("Applications/\n", encoding="utf-8")  # one of the two is versioned now
     scrape.run(root, configure(), git_snapshot=True)
-    shown = subprocess.run(["git", "-C", str(root), "show", "--stat", "--format=%s"], capture_output=True, text=True).stdout
+    shown = subprocess.run(
+        ["git", "-C", str(root), "show", "--stat", "--format=%s"], capture_output=True, text=True
+    ).stdout
     assert "ohmyjob snapshot" in shown and "Job_Tracker.xlsx" in shown and "Applications" not in shown
 
 
-@pytest.mark.parametrize("name,text", [("ohmyjob.json", None), ("Profile.md", "<!-- OHMYJOB-TEMPLATE: edit me -->\n# Candidate\n")])
+@pytest.mark.parametrize(
+    "name,text", [("ohmyjob.json", None), ("Profile.md", "<!-- OHMYJOB-TEMPLATE: edit me -->\n# Candidate\n")]
+)
 def test_mock_guard_refuses_while_a_template_marker_is_left(setup, capsys, name, text):
     root, boards, calls, configure = setup
     boards["linkedin"] = frame(post())
@@ -655,6 +828,7 @@ def test_throttle_warning_needs_more_than_half_and_at_least_three(setup, capsys)
 
     def run(empty, filled):
         urls = iter(range(1, 100))
+
         def mk(d):
             return post(url=f"https://www.linkedin.com/jobs/view/{next(urls)}", description=d)
 
@@ -688,8 +862,12 @@ def test_freehire_rows_in_an_unlisted_language_are_dropped_and_counted(setup, fr
     with open(root / "Profile.md", "a", encoding="utf-8") as f:
         f.write("\n# Languages\n\n- English: fluent.\n- Deutsch: basic, A2.\n")
     lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731
-    freehire.items = [fh_item(1, company="A", enrichment=lang("fr")), fh_item(2, company="B", enrichment=lang("de")),
-                      fh_item(3, company="C", enrichment=lang("")), fh_item(4, company="D", enrichment=lang("en-GB"))]
+    freehire.items = [
+        fh_item(1, company="A", enrichment=lang("fr")),
+        fh_item(2, company="B", enrichment=lang("de")),
+        fh_item(3, company="C", enrichment=lang("")),
+        fh_item(4, company="D", enrichment=lang("en-GB")),
+    ]
     scrape.run(root, configure(sources=["freehire"]))
     assert sorted(r["Company"] for r in rows(root)) == ["B", "C", "D"]
     assert "Posting language  : 1" in capsys.readouterr().out

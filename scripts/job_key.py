@@ -20,12 +20,32 @@ LINKEDIN_ID_RE = re.compile(r"/jobs/view/(\d+)")
 # tracking tags. strip_tracking drops them besides every utm_* parameter, so a posting keeps one address, and so one
 # job_key, from run to run. Add a name only when it never identifies a job on any site; when a board's scrape shows
 # a volatile parameter that is missing here, add it and scope it by host if another site uses it as an id.
-VOLATILE_PARAMS = frozenset({
-    "gclid", "gclsrc", "gbraid", "wbraid", "dclid",  # Google Ads
-    "fbclid", "igshid", "msclkid", "yclid", "twclid", "ttclid", "li_fat_id",  # other ad networks
-    "mc_cid", "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "_ga", "_gl",  # mail and analytics links
-    "gh_src", "lever-source", "lever-origin",  # Greenhouse and Lever source tags
-})
+VOLATILE_PARAMS = frozenset(
+    {
+        "gclid",
+        "gclsrc",
+        "gbraid",
+        "wbraid",
+        "dclid",  # Google Ads
+        "fbclid",
+        "igshid",
+        "msclkid",
+        "yclid",
+        "twclid",
+        "ttclid",
+        "li_fat_id",  # other ad networks
+        "mc_cid",
+        "mc_eid",
+        "_hsenc",
+        "_hsmi",
+        "mkt_tok",
+        "_ga",
+        "_gl",  # mail and analytics links
+        "gh_src",
+        "lever-source",
+        "lever-origin",  # Greenhouse and Lever source tags
+    }
+)
 # Tracking names that only LinkedIn means as tracking (another site may use refId or trk as the id of a posting), so
 # strip_tracking drops them on LinkedIn hosts only: "per board".
 LINKEDIN_PARAMS = frozenset({"trk", "trkinfo", "trackingid", "refid", "lipi", "midtoken", "midsig", "trkemail"})
@@ -77,7 +97,9 @@ def job_key(url) -> str:
     host = _host(text)
     if is_http and host and not is_linkedin_url(text):
         parts = urlsplit(text)
-        query = sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not k.lower().startswith("utm_"))
+        query = sorted(
+            (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not k.lower().startswith("utm_")
+        )
         canonical = f"{host}{parts.path.rstrip('/')}?{urlencode(query)}"
         if re.match(r"!?/.", parts.fragment):  # a hash route (#/job/111, #!/job/111), not an anchor or a text fragment
             canonical += f"#{parts.fragment}"

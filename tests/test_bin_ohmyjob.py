@@ -1,5 +1,6 @@
 """bin/ohmyjob: finds the workspace, reads .ohmyjob/env.sh, runs the right script with the plugin's Python, and
 re-syncs dependencies only for `prep start` and `apply start`."""
+
 import hashlib
 import json
 import shutil
@@ -11,9 +12,18 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT_FILES = {"prep": "pj.py", "apply": "aa.py", "scrape": "scrape.py", "reconcile": "reconcile.py",
-                "resume": "resume_build.py", "dream": "dream.py", "add-job": "add_job.py", "retro": "retro.py",
-                "usage": "usage_log.py", "undo-find-jobs": "undo_find_jobs.py"}
+SCRIPT_FILES = {
+    "prep": "pj.py",
+    "apply": "aa.py",
+    "scrape": "scrape.py",
+    "reconcile": "reconcile.py",
+    "resume": "resume_build.py",
+    "dream": "dream.py",
+    "add-job": "add_job.py",
+    "retro": "retro.py",
+    "usage": "usage_log.py",
+    "undo-find-jobs": "undo_find_jobs.py",
+}
 
 # Stands in for the real scripts: reports how it was called.
 STUB_SCRIPT = (
@@ -44,7 +54,7 @@ def uv(tmp_path):
     stub = tmp_path / "uv-bin" / "uv"
     stub.parent.mkdir()
     stub.write_text(
-        '#!/bin/sh\n'
+        "#!/bin/sh\n"
         'echo "chatter that must not reach stdout"\n'
         'echo "$UV_PROJECT_ENVIRONMENT|$*" >> "$OHMYJOB_UV_LOG"\n'
         '[ -z "$STUB_UV_FAIL" ] || exit 1\n'
@@ -55,7 +65,9 @@ def uv(tmp_path):
 
 def run(plugin, *args, cwd, **env_extra):
     env = {"PATH": "/usr/bin:/bin", "OHMYJOB_PY": sys.executable, **env_extra}
-    return subprocess.run([str(plugin / "bin" / "ohmyjob"), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+    return subprocess.run(
+        [str(plugin / "bin" / "ohmyjob"), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60
+    )
 
 
 def report(proc):
@@ -81,7 +93,9 @@ def test_the_exit_code_of_the_script_is_the_exit_code(plugin, workspace):
 def test_an_unknown_word_prints_the_usage(plugin, workspace, args):
     proc = run(plugin, *args, cwd=workspace)
     assert proc.returncode == 2
-    assert proc.stdout.startswith("usage: ohmyjob <prep|apply|scrape|reconcile|resume|dream|add-job|retro|usage|undo-find-jobs>")
+    assert proc.stdout.startswith(
+        "usage: ohmyjob <prep|apply|scrape|reconcile|resume|dream|add-job|retro|usage|undo-find-jobs>"
+    )
 
 
 def test_a_script_missing_from_the_plugin_is_fatal(plugin, workspace):
@@ -140,8 +154,16 @@ def project(tmp_path, workspace):
     return folder
 
 
-@pytest.mark.parametrize("start", [".", "notes", "ohmyjob", "ohmyjob/Applications",
-                                   "ohmyjob/Applications/4399000001_Lumenfield-Logistics_Operations-Analyst"])
+@pytest.mark.parametrize(
+    "start",
+    [
+        ".",
+        "notes",
+        "ohmyjob",
+        "ohmyjob/Applications",
+        "ohmyjob/Applications/4399000001_Lumenfield-Logistics_Operations-Analyst",
+    ],
+)
 def test_the_workspace_is_the_ohmyjob_folder_of_the_project(plugin, project, start):
     """Claude starts in the project folder; a shell can also be inside ohmyjob/ or any folder under it."""
     out = report(run(plugin, "prep", "next", cwd=project / start))
@@ -193,8 +215,14 @@ def data_dir(tmp_path):
 def _run_env_sh(plugin, workspace, text):
     (workspace / ".ohmyjob").mkdir(exist_ok=True)
     (workspace / ".ohmyjob" / "env.sh").write_text(text)
-    return subprocess.run([str(plugin / "bin" / "ohmyjob"), "scrape"], cwd=workspace, env={"PATH": "/usr/bin:/bin"},
-                          capture_output=True, text=True, timeout=60)
+    return subprocess.run(
+        [str(plugin / "bin" / "ohmyjob"), "scrape"],
+        cwd=workspace,
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
 
 
 def _good(data_dir, extra=""):
@@ -202,16 +230,31 @@ def _good(data_dir, extra=""):
 
 
 def test_env_sh_gives_the_python_and_its_variables_reach_the_script(plugin, workspace, data_dir):
-    out = report(_run_env_sh(plugin, workspace, _good(data_dir, "OHMYJOB_UV=/bin/uv\nOHMYJOB_LUALATEX=/tex/lualatex\n")))
-    assert (out["OHMYJOB_DATA"], out["OHMYJOB_UV"], out["OHMYJOB_LUALATEX"]) == (str(data_dir), "/bin/uv", "/tex/lualatex")
+    out = report(
+        _run_env_sh(plugin, workspace, _good(data_dir, "OHMYJOB_UV=/bin/uv\nOHMYJOB_LUALATEX=/tex/lualatex\n"))
+    )
+    assert (out["OHMYJOB_DATA"], out["OHMYJOB_UV"], out["OHMYJOB_LUALATEX"]) == (
+        str(data_dir),
+        "/bin/uv",
+        "/tex/lualatex",
+    )
 
 
 def test_env_sh_is_parsed_not_sourced(plugin, workspace, tmp_path, data_dir):
     """The agents can write env.sh and Bash(ohmyjob *) is pre-allowed: nothing in the file may run or expand."""
     marker = tmp_path / "ran"
-    for bad in (f"touch {marker}\n", f"OHMYJOB_DATA=$(touch {marker})\n", f"OHMYJOB_DATA=`touch {marker}`\n",
-                "OHMYJOB_DATA=$NEVER_SET/data\n", "OHMYJOB_DATA=a b\n", "OHMYJOB_DATA='it''s'\n", "false\n",
-                "OTHER='x'\n", "OHMYJOB_DATA=\"x\"\n", f"OHMYJOB_DATA=x; touch {marker}\n"):
+    for bad in (
+        f"touch {marker}\n",
+        f"OHMYJOB_DATA=$(touch {marker})\n",
+        f"OHMYJOB_DATA=`touch {marker}`\n",
+        "OHMYJOB_DATA=$NEVER_SET/data\n",
+        "OHMYJOB_DATA=a b\n",
+        "OHMYJOB_DATA='it''s'\n",
+        "false\n",
+        "OTHER='x'\n",
+        'OHMYJOB_DATA="x"\n',
+        f"OHMYJOB_DATA=x; touch {marker}\n",
+    ):
         proc = _run_env_sh(plugin, workspace, _good(data_dir, bad))
         assert proc.returncode == 3, bad
         assert proc.stdout.startswith("ohmyjob: ") and "env.sh" in proc.stdout and proc.stdout.count("\n") == 1, bad
@@ -224,14 +267,27 @@ def test_env_sh_cannot_name_another_program_as_the_interpreter(plugin, workspace
     marker = tmp_path / "ran"
     (workspace / ".ohmyjob").mkdir(exist_ok=True)
     (workspace / ".ohmyjob" / "env.sh").write_text(f"OHMYJOB_DATA='{data_dir}'\nOHMYJOB_PY='{program}'\n")
-    proc = subprocess.run([str(plugin / "bin" / "ohmyjob"), "prep", "-exec", "touch", str(marker), ";"], cwd=workspace,
-                          env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
+    proc = subprocess.run(
+        [str(plugin / "bin" / "ohmyjob"), "prep", "-exec", "touch", str(marker), ";"],
+        cwd=workspace,
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert (proc.returncode, proc.stdout) == (3, "ohmyjob: environment missing or stale, run /ohmyjob:setup\n")
     assert not marker.exists()
 
 
-@pytest.mark.parametrize("extra", ["OHMYJOB_UV=/bin/sh\n", "OHMYJOB_UV=/usr/bin/find\n", "OHMYJOB_LUALATEX=/bin/sh\n",
-                                   "OHMYJOB_LUALATEX=/usr/bin/xelatex\n"])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "OHMYJOB_UV=/bin/sh\n",
+        "OHMYJOB_UV=/usr/bin/find\n",
+        "OHMYJOB_LUALATEX=/bin/sh\n",
+        "OHMYJOB_LUALATEX=/usr/bin/xelatex\n",
+    ],
+)
 def test_env_sh_uv_and_lualatex_must_keep_their_names(plugin, workspace, data_dir, extra):
     proc = _run_env_sh(plugin, workspace, _good(data_dir, extra))
     assert proc.returncode == 3 and proc.stdout.startswith("ohmyjob: ") and "env.sh" in proc.stdout
@@ -249,7 +305,9 @@ STALE = "ohmyjob: environment missing or stale, run /ohmyjob:setup\n"
 def run_clean(plugin, *args, cwd, **env_extra):
     """Like run(), but with no OHMYJOB_PY from the caller: only .ohmyjob/env.sh can say where Python is."""
     env = {"PATH": "/usr/bin:/bin", **env_extra}
-    return subprocess.run([str(plugin / "bin" / "ohmyjob"), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
+    return subprocess.run(
+        [str(plugin / "bin" / "ohmyjob"), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60
+    )
 
 
 def test_without_env_sh_it_prints_the_one_line_and_exits_3(plugin, workspace):
@@ -257,11 +315,14 @@ def test_without_env_sh_it_prints_the_one_line_and_exits_3(plugin, workspace):
     assert (proc.returncode, proc.stdout, proc.stderr) == (3, STALE, "")
 
 
-@pytest.mark.parametrize("env_sh", [
-    "OHMYJOB_PY=/nonexistent/venv/bin/python\n",  # the data folder moved, or the plugin was loaded another way
-    "OHMYJOB_PY=\n",
-    "OHMYJOB_DATA=/data\n",  # no Python in it at all
-])
+@pytest.mark.parametrize(
+    "env_sh",
+    [
+        "OHMYJOB_PY=/nonexistent/venv/bin/python\n",  # the data folder moved, or the plugin was loaded another way
+        "OHMYJOB_PY=\n",
+        "OHMYJOB_DATA=/data\n",  # no Python in it at all
+    ],
+)
 def test_a_stale_env_sh_prints_the_one_line_and_exits_3(plugin, workspace, env_sh):
     (workspace / ".ohmyjob").mkdir()
     (workspace / ".ohmyjob" / "env.sh").write_text(env_sh)
@@ -316,10 +377,21 @@ def test_a_matching_stamp_means_no_sync(plugin, workspace, synced):
     assert stamp(data) == hashlib.sha256((LOCK + "# a new dependency\n").encode()).hexdigest()
 
 
-@pytest.mark.parametrize("args", [
-    ("prep", "next"), ("prep", "end"), ("prep", "build", "4399000001"), ("apply", "next"), ("apply", "end"),
-    ("apply", "assign", "--tabs", "1,2"), ("scrape", "start"), ("reconcile", "start"), ("resume", "start"), ("prep",),
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("prep", "next"),
+        ("prep", "end"),
+        ("prep", "build", "4399000001"),
+        ("apply", "next"),
+        ("apply", "end"),
+        ("apply", "assign", "--tabs", "1,2"),
+        ("scrape", "start"),
+        ("reconcile", "start"),
+        ("resume", "start"),
+        ("prep",),
+    ],
+)
 def test_only_prep_start_and_apply_start_sync(plugin, workspace, synced, args):
     env, data, log = synced
     report(run(plugin, *args, cwd=workspace, **env))

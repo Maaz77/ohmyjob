@@ -31,6 +31,7 @@ Run it as `ohmyjob apply <command>` (bin/ohmyjob finds the workspace and the plu
 
 Every command prints JSON or one line. An error prints a line that starts with FATAL.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -69,7 +70,6 @@ def emit(obj: Any) -> None:
 def fatal(message: str) -> None:
     print(f"FATAL: {message}")
     sys.exit(3)
-
 
 
 RUN_ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_[0-9a-f]{6}$")  # the id that 'start' makes (see cmd_start)
@@ -125,7 +125,7 @@ def last_note(job_md: str) -> str:
     if start < 0:
         return ""
     end = job_md.find("\n# ", start)  # up to the next top-level section, if any
-    return job_md[start:end if end >= 0 else len(job_md)].strip()
+    return job_md[start : end if end >= 0 else len(job_md)].strip()
 
 
 def continue_section(job_md: str) -> str:
@@ -153,8 +153,10 @@ again and let the hook answer.
 def handover_section(result: Optional[dict]) -> str:
     """The brief section of a job that went from a smaller model to a bigger one: the tab shows where it stopped."""
     result = result if isinstance(result, dict) else {}
-    lines = [f"- where it stopped: {result.get('where') or '(unknown)'}",
-             f"- blocker it reported: {result.get('blocker') or '(none)'}"]
+    lines = [
+        f"- where it stopped: {result.get('where') or '(unknown)'}",
+        f"- blocker it reported: {result.get('blocker') or '(none)'}",
+    ]
     if result.get("open"):
         lines.append("- open: " + "; ".join(str(x) for x in result["open"]))
     if result.get("filled"):
@@ -227,16 +229,22 @@ def write_brief(run_dir: Path, job: dict) -> Path:
         resume_text = "```yaml\n" + yamls[0].read_text(encoding="utf-8").strip() + "\n```"
     else:
         resume_title = "Tailored resume for this job"
-        resume_text = ('(no tailored title and introduction for this job: for a headline, summary or "about you" field '
-                       'use the Resume section of Profile.md)')
-    apply_line = (f"\n- Apply URL (the employer's own application address: navigate to it first, instead of the Job URL): "
-                  f"{job['apply_url']}" if job.get("apply_url") else "")
-    text = f"""# Brief: {job['company']} | {job['title']}
+        resume_text = (
+            '(no tailored title and introduction for this job: for a headline, summary or "about you" field '
+            "use the Resume section of Profile.md)"
+        )
+    apply_line = (
+        f"\n- Apply URL (the employer's own application address: navigate to it first, instead of the Job URL): "
+        f"{job['apply_url']}"
+        if job.get("apply_url")
+        else ""
+    )
+    text = f"""# Brief: {job["company"]} | {job["title"]}
 
-- folder: {job['folder']}
-- tab: {job['tab']}
-- Job URL: {job['url']}{apply_line}
-- Resume PDF to upload (exact path): {job['pdf']}
+- folder: {job["folder"]}
+- tab: {job["tab"]}
+- Job URL: {job["url"]}{apply_line}
+- Resume PDF to upload (exact path): {job["pdf"]}
 - ATS notes. When you reach one of these, Read the note once:
 {ats_note_lines()}
 
@@ -279,7 +287,7 @@ def note_block(job: dict, result: Optional[dict], verdict: str, reasons: list[st
     }[verdict]
     parts = [head, "", f"Tab {job.get('tab')} in the run window | URL: {url}"]
     if verdict == "PASS" and result.get("final_button"):
-        parts.append(f"Final button left for you: \"{result['final_button']}\"")
+        parts.append(f'Final button left for you: "{result["final_button"]}"')
     if verdict == "BLOCKED":
         parts += ["", f"**Blocker:** {result.get('blocker') or '; '.join(reasons)}"]
     if verdict in ("FAIL", "ALARM"):
@@ -294,7 +302,10 @@ def note_block(job: dict, result: Optional[dict], verdict: str, reasons: list[st
             parts.append(f"- **Q:** {item.get('q')}\n  **A:** {item.get('a')}")
     actions = [f"Question for you (saved in Profile.md once you answer): {x}" for x in result.get("questions") or []]
     actions += [f"Open: {x}" for x in result.get("open") or []]
-    actions += [f"Consent or declaration ticked or accepted by the worker (check it): {x}" for x in result.get("declarations") or []]
+    actions += [
+        f"Consent or declaration ticked or accepted by the worker (check it): {x}"
+        for x in result.get("declarations") or []
+    ]
     if verdict == "PASS":
         actions.append("Review every field, then submit yourself.")
     parts += ["", "**ACTION NEEDED FROM YOU:**", _bullets(actions)]
@@ -379,21 +390,39 @@ def continue_queue(rows: list[dict], by_key: dict) -> tuple[list[dict], list[dic
         job_md = md_path.read_text(encoding="utf-8")
         note = last_note(job_md)
         if "CHECK THIS JOB NOW" in note.split("\n", 1)[0]:
-            skipped.append({"job": label, "folder": folder.name, "reason": "the last run saw a submission message: check it by hand"})
+            skipped.append(
+                {
+                    "job": label,
+                    "folder": folder.name,
+                    "reason": "the last run saw a submission message: check it by hand",
+                }
+            )
             continue
         tabs = TAB_NOTE_RE.findall(note)  # may be empty: a tab the candidate added is matched by its page (match_tabs)
         overview = L.job_overview(job_md)
-        queue.append({
-            "folder": folder.name, "company": row["Company"] or overview.get("Company", ""),
-            "title": row["Job Title"] or overview.get("Job Title", ""),
-            "url": overview.get("Job URL") or row["Job URL"], "apply_url": overview.get("Apply URL") or "",
-            "pdf": str(pdf.resolve()),
-            "location": str(overview.get("Location") or row["Location"] or ""),
-            "continue": True, "prev_tab": int(tabs[-1]) if tabs else None,
-            # the pages this job used, best first: the address of the last note, the Apply URL, the Job URL
-            "urls": [u for u in (*NOTE_URL_RE.findall(note)[-1:], overview.get("Apply URL"),
-                                 overview.get("Job URL") or row["Job URL"]) if u],
-        })
+        queue.append(
+            {
+                "folder": folder.name,
+                "company": row["Company"] or overview.get("Company", ""),
+                "title": row["Job Title"] or overview.get("Job Title", ""),
+                "url": overview.get("Job URL") or row["Job URL"],
+                "apply_url": overview.get("Apply URL") or "",
+                "pdf": str(pdf.resolve()),
+                "location": str(overview.get("Location") or row["Location"] or ""),
+                "continue": True,
+                "prev_tab": int(tabs[-1]) if tabs else None,
+                # the pages this job used, best first: the address of the last note, the Apply URL, the Job URL
+                "urls": [
+                    u
+                    for u in (
+                        *NOTE_URL_RE.findall(note)[-1:],
+                        overview.get("Apply URL"),
+                        overview.get("Job URL") or row["Job URL"],
+                    )
+                    if u
+                ],
+            }
+        )
     return queue, skipped
 
 
@@ -407,8 +436,10 @@ def select_jobs(args: argparse.Namespace) -> tuple:
     """The jobs that `start` would queue, before its liveness check and --top-k-match cut: (tracker, by_key, queue, skipped,
     scores). It changes no state; `start` and `gaps` both call it."""
     if W.has_template_marker(W.PROFILE):
-        fatal("Profile.md still has the template marker (the mock data of the template): fill in your own details, then "
-              "delete the marker line, and run this again.")
+        fatal(
+            "Profile.md still has the template marker (the mock data of the template): fill in your own details, then "
+            "delete the marker line, and run this again."
+        )
     if args.cont and (args.selected is not None or args.top_k is not None):
         fatal("--continue takes no --selected and no --top-k-match")
     if args.selected is not None and args.top_k is not None:
@@ -477,7 +508,9 @@ def select_jobs(args: argparse.Namespace) -> tuple:
 
 def keep_best(queue: list[dict], scores: dict, top_k: Optional[int]) -> list[dict]:
     """--top-k-match: the best K of the queued jobs; the rest stay at "Resume Built"."""
-    return queue if top_k is None else sorted(queue, key=lambda q: scores[q["folder"]], reverse=True)[:top_k]  # stable on ties
+    return (
+        queue if top_k is None else sorted(queue, key=lambda q: scores[q["folder"]], reverse=True)[:top_k]
+    )  # stable on ties
 
 
 def cmd_start(args: argparse.Namespace) -> None:
@@ -490,8 +523,11 @@ def cmd_start(args: argparse.Namespace) -> None:
     closed_jobs: list[str] = []
     if not args.cont and queue:  # early liveness check: a positively closed posting is dropped before a tab is opened
         verdicts = liveness.find_closed([(q["folder"], q["apply_url"] or q["url"]) for q in queue])
-        gone = [(by_key[L.folder_id(q["folder"])][0]["_index"], L.APPLICATIONS / q["folder"], verdicts[q["folder"]])
-                for q in queue if q["folder"] in verdicts]
+        gone = [
+            (by_key[L.folder_id(q["folder"])][0]["_index"], L.APPLICATIONS / q["folder"], verdicts[q["folder"]])
+            for q in queue
+            if q["folder"] in verdicts
+        ]
         if gone:
             try:
                 liveness.delete_closed(tracker, gone, L.today())  # rows first (one save), then the folders
@@ -499,7 +535,11 @@ def cmd_start(args: argparse.Namespace) -> None:
                 warnings.append(f"liveness check: the tracker could not be saved ({exc}); closed jobs stay queued")
                 gone = []
         done = {folder.name for _i, folder, _c in gone}
-        closed_jobs = [f"{q['company']} | {q['title']}: {liveness.CLOSED_TEXT[verdicts[q['folder']]]}" for q in queue if q["folder"] in done]
+        closed_jobs = [
+            f"{q['company']} | {q['title']}: {liveness.CLOSED_TEXT[verdicts[q['folder']]]}"
+            for q in queue
+            if q["folder"] in done
+        ]
         queue = [q for q in queue if q["folder"] not in done]
     queue = keep_best(queue, scores, args.top_k)
     # The LinkedIn sign-in is checked only when a queued job starts on linkedin.com (its Apply URL when it has one).
@@ -513,8 +553,15 @@ def cmd_start(args: argparse.Namespace) -> None:
         "status": "running" if queue else "done",
         "queue": [q["folder"] for q in queue],
         "jobs": {
-            q["folder"]: {**q, "tab": None, "verdict": None, "reasons": [], "recorded": False, "dest": None,
-                          "capture_blocks": 0}
+            q["folder"]: {
+                **q,
+                "tab": None,
+                "verdict": None,
+                "reasons": [],
+                "recorded": False,
+                "dest": None,
+                "capture_blocks": 0,
+            }
             for q in queue
         },
         "tabs": {},
@@ -573,12 +620,15 @@ RELOAD_HINT = "reload it in chrome://extensions (/ohmyjob:setup prints its folde
 def helper_note(helper: bool, title: str) -> str:
     """The pop-up helper part of the preflight line: off, on, or on with another version than the plugin's."""
     if not helper:
-        return ("WARN pop-up helper: off (Google sign-ins in a pop-up will go to Needs-Attention; load the ohmyjob "
-                "chrome-extension folder in chrome://extensions, /ohmyjob:setup prints its path)")
+        return (
+            "WARN pop-up helper: off (Google sign-ins in a pop-up will go to Needs-Attention; load the ohmyjob "
+            "chrome-extension folder in chrome://extensions, /ohmyjob:setup prints its path)"
+        )
     have, want = L.helper_version(title), L.extension_version()
     if want and have != want:
-        return (f"WARN pop-up helper: on, but version {have or 'older than 1.6'} while the plugin has {want}: "
-                f"{RELOAD_HINT}")
+        return (
+            f"WARN pop-up helper: on, but version {have or 'older than 1.6'} while the plugin has {want}: {RELOAD_HINT}"
+        )
     return "pop-up helper: on"
 
 
@@ -588,8 +638,11 @@ def limits_note() -> str:
     warnings = limits.get("_warnings") or []
     values = {k: v for k, v in limits.items() if k != "_warnings"}
     if warnings:
-        return ("WARN limits: " + ", ".join(f"{k} unusable, using {values[k]}" for k in warnings)
-                + f" (edit {L.LIMITS_PATH.name} in your workspace)")
+        return (
+            "WARN limits: "
+            + ", ".join(f"{k} unusable, using {values[k]}" for k in warnings)
+            + f" (edit {L.LIMITS_PATH.name} in your workspace)"
+        )
     return f"OK limits: {values}"
 
 
@@ -606,7 +659,9 @@ def cmd_preflight(args: argparse.Namespace) -> None:
         url = (state.get("tab_urls_seen") or {}).get(key)
         title = (state.get("tab_titles") or {}).get(key) or ""
         L.save_state(run_dir, state)
-    if args.home_only:  # /continue-applying: the tabs are signed in already; only wait for the helper to register the home tab
+    if (
+        args.home_only
+    ):  # /continue-applying: the tabs are signed in already; only wait for the helper to register the home tab
         command = f"preflight --tab {args.tab} --home-only"
         helper = bool(L.HELPER_ON_RE.match(title))
         if not helper and retry_for_title(run_dir, "preflight_retries", command):
@@ -620,12 +675,18 @@ def cmd_preflight(args: argparse.Namespace) -> None:
     if needs_linkedin and L.LINKEDIN_SIGNED_OUT_RE.search(url):
         print(f"SIGNED_OUT {url}")
         return
-    if needs_linkedin and L.host_of(url) and L.host_of(url).endswith("linkedin.com") \
-            and not re.match(r"^/feed(/|$)", urlsplit(url).path):
+    if (
+        needs_linkedin
+        and L.host_of(url)
+        and L.host_of(url).endswith("linkedin.com")
+        and not re.match(r"^/feed(/|$)", urlsplit(url).path)
+    ):
         # a queued job is on linkedin.com: only the feed shows whether LinkedIn is signed in (robots.txt shows nothing)
         if not retry_for_title(run_dir, "preflight_retries", f"preflight --tab {args.tab}"):
-            print(f"UNKNOWN: a queued job is on linkedin.com, so tab {args.tab} must show the feed (home_url of 'start'), "
-                  f"not {url}")
+            print(
+                f"UNKNOWN: a queued job is on linkedin.com, so tab {args.tab} must show the feed (home_url of 'start'), "
+                f"not {url}"
+            )
         return
     command = f"preflight --tab {args.tab}"
     if not (L.host_of(url) and L.host_of(url).endswith("linkedin.com")):  # both marker pages are on linkedin.com
@@ -640,13 +701,20 @@ def cmd_preflight(args: argparse.Namespace) -> None:
     if not needs_linkedin:
         notes.append("LinkedIn sign-in check skipped: no queued job is on linkedin.com")
     notes.append(helper_note(helper, title))
-    notes.append(f"Haiku check: OK ({judge_note})" if judge_ok else
-                 f"WARN Haiku check: not available ({judge_note}); button names that no word list knows will be blocked")
+    notes.append(
+        f"Haiku check: OK ({judge_note})"
+        if judge_ok
+        else f"WARN Haiku check: not available ({judge_note}); button names that no word list knows will be blocked"
+    )
     notes.append(limits_note())
     with L.locked(run_dir):
         state = L.load_state(run_dir)
-        state["preflight"] = {"helper": helper, "judge": judge_ok, "judge_note": judge_note,
-                              "helper_version": L.helper_version(title) if helper else None}
+        state["preflight"] = {
+            "helper": helper,
+            "judge": judge_ok,
+            "judge_note": judge_note,
+            "helper_version": L.helper_version(title) if helper else None,
+        }
         L.save_state(run_dir, state)
     print(f"OK {url} | " + " | ".join(notes))
 
@@ -664,8 +732,12 @@ def cmd_adopt_plan(args: argparse.Namespace) -> None:
         tabs = sorted({state["jobs"][f]["prev_tab"] for f in state["queue"]} - {None})
         # the query makes it a new page: the home tab is on robots.txt#aa-popups-as-tabs, and a change after '#' alone does
         # not load a page again, so the extension would never see the plan
-        url = ("https://www.linkedin.com/robots.txt?aa-adopt#aa-adopt=" + quote(json.dumps(tabs, separators=(",", ":")), safe="")
-               if state["queue"] else None)
+        url = (
+            "https://www.linkedin.com/robots.txt?aa-adopt#aa-adopt="
+            + quote(json.dumps(tabs, separators=(",", ":")), safe="")
+            if state["queue"]
+            else None
+        )
         state["adopt_url"] = url  # the guard lets the master load this page only
         L.save_state(run_dir, state)
     emit({"tab": state["home_tab"], "url": url, "jobs": len(state["queue"])})
@@ -684,15 +756,23 @@ def _segments(url: Optional[str]) -> list[str]:
 
 def _name(text: Optional[str]) -> str:
     """Letters and digits only, without a legal suffix: "Acme, Inc." and "Acme | Careers" both contain "acme"."""
-    return re.sub(r"[^a-z0-9]+", "", re.sub(r"\b(inc|llc|ltd|gmbh|ag|corp|plc|pty|limited)\b", "", (text or "").casefold()))
+    return re.sub(
+        r"[^a-z0-9]+", "", re.sub(r"\b(inc|llc|ltd|gmbh|ag|corp|plc|pty|limited)\b", "", (text or "").casefold())
+    )
 
 
 def _fit(job: dict, tab: dict) -> tuple[int, bool]:
     """How well a tab on a host of the job fits it: the leading path segments it shares with a page of the job (on a
     shared ATS host the path holds the company and the job id), then the company name in the tab title."""
     here = _segments(tab["url"])
-    shared = max((sum(1 for _ in itertools.takewhile(lambda p: p[0] == p[1], zip(_segments(u), here)))
-                  for u in job.get("urls") or [] if site_key(u) == site_key(tab["url"])), default=0)
+    shared = max(
+        (
+            sum(1 for _ in itertools.takewhile(lambda p: p[0] == p[1], zip(_segments(u), here)))
+            for u in job.get("urls") or []
+            if site_key(u) == site_key(tab["url"])
+        ),
+        default=0,
+    )
     company = _name(job.get("company"))
     return shared, bool(company) and company in _name(tab.get("title"))
 
@@ -713,13 +793,21 @@ def match_tabs(jobs: dict[str, dict], tabs: list[dict]) -> dict[str, int]:
     next round can settle them."""
     keys = {f: {k for k in map(site_key, j.get("urls") or []) if k} for f, j in jobs.items()}
     by_id = {t["id"]: t for t in tabs}
-    named = {f: j["prev_tab"] for f, j in jobs.items()
-             if j.get("prev_tab") in by_id and (not keys[f] or site_key(by_id[j["prev_tab"]]["url"]) in keys[f])}
+    named = {
+        f: j["prev_tab"]
+        for f, j in jobs.items()
+        if j.get("prev_tab") in by_id and (not keys[f] or site_key(by_id[j["prev_tab"]]["url"]) in keys[f])
+    }
     taken = collections.Counter(named.values())
     out = {f: t for f, t in named.items() if taken[t] == 1}
     while True:
-        fit = {(f, t["id"]): _fit(jobs[f], t) for f in jobs if f not in out for t in tabs
-               if t["id"] not in out.values() and site_key(t["url"]) in keys[f]}
+        fit = {
+            (f, t["id"]): _fit(jobs[f], t)
+            for f in jobs
+            if f not in out
+            for t in tabs
+            if t["id"] not in out.values() and site_key(t["url"]) in keys[f]
+        }
         new = {}
         for f in {f for f, _ in fit}:
             t = _top({u: s for (g, u), s in fit.items() if g == f})
@@ -728,8 +816,11 @@ def match_tabs(jobs: dict[str, dict], tabs: list[dict]) -> dict[str, int]:
         if not new:
             # last resort, for a job that moved to a host none of its pages name (a new external ATS): the company
             # name in the tab title, when exactly one free tab carries it and that tab carries no other job's name
-            loose = {f: [t["id"] for t in tabs if t["id"] not in out.values() and _fit(jobs[f], t)[1]]
-                     for f in jobs if f not in out}
+            loose = {
+                f: [t["id"] for t in tabs if t["id"] not in out.values() and _fit(jobs[f], t)[1]]
+                for f in jobs
+                if f not in out
+            }
             owners = collections.Counter(t for ids in loose.values() for t in ids)
             new = {f: ids[0] for f, ids in loose.items() if len(ids) == 1 and owners[ids[0]] == 1}
             if not new:
@@ -756,8 +847,10 @@ def cmd_adopted(args: argparse.Namespace) -> None:
             state["adopt_retries"] = state.get("adopt_retries", 0) + 1
             L.save_state(run_dir, state)
             if state["adopt_retries"] > 2:
-                fatal(f"the helper extension did not confirm the adopt page: reload it in chrome://extensions "
-                      f"(version {L.extension_version()} or later), then run /continue-applying again")
+                fatal(
+                    f"the helper extension did not confirm the adopt page: reload it in chrome://extensions "
+                    f"(version {L.extension_version()} or later), then run /continue-applying again"
+                )
             print("RETRY wait 3 seconds, call tabs_context_mcp, then run adopted again")
             return
         # the tabs that came back: all but the home tab and the tabs that were in Claude's group before the run
@@ -780,10 +873,15 @@ def cmd_adopted(args: argparse.Namespace) -> None:
     # a tab that still runs an older bridge.js than the plugin ships: the candidate reloaded the extension, which
     # does not reach a tab that was already open. The master shows this, so a missing "[AA frame]" link has a name.
     want = L.extension_version()
-    stale = sorted({v for t in back
-                    if (v := L.bridge_version(t.get("title"))) and want and v != want})
-    emit({"count": len(kept), "jobs": [{"folder": f, "company": state["jobs"][f]["company"]} for f in kept],
-          "left_alone": len(left), "stale_helper": stale})
+    stale = sorted({v for t in back if (v := L.bridge_version(t.get("title"))) and want and v != want})
+    emit(
+        {
+            "count": len(kept),
+            "jobs": [{"folder": f, "company": state["jobs"][f]["company"]} for f in kept],
+            "left_alone": len(left),
+            "stale_helper": stale,
+        }
+    )
 
 
 def assign_continue(run_dir: Path) -> None:
@@ -800,16 +898,26 @@ def assign_continue(run_dir: Path) -> None:
                 continue
             job["tab"] = tab
             state["tabs"][L.tab_key(tab)] = {
-                "role": "job", "folder": folder, "agent_id": None,
+                "role": "job",
+                "folder": folder,
+                "agent_id": None,
                 # the page may hold a form of the last run: a form page blocks "Apply" (hooks.py Ctx.filled); on a
                 # page without a form the Haiku check decides about "Apply" (sticky), and the state survives page changes
-                "filled": False, "filled_host": None, "sticky": True,
-                "google_clicks": 0, "google_continue": 0,
+                "filled": False,
+                "filled_host": None,
+                "sticky": True,
+                "google_clicks": 0,
+                "google_continue": 0,
             }
             brief = write_brief(run_dir, job)
-            workers.append({"folder": folder, "description": f"Continue: {job['company']}",
-                            "prompt": f"folder={folder} tab={tab} brief={brief}",
-                            "model": job.setdefault("model", FIRST_MODEL)})
+            workers.append(
+                {
+                    "folder": folder,
+                    "description": f"Continue: {job['company']}",
+                    "prompt": f"folder={folder} tab={tab} brief={brief}",
+                    "model": job.setdefault("model", FIRST_MODEL),
+                }
+            )
         state["waiting"] = workers
         L.save_state(run_dir, state)
     emit({"queued": len(workers)})
@@ -835,7 +943,9 @@ def cmd_assign(args: argparse.Namespace) -> None:
             fatal(f"give {len(todo)} different new tab ids, one for each job; got: {args.tabs}")
         for tab in tabs:
             if L.tab_key(tab) in state["tabs"]:
-                fatal(f"tab {tab} is already registered ({state['tabs'][L.tab_key(tab)].get('role')}); create a new tab")
+                fatal(
+                    f"tab {tab} is already registered ({state['tabs'][L.tab_key(tab)].get('role')}); create a new tab"
+                )
         workers = []
         for folder, tab in zip(todo, tabs):
             job = state["jobs"][folder]
@@ -850,9 +960,14 @@ def cmd_assign(args: argparse.Namespace) -> None:
                 "google_continue": 0,
             }
             brief = write_brief(run_dir, job)
-            workers.append({"folder": folder, "description": f"Apply: {job['company']}",
-                            "prompt": f"folder={folder} tab={tab} brief={brief}",
-                            "model": job.setdefault("model", FIRST_MODEL)})
+            workers.append(
+                {
+                    "folder": folder,
+                    "description": f"Apply: {job['company']}",
+                    "prompt": f"folder={folder} tab={tab} brief={brief}",
+                    "model": job.setdefault("model", FIRST_MODEL),
+                }
+            )
         state["waiting"] = workers
         L.save_state(run_dir, state)
     emit({"queued": len(workers)})
@@ -879,9 +994,15 @@ def cmd_next(args: argparse.Namespace) -> None:
             for w in retry:
                 state["jobs"][w["folder"]]["started_at"] = None
             # printed but never started (the master dropped it; the guard marks a started one): queue it again
-            lost = [j for f, j in state["jobs"].items() if j.get("started_at") and not j.get("spawned")
-                    and not j.get("recorded") and now - j["started_at"] > L.LOST_SECONDS
-                    and not (L.job_dir(run_dir, f) / "result.json").exists()]
+            lost = [
+                j
+                for f, j in state["jobs"].items()
+                if j.get("started_at")
+                and not j.get("spawned")
+                and not j.get("recorded")
+                and now - j["started_at"] > L.LOST_SECONDS
+                and not (L.job_dir(run_dir, f) / "result.json").exists()
+            ]
             for j in lost:
                 j["started_at"] = None
             waiting = [j["worker"] for j in lost] + (state.get("waiting") or []) + retry
@@ -889,8 +1010,12 @@ def cmd_next(args: argparse.Namespace) -> None:
             # no tool call for idle_minutes (Worker_Limits.json)
             limits = L.worker_limits()
             for folder, job in state["jobs"].items():
-                if not job.get("started_at") or job.get("recorded") or job.get("stopped_by") \
-                        or (L.job_dir(run_dir, folder) / "result.json").exists():
+                if (
+                    not job.get("started_at")
+                    or job.get("recorded")
+                    or job.get("stopped_by")
+                    or (L.job_dir(run_dir, folder) / "result.json").exists()
+                ):
                     continue
                 if job.get("ended_at"):
                     job["stopped_by"] = "ended"
@@ -899,17 +1024,25 @@ def cmd_next(args: argparse.Namespace) -> None:
                 last = job.get("last_call_at") or job.get("spawned_at") or job["started_at"]
                 if now - last > limits["idle_minutes"] * 60:
                     job["stopped_by"] = "idle"
-                    L.log(run_dir, "give-up", folder=folder,
-                          reason=f"no tool call for {limits['idle_minutes']} minutes")
-            running = [f for f, j in state["jobs"].items() if j.get("started_at") and not j.get("recorded")
-                       and not j.get("ended_at") and j.get("stopped_by") not in ("idle", "ended")
-                       and not (L.job_dir(run_dir, f) / "result.json").exists()]
+                    L.log(
+                        run_dir, "give-up", folder=folder, reason=f"no tool call for {limits['idle_minutes']} minutes"
+                    )
+            running = [
+                f
+                for f, j in state["jobs"].items()
+                if j.get("started_at")
+                and not j.get("recorded")
+                and not j.get("ended_at")
+                and j.get("stopped_by") not in ("idle", "ended")
+                and not (L.job_dir(run_dir, f) / "result.json").exists()
+            ]
             free = max(0, L.SLOTS - len(running))
             take, state["waiting"] = waiting[:free], waiting[free:]
             for w in take:
                 job = state["jobs"][w["folder"]]
-                job.update({"started_at": now, "spawned": False, "worker": w,
-                            "brief_agent": None})  # a new worker claims the brief
+                job.update(
+                    {"started_at": now, "spawned": False, "worker": w, "brief_agent": None}
+                )  # a new worker claims the brief
                 L.reset_worker_slot(job)  # nothing of the last worker counts for this one (4.7 defect 2)
             L.save_state(run_dir, state)
         if take:
@@ -930,8 +1063,13 @@ def retry_workers(run_dir: Path) -> list:
         for folder, job in state["jobs"].items():
             result_path = L.job_dir(run_dir, folder) / "result.json"
             result = L.read_json(result_path, None)
-            if job.get("renamed") or job.get("recorded") or job.get("tab") is None or not isinstance(result, dict) \
-                    or not str(result.get("blocker") or "").startswith(HANG):
+            if (
+                job.get("renamed")
+                or job.get("recorded")
+                or job.get("tab") is None
+                or not isinstance(result, dict)
+                or not str(result.get("blocker") or "").startswith(HANG)
+            ):
                 continue
             pdf = Path(job["pdf"])
             short = f"{W.file_prefix()}_" + re.sub(r"^\d+_", "", folder).split("_")[0]
@@ -941,8 +1079,10 @@ def retry_workers(run_dir: Path) -> list:
             clash = [o for o in olds if o.with_name(short + o.suffix).exists()]
             if clash:
                 # renaming would overwrite another resume of this job: leave both files and the job blocked
-                job["error"] = (f"cannot shorten the resume name: {clash[0].with_name(short + clash[0].suffix).name} "
-                                f"exists already in the job folder")
+                job["error"] = (
+                    f"cannot shorten the resume name: {clash[0].with_name(short + clash[0].suffix).name} "
+                    f"exists already in the job folder"
+                )
                 L.log(run_dir, "retry-skip", folder=folder, reason=job["error"])
                 continue
             for old in olds:
@@ -951,12 +1091,17 @@ def retry_workers(run_dir: Path) -> list:
             L.reset_worker_slot(job)  # the second worker of this job starts clean (4.7 defect 2)
             result_path.unlink()
             state["tabs"][L.tab_key(job["tab"])].update(
-                {"agent_id": None, "started": False, "google_clicks": 0,
-                 "google_continue": 0})
+                {"agent_id": None, "started": False, "google_clicks": 0, "google_continue": 0}
+            )
             brief = write_brief(run_dir, job)
-            workers.append({"folder": folder, "description": f"Apply again: {job['company']}",
-                            "prompt": f"folder={folder} tab={job['tab']} brief={brief}",
-                            "model": job.setdefault("model", FIRST_MODEL)})
+            workers.append(
+                {
+                    "folder": folder,
+                    "description": f"Apply again: {job['company']}",
+                    "prompt": f"folder={folder} tab={job['tab']} brief={brief}",
+                    "model": job.setdefault("model", FIRST_MODEL),
+                }
+            )
         L.save_state(run_dir, state)
     return workers
 
@@ -964,7 +1109,13 @@ def retry_workers(run_dir: Path) -> list:
 # A blocker with one of these codes is never handed to Sonnet. OTHER is in the list because every OTHER blocker in the
 # ledger so far (geo walls, auto-mode refusals, a sign-in-only route, a consent denial) came from Sonnet itself: it
 # describes an environment Sonnet cannot pass either, so a handover would pay twice for nothing. One line to revisit.
-NO_HANDOVER_CODES = ("QUESTIONS", "CLOSED", "ALREADY_SUBMITTED", "OTHER", "FILL_REVIEW")  # FILL_REVIEW: the user fixes it
+NO_HANDOVER_CODES = (
+    "QUESTIONS",
+    "CLOSED",
+    "ALREADY_SUBMITTED",
+    "OTHER",
+    "FILL_REVIEW",
+)  # FILL_REVIEW: the user fixes it
 # `repeat_deny` is deliberately not here. The worker stopped because the same refusal came back
 # `repeat_deny_stop` times, and the guard refuses a Sonnet worker for exactly the same reason, so a handover
 # re-earns the same wall and pays for it twice. Such a job goes to Needs Attention as a `wall`
@@ -1013,11 +1164,18 @@ def handover_workers(run_dir: Path) -> list:
             L.reset_worker_slot(job)
             result_path.unlink(missing_ok=True)
             state["tabs"][L.tab_key(job["tab"])].update(
-                {"agent_id": None, "started": False, "google_clicks": 0, "google_continue": 0})
+                {"agent_id": None, "started": False, "google_clicks": 0, "google_continue": 0}
+            )
             brief = write_brief(run_dir, job)
             L.log(run_dir, "handover", folder=folder, reason=reason)
-            workers.append({"folder": folder, "description": f"Sonnet takes over: {job['company']}",
-                            "prompt": f"folder={folder} tab={job['tab']} brief={brief}", "model": "sonnet"})
+            workers.append(
+                {
+                    "folder": folder,
+                    "description": f"Sonnet takes over: {job['company']}",
+                    "prompt": f"folder={folder} tab={job['tab']} brief={brief}",
+                    "model": "sonnet",
+                }
+            )
         L.save_state(run_dir, state)
     return workers
 
@@ -1091,8 +1249,9 @@ def fills_gate(run_dir: Path, folder: str, job: dict, result: Optional[dict], ch
     if "error" in check:
         reason = f"FILL_REVIEW: the fills check could not run ({check['error']})"
     elif check.get("verdict") == "suspect":
-        reason = (f"FILL_REVIEW: {check['unsupported']} value(s) not supported by Profile.md: "
-                  f"{', '.join(check['labels'])}")
+        reason = (
+            f"FILL_REVIEW: {check['unsupported']} value(s) not supported by Profile.md: {', '.join(check['labels'])}"
+        )
     else:
         return
     job["verdict"], job["reasons"] = "BLOCKED", [reason]
@@ -1146,8 +1305,12 @@ def fills_check(run_dir: Path, profile: str, pairs: list) -> dict:
         if result is None:
             return {"error": error[:200]}
         bad = [str(u.get("label")) for u in result["unsupported"] if isinstance(u, dict)]
-        return {"verdict": result["verdict"], "unsupported": len(bad), "labels": bad,
-                "unlabelled": sum(1 for p in pairs if len(p) > 2 and p[2])}
+        return {
+            "verdict": result["verdict"],
+            "unsupported": len(bad),
+            "labels": bad,
+            "unlabelled": sum(1 for p in pairs if len(p) > 2 and p[2]),
+        }
     except Exception as exc:  # noqa: BLE001  (advisory metric: never stall a finish)
         return {"error": f"{type(exc).__name__}: {exc}"[:200]}
 
@@ -1194,7 +1357,9 @@ def record_one(state: dict, tracker: Tracker, folder: str, result: Optional[dict
     job = state["jobs"][folder]
     verdict = job["verdict"]
     reasons = job.get("reasons") or []
-    closed = verdict == "CLOSED"  # closed job: tracker row "Deleted", folder removed by record_all after the tracker saved
+    closed = (
+        verdict == "CLOSED"
+    )  # closed job: tracker row "Deleted", folder removed by record_all after the tracker saved
     dest_root = L.PENDING_REVIEW if verdict == "PASS" else L.NEEDS_ATTENTION
     status_text = "Pending Review" if verdict == "PASS" else "Deleted" if closed else "Needs Attention"
     src = job_folder(job)
@@ -1273,7 +1438,9 @@ def cmd_group_plan(args: argparse.Namespace) -> None:
         if groups and state.get("home_tab") is not None:
             # the query makes it a new page: in /continue-applying the home tab is on robots.txt?aa-adopt#aa-adopt=..., and a
             # change after '#' alone does not load the page again, so the extension would never see it
-            url = "https://www.linkedin.com/robots.txt?aa-groups#aa-groups=" + quote(json.dumps(groups, separators=(",", ":")), safe="")
+            url = "https://www.linkedin.com/robots.txt?aa-groups#aa-groups=" + quote(
+                json.dumps(groups, separators=(",", ":")), safe=""
+            )
         state["groups_planned"] = {k: len(v) for k, v in groups.items()} if url else {}
         state["group_planned_at"] = time.time()
         state["group_url"] = url  # the guard lets the master load this page only
@@ -1290,8 +1457,10 @@ def grouped_note(run_dir: Path, state: dict) -> Optional[str]:
     planned = sum(state["groups_planned"].values())
     match = re.match(r"^\[AA grouped (\d+)\]", title)
     if not match:
-        return ("WARN the job tabs were not put in the groups 'Pending Review' and 'Needs Attention': reload the helper "
-                "extension in chrome://extensions (it needs the tabGroups permission)")
+        return (
+            "WARN the job tabs were not put in the groups 'Pending Review' and 'Needs Attention': reload the helper "
+            "extension in chrome://extensions (it needs the tabGroups permission)"
+        )
     if int(match.group(1)) < planned:
         return f"WARN only {match.group(1)} of {planned} job tabs went to their groups (a tab was closed or is in another window)"
     return None
@@ -1362,7 +1531,7 @@ def save_answers(pairs: list[tuple[str, str]]) -> None:
     texts = [f"{q} {a}" if question_part(f"- {q}") else f"{q}: {a}" for q, a in pairs]
     new = [f"{k}. {t}" for k, t in enumerate(texts, 1)]  # the section is missing: numbering starts at 1
     body = text.rstrip("\n")
-    tail = text[len(body):] or "\n"  # the file's own blank lines at the end stay
+    tail = text[len(body) :] or "\n"  # the file's own blank lines at the end stay
     lines = body.splitlines()
     for level, title, start, end in L.md_sections(body):
         if level == 1 and title.strip().lower() == FOLLOW_UP.lower():
@@ -1414,10 +1583,19 @@ def cmd_answer(args: argparse.Namespace) -> None:
         save_answers(pairs)
         L.write_json(QUESTIONS_FILE, list(by_key.values()))
     still = {j for q in by_key.values() for j in q["jobs"]}  # a job with another waiting question cannot go on yet
-    emit({"saved": len(pairs), "still_waiting": len(by_key), "jobs_that_can_continue": [j for j in jobs if j not in still]})
+    emit(
+        {
+            "saved": len(pairs),
+            "still_waiting": len(by_key),
+            "jobs_that_can_continue": [j for j in jobs if j not in still],
+        }
+    )
 
 
-COUNTRY_NAME = {"GB": "United Kingdom", "US": "United States"}  # the name that people write, for the codes with many names
+COUNTRY_NAME = {
+    "GB": "United Kingdom",
+    "US": "United States",
+}  # the name that people write, for the codes with many names
 COUNTRY_NAME.update({code: n.title() for n, code in reversed(WA.COUNTRY_CODES.items()) if code not in COUNTRY_NAME})
 AUTH_STATUSES = ("citizen", "permanent resident", "authorized", "needs sponsorship")
 
@@ -1429,7 +1607,9 @@ def cmd_gaps(args: argparse.Namespace) -> None:
     gaps: dict[str, list[str]] = {}
     for q in keep_best(queue, scores, args.top_k):
         code = WA.job_country(q["location"])
-        if code and code not in rows and WA.candidate_level(rows, code) is None:  # a line that cannot be read is not a gap: the form question stops the worker
+        if (
+            code and code not in rows and WA.candidate_level(rows, code) is None
+        ):  # a line that cannot be read is not a gap: the form question stops the worker
             gaps.setdefault(COUNTRY_NAME.get(code, code), []).append(f"{q['company']} | {q['title']}")
     emit({"gaps": [{"country": country, "jobs": jobs} for country, jobs in gaps.items()]})
 
@@ -1465,7 +1645,14 @@ def cmd_authorize(args: argparse.Namespace) -> None:
     lines, added = text.split("\n"), list(new.values())
     for level, title, start, end in L.md_sections(text):
         if level == 1 and title.strip().casefold() == WA.SECTION.casefold():
-            at = next((i for i in range(start + 1, end) if re.match(r"^\s*[-*]\s+.*clearance", lines[i].replace("**", ""), re.I)), None)
+            at = next(
+                (
+                    i
+                    for i in range(start + 1, end)
+                    if re.match(r"^\s*[-*]\s+.*clearance", lines[i].replace("**", ""), re.I)
+                ),
+                None,
+            )
             if at is None:  # after the last line of the section that holds text
                 at = next(i for i in range(end, start, -1) if lines[i - 1].strip())
                 if not re.match(r"\s*[-*]\s", lines[at - 1]):
@@ -1486,7 +1673,7 @@ def cmd_end(args: argparse.Namespace) -> None:
         master = L.read_json(run_dir / "master.json", {})
         judge: dict = {}
         log = run_dir / "judge_usage.jsonl"
-        for line in (log.read_text(encoding="utf-8").splitlines() if log.exists() else []):
+        for line in log.read_text(encoding="utf-8").splitlines() if log.exists() else []:
             try:  # a damaged line must not stop 'end': the run folder holds copies of personal data
                 entry = json.loads(line)
                 usage = entry["usage"]
@@ -1516,8 +1703,11 @@ def cmd_end(args: argparse.Namespace) -> None:
         except Exception as exc:  # noqa: BLE001  (nothing about the ledger may stop 'end')
             print(f"WARN the ledger was not written ({exc})")
         try:  # the per-run cost log (/ohmyjob:usage)
-            usage_log.append("/ohmyjob:continue-applying" if state.get("mode") == "continue" else "/ohmyjob:apply-jobs",
-                             costs, run_dir.name)
+            usage_log.append(
+                "/ohmyjob:continue-applying" if state.get("mode") == "continue" else "/ohmyjob:apply-jobs",
+                costs,
+                run_dir.name,
+            )
         except Exception as exc:  # noqa: BLE001  (nothing about the usage log may stop 'end')
             print(f"WARN the usage log was not written ({exc})")
     delete_run_folders()
@@ -1539,8 +1729,12 @@ def cmd_cleanup_plan(args: argparse.Namespace) -> None:
     home_tab = next((t for t in seen if str(t.get("id")) == home_id), None)
     home_title = (home_tab.get("title") or "") if home_tab else ""
     # No tag to wait for once the home tab is closed: without this the run can never finish cleanup.
-    if state.get("groups_planned") and home_tab is not None and not home_title.startswith("[AA grouped ") \
-            and retry_for_title(run_dir, "cleanup_retries", "cleanup-plan"):
+    if (
+        state.get("groups_planned")
+        and home_tab is not None
+        and not home_title.startswith("[AA grouped ")
+        and retry_for_title(run_dir, "cleanup_retries", "cleanup-plan")
+    ):
         return
     initial = {str(t) for t in (state.get("initial_tabs") or [])}
     fixed = {str(j["prev_tab"]) for j in state["jobs"].values() if j.get("prev_tab") is not None}  # tabs fixed by hand
@@ -1553,7 +1747,11 @@ def cmd_cleanup_plan(args: argparse.Namespace) -> None:
             keep.append(int(tid))
         elif entry.get("role") in ("home", "signin"):
             close.append(int(tid))  # the sign-in check tab, and sign-in pop-ups that stayed open
-        elif tid in initial and not L.BLANK_URL_RE.match(tab.get("url") or "") and not L.HELPER_ON_RE.match(tab.get("title") or ""):
+        elif (
+            tid in initial
+            and not L.BLANK_URL_RE.match(tab.get("url") or "")
+            and not L.HELPER_ON_RE.match(tab.get("title") or "")
+        ):
             keep.append(int(tid))  # open before the run started: not ours to close (the home tab of a stopped run is)
         else:
             close.append(int(tid))
@@ -1588,11 +1786,15 @@ def summary(state: dict) -> str:
             where = "Needs-Attention/ at Needs Attention" if j.get("continue") else "Applications/ at Resume Built"
             lines.append(f"- NOT RECORDED {j['folder']} (still in {where}): {j.get('error') or 'unknown error'}")
     if state.get("extra_tabs"):
-        lines.append(f"Extra tabs: {len(state['extra_tabs'])} open tabs fitted no job; they stay open and go back to the "
-                     "group 'Needs Attention'")
+        lines.append(
+            f"Extra tabs: {len(state['extra_tabs'])} open tabs fitted no job; they stay open and go back to the "
+            "group 'Needs Attention'"
+        )
     if state.get("left_alone"):
-        lines.append(f"Left alone: {len(state['left_alone'])} jobs in Needs-Attention/ without an open tab in the group "
-                     "'Needs Attention' (finished by hand or closed; reconcile handles them)")
+        lines.append(
+            f"Left alone: {len(state['left_alone'])} jobs in Needs-Attention/ without an open tab in the group "
+            "'Needs Attention' (finished by hand or closed; reconcile handles them)"
+        )
     for text in state.get("closed_jobs") or []:
         lines.append(f"- DELETED (closed, found by the early liveness check, no tab opened) {text}")
     for s in state.get("skipped") or []:
@@ -1600,18 +1802,24 @@ def summary(state: dict) -> str:
     pre = state.get("preflight") or {}
     home_title = (state.get("tab_titles") or {}).get(str(state.get("home_tab"))) or ""
     if pre and not pre.get("helper") and not L.HELPER_ON_RE.match(home_title):  # the tag can come after the preflight
-        lines.append("WARN the pop-up helper extension was off: load the ohmyjob chrome-extension folder in chrome://extensions "
-                     "(/ohmyjob:setup prints its path)")
+        lines.append(
+            "WARN the pop-up helper extension was off: load the ohmyjob chrome-extension folder in chrome://extensions "
+            "(/ohmyjob:setup prints its path)"
+        )
     if pre and not pre.get("judge"):
-        lines.append(f"WARN the Haiku check was not available ({pre.get('judge_note')}): unknown button names were blocked")
+        lines.append(
+            f"WARN the Haiku check was not available ({pre.get('judge_note')}): unknown button names were blocked"
+        )
     for j in jobs:
         if j.get("judge_error"):
             lines.append(f"WARN Haiku check failed for {j['folder']}: {j['judge_error']}")
     waiting = pending_questions()
     if waiting:
-        lines.append(f"Questions for the candidate: {len(waiting)} waiting (ohmyjob apply questions); the jobs that asked them "
-                     "are in Needs Attention until they are answered. Answer them before /ohmyjob:reconcile: it closes the "
-                     "round and drops the questions still waiting")
+        lines.append(
+            f"Questions for the candidate: {len(waiting)} waiting (ohmyjob apply questions); the jobs that asked them "
+            "are in Needs Attention until they are answered. Answer them before /ohmyjob:reconcile: it closes the "
+            "round and drops the questions still waiting"
+        )
     open_tabs = [j.get("tab") for j in jobs if j.get("tab") is not None]
     lines.append(f"Job tabs left open for review: {len(open_tabs)}")
     return "\n".join(lines)

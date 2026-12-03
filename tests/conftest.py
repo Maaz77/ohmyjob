@@ -4,6 +4,7 @@
 Scripts read their paths when they are imported, so code that needs a workspace runs in a subprocess that inherits
 OHMYJOB_WORKSPACE from this fixture (the functions that take `root` can be called in the test process).
 """
+
 from __future__ import annotations
 
 import json
@@ -20,6 +21,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
+
 
 def pytest_configure(config):
     """The early liveness check asks real sites: off in every test (a test that wants it unsets this and stubs the fetch)."""
@@ -42,16 +44,16 @@ def workspace(tmp_path, monkeypatch):
 
 # --------------------------------------------------------------------------- shared by tests/test_*.py
 
-FAKE_COMPILE = '''import os, sys
+FAKE_COMPILE = """import os, sys
 from pathlib import Path
 pdf, yaml_file = sys.argv[1], sys.argv[2]
 pages = int(os.environ.get("FAKE_PAGES", "1"))
 Path(pdf).write_bytes(b"%PDF-1.4 fake")
 print(f"Done: {pdf}, the document is {pages} pages")
-'''
+"""
 
 # Stands in for WS-A's resume_build: the same names, no LaTeX.
-FAKE_RESUME_BUILD = '''import json, os, re
+FAKE_RESUME_BUILD = """import json, os, re
 from pathlib import Path
 BULLET_BUDGET = 125
 SKILLS_BUDGET = 120
@@ -67,34 +69,65 @@ def build(role_yaml, out_pdf, *, max_pages=None, paper=None):
         return "OVERFLOW", pages, ""
     Path(out_pdf).write_bytes(b"%PDF fake")
     return "OK", pages, ""
-'''
+"""
 
 OPS, COORD = "Operations-Analyst.pdf", "Project-Coordinator.pdf"
 QUILLON_KEY = "969845171025937"
 
 
-def job_md(url: str, company: str, title: str, location: str = "Berlin, Germany", score: str = "", resume: str = "",
-           bold: bool = False) -> str:
+def job_md(
+    url: str,
+    company: str,
+    title: str,
+    location: str = "Berlin, Germany",
+    score: str = "",
+    resume: str = "",
+    bold: bool = False,
+) -> str:
     def line(k: str, v: str) -> str:
         return f"- **{k}:** {v}" if bold else f"- {k}: {v}"
 
-    return "\n".join([
-        "# Job Discovery & Scoring", "", "## 1. Overview",
-        line("Job Title", title), line("Company", company), line("Job URL", url), line("Source", "linkedin"),
-        line("Date Found", "2026-10-20 09:00"), line("Location", location), line("Match Score", score),
-        line("Matched Resume", resume), "", "## 2. Job Description", "",
-        "We need someone who builds weekly reports in SQL and Power BI.", "",
-        "## 3. Match Reasoning and Discussions", "", "### Why Matched?", "", "### Gaps?", ""])
+    return "\n".join(
+        [
+            "# Job Discovery & Scoring",
+            "",
+            "## 1. Overview",
+            line("Job Title", title),
+            line("Company", company),
+            line("Job URL", url),
+            line("Source", "linkedin"),
+            line("Date Found", "2026-10-20 09:00"),
+            line("Location", location),
+            line("Match Score", score),
+            line("Matched Resume", resume),
+            "",
+            "## 2. Job Description",
+            "",
+            "We need someone who builds weekly reports in SQL and Power BI.",
+            "",
+            "## 3. Match Reasoning and Discussions",
+            "",
+            "### Why Matched?",
+            "",
+            "### Gaps?",
+            "",
+        ]
+    )
 
 
 def make_pdf(text: str, pages: int = 1) -> bytes:
     """A PDF of `pages` pages whose text pypdf can read back (no LaTeX)."""
     stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
     kids = " ".join(f"{5 + i} 0 R" for i in range(pages))
-    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode(),
-            b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
-    objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>"] * pages
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode(),
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    objs += [
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>"
+    ] * pages
     out, offsets = b"%PDF-1.4\n", []
     for i, body in enumerate(objs, 1):
         offsets.append(len(out))
@@ -120,8 +153,13 @@ class Env:
         self.fakedir = tmp / "fakebuild"
         self.fakedir.mkdir()
         (self.fakedir / "resume_build.py").write_text(FAKE_RESUME_BUILD, encoding="utf-8")
-        self.env = {**os.environ, "OHMYJOB_WORKSPACE": str(root), "PYTHONPATH": f"{self.fakedir}{os.pathsep}{SCRIPTS}",
-                    "PJ_COMPILE_CMD": f"{sys.executable} {fake}", "FAKE_BUILD_LOG": str(tmp / "build.log")}
+        self.env = {
+            **os.environ,
+            "OHMYJOB_WORKSPACE": str(root),
+            "PYTHONPATH": f"{self.fakedir}{os.pathsep}{SCRIPTS}",
+            "PJ_COMPILE_CMD": f"{sys.executable} {fake}",
+            "FAKE_BUILD_LOG": str(tmp / "build.log"),
+        }
         self.env.pop("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", None)
         self.env.pop("CLAUDE_PROJECT_DIR", None)
 
@@ -136,8 +174,14 @@ class Env:
         import tracker as T
 
         t = T.Tracker(self.root / "Job_Tracker.xlsx")
-        t.add_row({"Job URL": url or f"https://www.linkedin.com/jobs/view/{job_id}", "Company": company,
-                   "Job Title": title, "Status": status})
+        t.add_row(
+            {
+                "Job URL": url or f"https://www.linkedin.com/jobs/view/{job_id}",
+                "Company": company,
+                "Job Title": title,
+                "Status": status,
+            }
+        )
         t.save()
 
     def rows(self) -> dict:
@@ -146,8 +190,14 @@ class Env:
         return {r["_key"]: r for r in T.Tracker(self.root / "Job_Tracker.xlsx").rows()}
 
     def run(self, code: str, *args: str, env: dict | None = None, stdin: str = "") -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-c", code, *args], input=stdin, capture_output=True, text=True,
-                              env=env or self.env, cwd=self.root)
+        return subprocess.run(
+            [sys.executable, "-c", code, *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            env=env or self.env,
+            cwd=self.root,
+        )
 
     def pj(self, *args: str, env: dict | None = None) -> str:
         proc = self.run("import sys, pj; pj.main(sys.argv[1:])", *args, env=env)
@@ -156,8 +206,14 @@ class Env:
 
     def hook(self, command: str, payload: dict, env: dict | None = None) -> subprocess.CompletedProcess:
         payload = {"session_id": "s1", "cwd": str(self.root), **payload}
-        return subprocess.run([sys.executable, str(SCRIPTS / "pj_hooks.py"), command], input=json.dumps(payload),
-                              capture_output=True, text=True, env=env or self.env, cwd=self.root)
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "pj_hooks.py"), command],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env or self.env,
+            cwd=self.root,
+        )
 
     def guard(self, agent: str, agent_id: str, tool: str, ti: dict) -> subprocess.CompletedProcess:
         return self.hook("guard", {"agent_type": agent, "agent_id": agent_id, "tool_name": tool, "tool_input": ti})
@@ -168,11 +224,25 @@ class Env:
 
     def report(self, agent: str, agent_id: str, obj: dict, how: str = "handback") -> subprocess.CompletedProcess:
         if how == "handback":
-            return self.hook("handback", {"agent_type": agent, "agent_id": agent_id, "tool_name": "SubagentHandback",
-                                          "tool_input": {"message": json.dumps(obj)}})
+            return self.hook(
+                "handback",
+                {
+                    "agent_type": agent,
+                    "agent_id": agent_id,
+                    "tool_name": "SubagentHandback",
+                    "tool_input": {"message": json.dumps(obj)},
+                },
+            )
         text = "Here is my report:\n" + json.dumps(obj) if obj else None
-        return self.hook("capture", {"agent_type": agent, "agent_id": agent_id, "hook_event_name": "SubagentStop",
-                                     "last_assistant_message": text})
+        return self.hook(
+            "capture",
+            {
+                "agent_type": agent,
+                "agent_id": agent_id,
+                "hook_event_name": "SubagentStop",
+                "last_assistant_message": text,
+            },
+        )
 
     def workers(self, out: str) -> list[tuple[str, str]]:
         return [re.match(r"^job=(\d+) brief=(.+)$", w["prompt"]).groups() for w in json.loads(out)["workers"]]
@@ -192,10 +262,18 @@ class Env:
 def pe(workspace, tmp_path):
     return Env(workspace, tmp_path)
 
+
 SCREEN = "ohmyjob:screen-worker"
 MASTER = "ohmyjob:prep-master"
-MATCH = {"junk": False, "agency": False, "dealbreaker": None, "matched_resume": OPS, "why": ["SQL and Power BI reporting"],
-         "gaps": ["- Fewer years than asked"], "note": ""}
+MATCH = {
+    "junk": False,
+    "agency": False,
+    "dealbreaker": None,
+    "matched_resume": OPS,
+    "why": ["SQL and Power BI reporting"],
+    "gaps": ["- Fewer years than asked"],
+    "note": "",
+}
 
 
 # --------------------------------------------------------------------------- shared by tests/apply
@@ -243,8 +321,15 @@ def make_project(jobs: tuple = (LINKEDIN_JOB, INDEED_JOB)) -> Path:
         (job_dir / f"{stem}.pdf").write_bytes(b"%PDF-1.4\n% test resume\n")
         md = (job_dir / "job.md").read_text(encoding="utf-8")
         url = re.search(r"Job URL:\**\s*(\S+)", md).group(1)
-        tracker.add_row({"Job URL": url, "Status": "Resume Built", "Company": company.replace("-", " "),
-                         "Job Title": folder.split("_")[2].replace("-", " "), "Location": "Berlin, Germany"})
+        tracker.add_row(
+            {
+                "Job URL": url,
+                "Status": "Resume Built",
+                "Company": company.replace("-", " "),
+                "Job Title": folder.split("_")[2].replace("-", " "),
+                "Location": "Berlin, Germany",
+            }
+        )
     tracker.save()
     return root
 
@@ -257,8 +342,13 @@ class Base(unittest.TestCase):
     def setUpClass(cls):
         cls.root = make_project(cls.jobs)
         cls.judge_log = cls.root.parent / "fake_judge.log"
-        cls.env = {**os.environ, "OHMYJOB_WORKSPACE": str(cls.root), "AA_STAGGER": "0",
-                   "AA_JUDGE_CMD": f"{sys.executable} {FAKE_JUDGE}", "AA_FAKE_JUDGE": str(cls.judge_log)}
+        cls.env = {
+            **os.environ,
+            "OHMYJOB_WORKSPACE": str(cls.root),
+            "AA_STAGGER": "0",
+            "AA_JUDGE_CMD": f"{sys.executable} {FAKE_JUDGE}",
+            "AA_FAKE_JUDGE": str(cls.judge_log),
+        }
         cls.env.pop("CLAUDE_PROJECT_DIR", None)
         cls.env.pop("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", None)
 
@@ -267,7 +357,9 @@ class Base(unittest.TestCase):
         shutil.rmtree(cls.root.parent, ignore_errors=True)
 
     def run_aa(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(AA), *args], capture_output=True, text=True, env=self.env, cwd=self.root)
+        return subprocess.run(
+            [sys.executable, str(AA), *args], capture_output=True, text=True, env=self.env, cwd=self.root
+        )
 
     def aa(self, *args: str) -> str:
         proc = self.run_aa(*args)
@@ -296,8 +388,14 @@ class Base(unittest.TestCase):
 
     def hook(self, command: str, payload: dict, env: dict | None = None) -> subprocess.CompletedProcess:
         payload = {"session_id": "s1", "cwd": str(self.root), **payload}
-        return subprocess.run([sys.executable, str(HOOKS), command], input=json.dumps(payload), capture_output=True,
-                              text=True, env=env or self.env, cwd=self.root)
+        return subprocess.run(
+            [sys.executable, str(HOOKS), command],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env=env or self.env,
+            cwd=self.root,
+        )
 
     def guard(self, tool: str, tool_input: dict, agent_type: str | None = None, agent_id: str | None = None):
         payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input}
@@ -308,7 +406,9 @@ class Base(unittest.TestCase):
         return self.hook("guard", payload)
 
     def click(self, tab: int, ref: str, agent: str, note: str = "Clicks the control"):
-        return self.guard(C + "computer", {"tabId": tab, "action": "left_click", "ref": ref, "action_summary": note}, W, agent)
+        return self.guard(
+            C + "computer", {"tabId": tab, "action": "left_click", "ref": ref, "action_summary": note}, W, agent
+        )
 
     def assertDenied(self, proc, text: str = ""):
         self.assertEqual(proc.returncode, 2, f"expected deny, got {proc.returncode}: {proc.stdout} {proc.stderr}")
@@ -334,10 +434,17 @@ class Base(unittest.TestCase):
         return json.loads((self.run_dir() / "state.json").read_text())
 
     def post(self, tool: str, tool_input: dict, text: str, agent_type: str, agent_id: str):
-        proc = self.hook("snapshot", {
-            "hook_event_name": "PostToolUse", "tool_name": C + tool, "tool_input": tool_input,
-            "tool_response": [{"type": "text", "text": text}], "agent_type": agent_type, "agent_id": agent_id,
-        })
+        proc = self.hook(
+            "snapshot",
+            {
+                "hook_event_name": "PostToolUse",
+                "tool_name": C + tool,
+                "tool_input": tool_input,
+                "tool_response": [{"type": "text", "text": text}],
+                "agent_type": agent_type,
+                "agent_id": agent_id,
+            },
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc
 
@@ -345,8 +452,16 @@ class Base(unittest.TestCase):
         self.post("read_page", {"tabId": tab, "filter": "interactive"}, sample(name), W, agent_id)
 
     def handback(self, message: str, agent_id: str = "A1") -> subprocess.CompletedProcess:
-        return self.hook("handback", {"hook_event_name": "PreToolUse", "tool_name": "SubagentHandback",
-                                      "tool_input": {"message": message}, "agent_type": W, "agent_id": agent_id})
+        return self.hook(
+            "handback",
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "SubagentHandback",
+                "tool_input": {"message": message},
+                "agent_type": W,
+                "agent_id": agent_id,
+            },
+        )
 
     def clear_watchdog(self) -> None:
         """Drop the progress watchdog counters of every job (a test that repeats one denied call on purpose)."""
@@ -367,19 +482,29 @@ class Base(unittest.TestCase):
     def master_setup(self, marker: str = MARKER_FEED) -> str:
         """Master steps: tab group, blank first tab 49, the marker page of 'start', preflight."""
         self.assertExplicitAllow(self.guard(C + "tabs_context_mcp", {"createIfEmpty": True}, M, "M1"))
-        self.post("tabs_context_mcp", {"createIfEmpty": True},
-                  '{"availableTabs":[{"tabId":49,"title":"New Tab","url":"chrome://newtab/"}],"tabGroupId":7}\n', M, "M1")
+        self.post(
+            "tabs_context_mcp",
+            {"createIfEmpty": True},
+            '{"availableTabs":[{"tabId":49,"title":"New Tab","url":"chrome://newtab/"}],"tabGroupId":7}\n',
+            M,
+            "M1",
+        )
         self.assertExplicitAllow(self.guard(C + "navigate", {"tabId": 49, "url": marker}, M, "M1"))
-        self.post("tabs_context_mcp", {},
-                  '{"availableTabs":[{"tabId":49,"title":"' + ON + ' Feed | LinkedIn","url":"' + marker + '"}],'
-                  '"tabGroupId":7}\n', M, "M1")
+        self.post(
+            "tabs_context_mcp",
+            {},
+            '{"availableTabs":[{"tabId":49,"title":"' + ON + ' Feed | LinkedIn","url":"' + marker + '"}],'
+            '"tabGroupId":7}\n',
+            M,
+            "M1",
+        )
         line = self.aa("preflight", "--tab", "49")
         self.assertTrue(line.startswith("OK"), line)
         return line
 
 
-
 # --------------------------------------------------------------------------- shared by tests/scraper
+
 
 def frame(*posts, errors=None):
     """A DataFrame like scrape_jobs returns: JobPost.model_dump() rows, columns in JobPost field order."""
@@ -392,8 +517,15 @@ def frame(*posts, errors=None):
 
 
 def post(title="Operations Analyst", company="Acme GmbH", url="https://www.linkedin.com/jobs/view/111", **more):
-    base = dict(title=title, company=company, job_url=url, description="Do the work.\nBring SQL.",
-                location={"city": "Berlin", "country": "germany"}, job_type=["fulltime"], date_posted="2026-11-02")
+    base = dict(
+        title=title,
+        company=company,
+        job_url=url,
+        description="Do the work.\nBring SQL.",
+        location={"city": "Berlin", "country": "germany"},
+        job_type=["fulltime"],
+        date_posted="2026-11-02",
+    )
     base.update(more)
     return base
 
@@ -417,8 +549,14 @@ def setup(workspace, monkeypatch):
 
     def configure(**search):
         raw = json.loads((workspace / "ohmyjob.json").read_text(encoding="utf-8"))
-        raw["search"].update(dict(exclude_companies=[], exclude_seniority_level=[], filter_title_terms=[],
-                                  search_query=["Operations Analyst"]))
+        raw["search"].update(
+            dict(
+                exclude_companies=[],
+                exclude_seniority_level=[],
+                filter_title_terms=[],
+                search_query=["Operations Analyst"],
+            )
+        )
         raw["search"].update(search)
         (workspace / "ohmyjob.json").write_text(json.dumps(raw), encoding="utf-8")
         return workspace_module.load_config(workspace)["search"]

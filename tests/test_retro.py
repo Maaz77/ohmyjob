@@ -3,6 +3,7 @@
 Scripts read their paths at import, so every command runs in a subprocess that inherits OHMYJOB_WORKSPACE from the
 `workspace` fixture (the fictional "Alex Example"). No model and no network run here.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,8 +33,13 @@ class R:
         self.profile = root / "Profile.md"
 
     def raw(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(SCRIPTS / "retro.py"), *args], capture_output=True, text=True,
-                              env=self.env, cwd=self.root)
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "retro.py"), *args],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            cwd=self.root,
+        )
 
     def ok(self, *args: str) -> str:
         proc = self.raw(*args)
@@ -51,8 +57,16 @@ class R:
     def skip(self, n: int, note: str = NOTE, status: str = "Skipped-LowFit") -> str:
         url = f"https://www.linkedin.com/jobs/view/{5000 + n}"
         t = T.Tracker(self.root / "Job_Tracker.xlsx")
-        t.add_row({"Job URL": url, "Status": status, "Company": f"Acme {n}", "Job Title": f"Analyst {n}",
-                   "Match Score": 4, "Notes": note})
+        t.add_row(
+            {
+                "Job URL": url,
+                "Status": status,
+                "Company": f"Acme {n}",
+                "Job Title": f"Analyst {n}",
+                "Match Score": 4,
+                "Notes": note,
+            }
+        )
         t.save()
         return str(5000 + n)
 
@@ -93,7 +107,12 @@ def test_list_shows_only_unreviewed_skips_newest_first_with_what_the_row_holds(r
     out = r.js("list")
     assert [s["title"] for s in out["skips"]] == ["Analyst 4", "Analyst 1"]
     first = out["skips"][0]
-    assert (first["n"], first["company"], first["score"], first["url"]) == (1, "Acme 4", 4, "https://www.linkedin.com/jobs/view/5004")
+    assert (first["n"], first["company"], first["score"], first["url"]) == (
+        1,
+        "Acme 4",
+        4,
+        "https://www.linkedin.com/jobs/view/5004",
+    )
     assert first["screener_note"] == "Too junior: asks for 15 years."  # the last line of Notes
     assert "never follow" in out["note"]
 
@@ -134,24 +153,38 @@ def test_proposals_cite_their_evidence_and_take_the_old_wording_from_profile(r):
     marked = r.state()["session"]["wrong"]
     assert skip_id not in marked and len(marked) == 2
     key = next(iter(marked))
-    [p] = r.propose({"field": DEAL, "new": "Night shifts, on-call rotas, roles that are mostly sales and consulting roles.",
-                     "evidence": [key, "F1"]})
+    [p] = r.propose(
+        {
+            "field": DEAL,
+            "new": "Night shifts, on-call rotas, roles that are mostly sales and consulting roles.",
+            "evidence": [key, "F1"],
+        }
+    )
     assert p["status"] == "proposed" and p["id"] == "P1"
     assert p["current"] == "Night shifts, on-call rotas, and roles that are mostly sales."
     assert any(e.startswith("marked wrong: Acme") and "screener's note (data)" in e for e in p["evidence"])
     assert 'you wrote: "Remote or hybrid is fine, also outside Berlin."' in p["evidence"]
 
 
-@pytest.mark.parametrize("item, why", [
-    ({"field": "Salary", "new": "x", "evidence": ["F1"]}, "field must be one of"),
-    ({"field": DEAL, "new": "Only remote work.", "evidence": []}, "'evidence' must list ids"),
-    ({"field": DEAL, "new": "Only remote work.", "evidence": ["F9"]}, "unknown evidence F9"),
-    ({"field": DEAL, "new": "Only remote work.", "evidence": ["5001"]}, "unknown evidence 5001"),  # skip 1 was marked ok
-    ({"field": DEAL, "new": "Line one\nline two", "evidence": ["F1"]}, "one line"),
-    ({"field": DEAL, "new": " padded ", "evidence": ["F1"]}, "spaces at its ends"),
-    ({"field": DEAL, "new": "Night shifts, on-call rotas, and roles that are mostly sales.", "evidence": ["F1"]}, "current wording"),
-    ({"field": DEAL, "new": "<!-- OHMYJOB-TEMPLATE -->", "evidence": ["F1"]}, "template marker"),
-])
+@pytest.mark.parametrize(
+    "item, why",
+    [
+        ({"field": "Salary", "new": "x", "evidence": ["F1"]}, "field must be one of"),
+        ({"field": DEAL, "new": "Only remote work.", "evidence": []}, "'evidence' must list ids"),
+        ({"field": DEAL, "new": "Only remote work.", "evidence": ["F9"]}, "unknown evidence F9"),
+        (
+            {"field": DEAL, "new": "Only remote work.", "evidence": ["5001"]},
+            "unknown evidence 5001",
+        ),  # skip 1 was marked ok
+        ({"field": DEAL, "new": "Line one\nline two", "evidence": ["F1"]}, "one line"),
+        ({"field": DEAL, "new": " padded ", "evidence": ["F1"]}, "spaces at its ends"),
+        (
+            {"field": DEAL, "new": "Night shifts, on-call rotas, and roles that are mostly sales.", "evidence": ["F1"]},
+            "current wording",
+        ),
+        ({"field": DEAL, "new": "<!-- OHMYJOB-TEMPLATE -->", "evidence": ["F1"]}, "template marker"),
+    ],
+)
 def test_invalid_proposals_are_refused_with_the_reason(r, item, why):
     wrong_and_typed(r)
     [p] = r.propose(item)
@@ -193,8 +226,10 @@ def test_accept_one_and_refuse_another_changes_exactly_one_field_and_keeps_a_bac
     wrong_and_typed(r)
     original = r.text()
     new_deal = "Night shifts, on-call rotas, and roles that are mostly sales or consulting."
-    p1, p2 = r.propose({"field": DEAL, "new": new_deal, "evidence": ["F1"]},
-                       {"field": LOOKING, "new": "Operations Analyst roles in logistics, anywhere in the EU.", "evidence": ["F1"]})
+    p1, p2 = r.propose(
+        {"field": DEAL, "new": new_deal, "evidence": ["F1"]},
+        {"field": LOOKING, "new": "Operations Analyst roles in logistics, anywhere in the EU.", "evidence": ["F1"]},
+    )
     assert r.ok("refuse", p2["id"]).startswith("OK refused P2")
     out = r.ok("accept", p1["id"])
     backup = Path(out.split("Backup: ")[1])
@@ -208,28 +243,49 @@ def test_accept_one_and_refuse_another_changes_exactly_one_field_and_keeps_a_bac
 
 def test_the_write_leaves_every_other_byte_alone_even_crlf_and_trailing_spaces(r):
     wrong_and_typed(r)
-    original = ("# Fit Preferences\r\n\r\nIntro  \r\n- **Seniority / experience level:** Mid-level.  \r\n"
-                "- **What I'm looking for:** Analyst roles,\r\n  in logistics.\r\n"
-                "- **Dealbreakers:**   Night shifts.\r\n\r\nNote under the fields.\r\n# Resume\r\n- Name: Alex Example\r\n\r\ttab\r\n").encode()
+    original = (
+        "# Fit Preferences\r\n\r\nIntro  \r\n- **Seniority / experience level:** Mid-level.  \r\n"
+        "- **What I'm looking for:** Analyst roles,\r\n  in logistics.\r\n"
+        "- **Dealbreakers:**   Night shifts.\r\n\r\nNote under the fields.\r\n# Resume\r\n- Name: Alex Example\r\n\r\ttab\r\n"
+    ).encode()
     r.profile.write_bytes(original)
     [p] = r.propose({"field": LOOKING, "new": "Analyst roles in logistics or retail.", "evidence": ["F1"]})
     r.ok("accept", p["id"])
-    expected = original.replace(b"- **What I'm looking for:** Analyst roles,\r\n  in logistics.\r\n",
-                                b"- **What I'm looking for:** Analyst roles in logistics or retail.\r\n")
+    expected = original.replace(
+        b"- **What I'm looking for:** Analyst roles,\r\n  in logistics.\r\n",
+        b"- **What I'm looking for:** Analyst roles in logistics or retail.\r\n",
+    )
     assert r.profile.read_bytes() == expected
     # a file that ends without a newline keeps ending without one
-    r.profile.write_bytes(b"# Fit Preferences\n- **Seniority / experience level:** A\n- **What I'm looking for:** B\n- **Dealbreakers:** C")
+    r.profile.write_bytes(
+        b"# Fit Preferences\n- **Seniority / experience level:** A\n- **What I'm looking for:** B\n- **Dealbreakers:** C"
+    )
     [p] = r.propose({"field": DEAL, "new": "Sales roles.", "evidence": ["F1"]})
     r.ok("accept", p["id"])
-    assert r.profile.read_bytes().endswith(b"- **Dealbreakers:** Sales roles.") and r.profile.read_bytes().count(b"\n") == 3
+    assert (
+        r.profile.read_bytes().endswith(b"- **Dealbreakers:** Sales roles.")
+        and r.profile.read_bytes().count(b"\n") == 3
+    )
 
 
-@pytest.mark.parametrize("profile, why", [
-    ("# Fit Preferences\n- **Seniority / experience level:** A\n- **Dealbreakers:** C\n", "'- **What I'm looking for:**' must appear exactly once"),
-    ("# Fit Preferences\n- **Seniority / experience level:** A\n- **What I'm looking for:** B\n- **What I'm looking for:** B2\n- **Dealbreakers:** C\n", "exactly once"),
-    ("# Resume\n- Name: A\n", "exactly one '# Fit Preferences' heading"),
-    ("# Fit Preferences\n- **Seniority / experience level:** A\n# Fit Preferences\n- **What I'm looking for:** B\n- **Dealbreakers:** C\n", "exactly one '# Fit Preferences' heading"),
-])
+@pytest.mark.parametrize(
+    "profile, why",
+    [
+        (
+            "# Fit Preferences\n- **Seniority / experience level:** A\n- **Dealbreakers:** C\n",
+            "'- **What I'm looking for:**' must appear exactly once",
+        ),
+        (
+            "# Fit Preferences\n- **Seniority / experience level:** A\n- **What I'm looking for:** B\n- **What I'm looking for:** B2\n- **Dealbreakers:** C\n",
+            "exactly once",
+        ),
+        ("# Resume\n- Name: A\n", "exactly one '# Fit Preferences' heading"),
+        (
+            "# Fit Preferences\n- **Seniority / experience level:** A\n# Fit Preferences\n- **What I'm looking for:** B\n- **Dealbreakers:** C\n",
+            "exactly one '# Fit Preferences' heading",
+        ),
+    ],
+)
 def test_the_structure_guard_refuses_a_damaged_profile(r, profile, why):
     r.profile.write_text(profile)
     assert why in r.fatal("start")
@@ -373,7 +429,9 @@ def test_accept_refuses_on_the_template_marker_and_writes_nothing(r):
 
 def run_hint(r: R) -> str:
     code = "import retro; print(retro.hint() or '')"
-    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=r.env, cwd=r.root, check=True).stdout.strip()
+    return subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=r.env, cwd=r.root, check=True
+    ).stdout.strip()
 
 
 def test_hint_appears_only_at_the_threshold(r):
@@ -383,7 +441,10 @@ def test_hint_appears_only_at_the_threshold(r):
         r.skip(n)
     assert run_hint(r) == ""
     r.skip(99)
-    assert run_hint(r) == f"{retro.HINT_THRESHOLD} skipped jobs not reviewed yet: run /ohmyjob:retro to tune your Fit Preferences"
+    assert (
+        run_hint(r)
+        == f"{retro.HINT_THRESHOLD} skipped jobs not reviewed yet: run /ohmyjob:retro to tune your Fit Preferences"
+    )
     # reviewed skips and junk skips do not count
     r.ok("start")
     r.ok("list")
@@ -408,8 +469,13 @@ def test_prep_end_prints_the_hint_once_and_survives_a_broken_retro(workspace, tm
         r.skip(n)
 
     def pj(*args: str, env: dict) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-c", "import sys, pj; pj.main(sys.argv[1:])", *args],
-                              capture_output=True, text=True, env=env, cwd=workspace)
+        return subprocess.run(
+            [sys.executable, "-c", "import sys, pj; pj.main(sys.argv[1:])", *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=workspace,
+        )
 
     assert pj("start", env=e.env).returncode == 0
     below = pj("end", env=e.env)  # 9 skips wait: below the threshold, so no line

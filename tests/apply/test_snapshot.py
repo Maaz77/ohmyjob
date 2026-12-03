@@ -1,4 +1,5 @@
 """Parser and rule tests on constructed samples in the format of the Claude in Chrome tools (tests/apply/samples/)."""
+
 from __future__ import annotations
 
 import json
@@ -20,21 +21,32 @@ class TestParsers(unittest.TestCase):
     def test_job_page(self):
         text = sample("constructed_job_page.txt")
         refs = S.parse_refs(text)
-        self.assertEqual(refs["ref_6"], {"role": "button", "name": "Close jump menu", "attrs": {"type": "button"},
-                                         "line": 'button "Close jump menu" [ref_6] type="button"'})
+        self.assertEqual(
+            refs["ref_6"],
+            {
+                "role": "button",
+                "name": "Close jump menu",
+                "attrs": {"type": "button"},
+                "line": 'button "Close jump menu" [ref_6] type="button"',
+            },
+        )
         self.assertEqual(refs["ref_8"]["name"], "Search")
         self.assertEqual(refs["ref_8"]["attrs"]["placeholder"], "Search")
         self.assertEqual(refs["ref_19"]["role"], "link")
         self.assertTrue(refs["ref_19"]["attrs"]["href"].startswith("https://www.linkedin.com/company/"))
         self.assertNotIn("Viewport", " ".join(r["line"] for r in refs.values()))
         self.assertEqual(S.final_controls(S.Snapshot(text), filled=False), [])
-        self.assertEqual(S.final_controls(S.Snapshot(text), filled=True), ["Easy Apply"])  # an Apply word is final after a fill
+        self.assertEqual(
+            S.final_controls(S.Snapshot(text), filled=True), ["Easy Apply"]
+        )  # an Apply word is final after a fill
         self.assertEqual(S.page_url(text, 101), "https://www.linkedin.com/jobs/view/1/")
 
     def test_field_marks_are_stripped_and_the_name_rules_see_the_label(self):
-        text = ('button "[x] Yes" [ref_1] aria-pressed="true"\nbutton "[req] [invalid] Next" [ref_2]\n'
-                'button "[disabled] Submit application" [ref_3]\ntextbox "[req] Search jobs = python" [ref_4]\n'
-                'label "Question" [ref_5]\n radio "[x] Question / A" [ref_6]\n')
+        text = (
+            'button "[x] Yes" [ref_1] aria-pressed="true"\nbutton "[req] [invalid] Next" [ref_2]\n'
+            'button "[disabled] Submit application" [ref_3]\ntextbox "[req] Search jobs = python" [ref_4]\n'
+            'label "Question" [ref_5]\n radio "[x] Question / A" [ref_6]\n'
+        )
         refs = S.parse_refs(text)
         self.assertEqual([refs[r]["name"] for r in ("ref_1", "ref_2", "ref_3")], ["Yes", "Next", "Submit application"])
         self.assertEqual((refs["ref_4"]["name"], refs["ref_4"]["value"]), ("Search jobs", "python"))
@@ -45,9 +57,11 @@ class TestParsers(unittest.TestCase):
         self.assertFalse(L.looks_like_form({"ref_4": refs["ref_4"]}))
 
     def test_values_split_off_labels_markers_and_marks_only_names(self):
-        text = ('textbox "[req] Phone = 555" [ref_1] type="text"\ntextbox "Search jobs = python" [ref_2]\n'
-                'textbox "Zip = 1" [ref_3]\ntextbox "City = x" [ref_4]\nlink "[AA alert] Submit failed" [ref_5]\n'
-                'checkbox "[x]" [ref_6]\nbutton "Submitted by = bob" [ref_7]\n')
+        text = (
+            'textbox "[req] Phone = 555" [ref_1] type="text"\ntextbox "Search jobs = python" [ref_2]\n'
+            'textbox "Zip = 1" [ref_3]\ntextbox "City = x" [ref_4]\nlink "[AA alert] Submit failed" [ref_5]\n'
+            'checkbox "[x]" [ref_6]\nbutton "Submitted by = bob" [ref_7]\n'
+        )
         refs = S.parse_refs(text)
         self.assertEqual((refs["ref_1"]["name"], refs["ref_1"]["value"]), ("Phone", "555"))
         self.assertNotIn("value", refs["ref_7"])  # only text-type names carry a value
@@ -56,11 +70,15 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(S.final_controls(S.Snapshot(text), filled=True), [])  # the banner is no control
         self.assertFalse(L.looks_like_form({r: refs[r] for r in ("ref_2", "ref_3", "ref_4")}))
         # three ordinary fields whose values hold search words: a form only because the value is split off
-        shaped = S.parse_refs('textbox "Name = search jobs" [ref_1]\ntextbox "City = filter" [ref_2]\ntextbox "Job = search" [ref_3]\n')
+        shaped = S.parse_refs(
+            'textbox "Name = search jobs" [ref_1]\ntextbox "City = filter" [ref_2]\ntextbox "Job = search" [ref_3]\n'
+        )
         self.assertTrue(L.looks_like_form(shaped))
         self.assertFalse(L.is_search_field(shaped["ref_1"]))
         # a radio's label part, and a nameless label that takes the label part of the next line
-        q = S.question_labels('label [ref_1]\n textbox "Phone = Yes" [ref_2]\nlabel "Q?" [ref_3]\n radio "Q? / Yes" [ref_4]\n')
+        q = S.question_labels(
+            'label [ref_1]\n textbox "Phone = Yes" [ref_2]\nlabel "Q?" [ref_3]\n radio "Q? / Yes" [ref_4]\n'
+        )
         self.assertEqual(q, {"ref_2": "Phone", "ref_4": "Q?"})
         self.assertNotIn("555", L.without_values(text))
         self.assertIn("Submitted by = bob", L.without_values(text))
@@ -164,8 +182,10 @@ class TestJobOverview(unittest.TestCase):
         self.assertEqual(set(plain) - {"Date Posted"}, set(bold) - {"Apply URL", "Date Posted"})
 
     def test_blank_values_are_empty_in_both_forms(self):
-        for folder in ("4399000001_Lumenfield-Logistics_Operations-Analyst",
-                       "969845171025937_Quillon-Systems_Project-Coordinator"):
+        for folder in (
+            "4399000001_Lumenfield-Logistics_Operations-Analyst",
+            "969845171025937_Quillon-Systems_Project-Coordinator",
+        ):
             fields = self.overview(folder)
             self.assertEqual(fields["Match Score"], "", folder)
             self.assertEqual(fields["Matched Resume"], "", folder)
@@ -173,13 +193,48 @@ class TestJobOverview(unittest.TestCase):
 
 
 class TestKeysAndAddresses(unittest.TestCase):
-    ENTER_LIKE = ["Return", "Enter", "enter", "shift+Enter", "cmd+Enter", "ctrl+Return", "NumpadEnter", "KP_Return", "KP_Enter",
-                  "ISO_Enter", "space", "Space", "kp_space", "spacebar", " ", "\r", "\n", "\r\n", "Tab\nTab", "Tab space",
-                  "ctrl+m", "ctrl+j", "Control+M"]
+    ENTER_LIKE = [
+        "Return",
+        "Enter",
+        "enter",
+        "shift+Enter",
+        "cmd+Enter",
+        "ctrl+Return",
+        "NumpadEnter",
+        "KP_Return",
+        "KP_Enter",
+        "ISO_Enter",
+        "space",
+        "Space",
+        "kp_space",
+        "spacebar",
+        " ",
+        "\r",
+        "\n",
+        "\r\n",
+        "Tab\nTab",
+        "Tab space",
+        "ctrl+m",
+        "ctrl+j",
+        "Control+M",
+    ]
 
     def test_workers_press_only_keys_of_the_allowlist(self):
-        for keys in ["Tab", "tab", "shift+Tab", "Tab Tab", "Escape", "BackSpace", "Delete", "ArrowDown", "Home", "PageDown",
-                     "ctrl+a", "cmd+v", "ctrl+z"]:
+        for keys in [
+            "Tab",
+            "tab",
+            "shift+Tab",
+            "Tab Tab",
+            "Escape",
+            "BackSpace",
+            "Delete",
+            "ArrowDown",
+            "Home",
+            "PageDown",
+            "ctrl+a",
+            "cmd+v",
+            "ctrl+z",
+        ]:
             self.assertTrue(L.keys_allowed(keys), keys)
         for keys in self.ENTER_LIKE + ["", "F5", "alt+Tab", "ctrl+Enter", "a", "ctrl+w", "cmd+q", "Tab\x00", None, 5]:
             self.assertFalse(L.keys_allowed(keys), repr(keys))
@@ -191,11 +246,24 @@ class TestKeysAndAddresses(unittest.TestCase):
             self.assertIsNone(L.activation_key(keys), keys)
 
     def test_navigate_addresses(self):
-        for url in ["https://example.com/a", "http://example.com", "HTTPS://EXAMPLE.COM", "example.com/jobs",
-                    "https://example.com/a b"]:
+        for url in [
+            "https://example.com/a",
+            "http://example.com",
+            "HTTPS://EXAMPLE.COM",
+            "example.com/jobs",
+            "https://example.com/a b",
+        ]:
             self.assertIsNone(L.url_problem(url), url)
-        for url in ["javascript:alert(1)", "java\tscript:alert(1)", "javascript\n:alert(1)", "\x01javascript:alert(1)",
-                    "data:text/html,x", "file:///etc/passwd", "https://example.com/\x00", "ht\ntps://example.com"]:
+        for url in [
+            "javascript:alert(1)",
+            "java\tscript:alert(1)",
+            "javascript\n:alert(1)",
+            "\x01javascript:alert(1)",
+            "data:text/html,x",
+            "file:///etc/passwd",
+            "https://example.com/\x00",
+            "ht\ntps://example.com",
+        ]:
             self.assertIsNotNone(L.url_problem(url), repr(url))
 
     def test_writes_survive_a_lone_surrogate(self):
@@ -210,8 +278,17 @@ class TestKeysAndAddresses(unittest.TestCase):
 
 class TestOneClickApply(unittest.TestCase):
     def test_one_click_variants_are_final_but_the_openers_are_not(self):
-        for name in ["1-Click Apply", "1 Click Apply", "Apply with 1-Click", "One-Click Apply", "One click apply",
-                     "Quick Apply", "Instant Apply", "Apply instantly", "Apply in one click"]:
+        for name in [
+            "1-Click Apply",
+            "1 Click Apply",
+            "Apply with 1-Click",
+            "One-Click Apply",
+            "One click apply",
+            "Quick Apply",
+            "Instant Apply",
+            "Apply instantly",
+            "Apply in one click",
+        ]:
             self.assertTrue(X.FINAL.find(name), name)
         for name in ["Apply", "Apply now", "Easy Apply", "Apply on company website", "Apply Now"]:
             self.assertIsNone(X.FINAL.find(name), name)
@@ -221,7 +298,9 @@ class TestResponseShapes(unittest.TestCase):
     def test_replace_tool_text_keeps_the_shape(self):
         self.assertEqual(L.replace_tool_text("old", "new"), "new")
         blocks = [{"type": "text", "text": "a"}, {"type": "image", "source": "x"}, {"type": "text", "text": "b"}]
-        self.assertEqual(L.replace_tool_text(blocks, "new"), [{"type": "text", "text": "new"}, {"type": "image", "source": "x"}])
+        self.assertEqual(
+            L.replace_tool_text(blocks, "new"), [{"type": "text", "text": "new"}, {"type": "image", "source": "x"}]
+        )
         self.assertEqual(L.replace_tool_text({"content": blocks}, "new")["content"][0]["text"], "new")
         self.assertEqual(L.replace_tool_text({"other": 1}, "new"), [{"type": "text", "text": "new"}])
 
@@ -230,8 +309,10 @@ class TestGoogleRules(unittest.TestCase):
     def test_scopes_from_addresses(self):
         basic = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&scope=openid%20email%20profile&redirect_uri=y"
         self.assertEqual(L.oauth_scopes(basic), {"openid", "email", "profile"})
-        nested = ("https://accounts.google.com/v3/signin/accountchooser?continue=https%3A%2F%2Faccounts.google.com"
-                  "%2Fsignin%2Foauth%2Fconsent%3Fscope%3Demail%2Bhttps%253A%252F%252Fwww.googleapis.com%252Fauth%252Fdrive")
+        nested = (
+            "https://accounts.google.com/v3/signin/accountchooser?continue=https%3A%2F%2Faccounts.google.com"
+            "%2Fsignin%2Foauth%2Fconsent%3Fscope%3Demail%2Bhttps%253A%252F%252Fwww.googleapis.com%252Fauth%252Fdrive"
+        )
         self.assertEqual(L.oauth_scopes(nested), {"email", "https://www.googleapis.com/auth/drive"})
         self.assertIsNone(L.oauth_scopes("https://accounts.google.com/signin/oauth/id?part=x"))
         self.assertTrue(L.is_gsi_url("https://accounts.google.com/gsi/select?client_id=x"))
@@ -239,7 +320,7 @@ class TestGoogleRules(unittest.TestCase):
         self.assertTrue(L.track_google(entry, basic))
         self.assertEqual(L.google_access(entry), "basic")
         L.track_google(entry, "https://site.example/cb")
-        L.track_google(entry, nested)          # a new visit starts again
+        L.track_google(entry, nested)  # a new visit starts again
         self.assertEqual(L.google_access(entry), "more")
         gsi: dict = {}
         L.track_google(gsi, "https://accounts.google.com/gsi/select?client_id=x")
@@ -263,6 +344,7 @@ class TestCheckResultParked(unittest.TestCase):
 
     def run_check(self, refs, final_button, open_items):
         import tempfile
+
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             L.snap_dir(run_dir).mkdir(parents=True, exist_ok=True)
@@ -271,7 +353,9 @@ class TestCheckResultParked(unittest.TestCase):
             return L.check_result(run_dir, {"tabs": {"7": {"filled": True}}}, {"tab": 7}, result)[0]
 
     DISMISS = {"ref_1": {"role": "button", "name": "Dismiss", "attrs": {}, "line": 'button "Dismiss"'}}
-    SUBMIT = {"ref_2": {"role": "button", "name": "Submit application", "attrs": {}, "line": 'button "Submit application"'}}
+    SUBMIT = {
+        "ref_2": {"role": "button", "name": "Submit application", "attrs": {}, "line": 'button "Submit application"'}
+    }
 
     def test_no_final_control_is_blocked_even_with_open_items(self):
         self.assertEqual(self.run_check(self.DISMISS, "", ["q1", "q2"]), "BLOCKED")
@@ -288,11 +372,14 @@ class TestCheckResultParked(unittest.TestCase):
 
 
 class TestConsentIsNoFinalControl(unittest.TestCase):
-    PAGE = ('dialog "Cookie Preferences" [ref_1]\n button "Confirm My Choices" [ref_2]\n'
-            'link "Apply now »" [ref_3] href="/talentcommunity/apply/1/"\n')
+    PAGE = (
+        'dialog "Cookie Preferences" [ref_1]\n button "Confirm My Choices" [ref_2]\n'
+        'link "Apply now »" [ref_3] href="/talentcommunity/apply/1/"\n'
+    )
 
     def check(self, page):
         import tempfile
+
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             L.write_text(S.snapshot_path(run_dir, 7), page)
@@ -315,8 +402,11 @@ BAE_PAGE = (
     'combobox "All" [ref_97]\ncombobox "All" [ref_100]\n'
     'textbox "Select how often (in days) to receive an alert" [ref_106] type="number"\n'
     'textbox "Select how often (in days) to receive an alert" [ref_112] type="number"\n'
-    'link "Apply now »" [ref_114] href="/talentcommunity/apply/1458057333/?locale=en_GB"\n')
-NAMELESS_SUBMIT = 'button "Easy Apply to this job" [ref_1]\nbutton [ref_2] type="submit"\n generic "Submit application" [ref_3]\n'
+    'link "Apply now »" [ref_114] href="/talentcommunity/apply/1458057333/?locale=en_GB"\n'
+)
+NAMELESS_SUBMIT = (
+    'button "Easy Apply to this job" [ref_1]\nbutton [ref_2] type="submit"\n generic "Submit application" [ref_3]\n'
+)
 
 
 class TestFalseParkGate(unittest.TestCase):
@@ -324,12 +414,19 @@ class TestFalseParkGate(unittest.TestCase):
 
     def check(self, page, tab_state, **report):
         import tempfile
+
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             L.write_text(S.snapshot_path(run_dir, 7), page)
             L.write_json(L.refs_path(run_dir, 7), S.parse_refs(page))
-            result = {"status": "parked", "final_button": "Apply now »", "open": ["x"], "filled": [], "uploaded": None,
-                      **report}
+            result = {
+                "status": "parked",
+                "final_button": "Apply now »",
+                "open": ["x"],
+                "filled": [],
+                "uploaded": None,
+                **report,
+            }
             return L.check_result(run_dir, {"tabs": {"7": tab_state}}, {"tab": 7}, result)
 
     def test_bae_page_is_shaped_like_a_form_but_parks_blocked(self):
@@ -371,28 +468,36 @@ class TestFalseParkGate(unittest.TestCase):
         self.assertEqual(verdict, "BLOCKED")
         self.assertIn("stopped before any final control", reasons[0])  # NO_FINAL_MARKER: the handover reads it
         # and with work done on the tab too: the snapshot shows no final control, so 'final_button' is only a claim
-        self.assertEqual(self.check('button "Dismiss" [ref_1]\n', {"acted": True}, final_button="Submit", open=["x"])[0], "BLOCKED")
+        self.assertEqual(
+            self.check('button "Dismiss" [ref_1]\n', {"acted": True}, final_button="Submit", open=["x"])[0], "BLOCKED"
+        )
 
 
 class TestWallEvidence(unittest.TestCase):
     """F3a: a one-time-code step is account-wall evidence, and the wall stays seen after a reload."""
 
     CODE_PAGE = 'heading "Confirm Your Identity" [ref_1]\n' + "".join(
-        f'textbox "Digit {i}" [ref_{i + 1}] type="text"\n' for i in range(1, 7))
+        f'textbox "Digit {i}" [ref_{i + 1}] type="text"\n' for i in range(1, 7)
+    )
 
     def test_the_sticky_flag_ignores_sign_up_links_ads_and_captchas(self):
-        for page in ('link "Register" [ref_1] href="/register"\n',
-                     'generic "You must confirm your identity at the interview" [ref_1]\n',
-                     'heading "Security code review engineer" [ref_1]\n',
-                     'textbox "Enter the code shown" [ref_1] type="text"\n'):
+        for page in (
+            'link "Register" [ref_1] href="/register"\n',
+            'generic "You must confirm your identity at the interview" [ref_1]\n',
+            'heading "Security code review engineer" [ref_1]\n',
+            'textbox "Enter the code shown" [ref_1] type="text"\n',
+        ):
             self.assertFalse(S.wall_evidence(S.Snapshot(page), signup=False), page)
         self.assertTrue(S.wall_evidence(S.Snapshot(self.CODE_PAGE), signup=False))
         self.assertTrue(S.wall_evidence(S.Snapshot('textbox "Password" [ref_1] type="password"\n', {}), signup=False))
 
     def test_code_step_counts_and_a_plain_page_does_not(self):
         self.assertTrue(S.wall_evidence(S.Snapshot(self.CODE_PAGE)))
-        for page in ('textbox "Enter the verification code" [ref_1]\n', 'textbox "Password" [ref_1] type="password"\n',
-                     'link "Sign up" [ref_1]\n'):
+        for page in (
+            'textbox "Enter the verification code" [ref_1]\n',
+            'textbox "Password" [ref_1] type="password"\n',
+            'link "Sign up" [ref_1]\n',
+        ):
             self.assertTrue(S.wall_evidence(S.Snapshot(page)), page)
         self.assertFalse(S.wall_evidence(S.Snapshot('button "Next" [ref_1]\n')))
 
@@ -402,12 +507,14 @@ if __name__ == "__main__":
 
 
 class TestWidgetAncestor(unittest.TestCase):
-    PICKER = ('dialog "Apply to Example Co" [ref_1]\n'
-              ' textbox "Start date" [ref_2] type="text"\n'
-              ' listbox "Choose a date" [ref_3]\n'
-              '  option "12 May" [ref_4]\n'
-              '  button "Done" [ref_5]\n'
-              ' button "Submit application" [ref_9]\n')
+    PICKER = (
+        'dialog "Apply to Example Co" [ref_1]\n'
+        ' textbox "Start date" [ref_2] type="text"\n'
+        ' listbox "Choose a date" [ref_3]\n'
+        '  option "12 May" [ref_4]\n'
+        '  button "Done" [ref_5]\n'
+        ' button "Submit application" [ref_9]\n'
+    )
 
     def test_a_control_in_a_picker_names_its_widget(self):
         self.assertEqual(S.Snapshot(self.PICKER).widget_ancestor("ref_5"), "Choose a date")
@@ -423,13 +530,16 @@ class TestWidgetAncestor(unittest.TestCase):
 
 
 class TestPickerIsNoFinalControl(unittest.TestCase):
-    PAGE = ('dialog "Apply to Example Co" [ref_1]\n'
-            ' listbox "Choose a date" [ref_3]\n'
-            '  button "Done" [ref_5]\n'
-            ' button "Next" [ref_8]\n')
+    PAGE = (
+        'dialog "Apply to Example Co" [ref_1]\n'
+        ' listbox "Choose a date" [ref_3]\n'
+        '  button "Done" [ref_5]\n'
+        ' button "Next" [ref_8]\n'
+    )
 
     def check(self, page, **report):
         import tempfile
+
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             L.write_text(S.snapshot_path(run_dir, 7), page)
@@ -437,8 +547,7 @@ class TestPickerIsNoFinalControl(unittest.TestCase):
             result = {"status": "parked", "final_button": "", "open": ["x"], "filled": ["Name"], "uploaded": None}
             result.update(report)
             state = {"tabs": {"7": {"filled": True, "acted": True}}}
-            return (L.check_result(run_dir, state, {"tab": 7}, result)[0],
-                    S.final_controls(S.Snapshot(page), True))
+            return (L.check_result(run_dir, state, {"tab": 7}, result)[0], S.final_controls(S.Snapshot(page), True))
 
     def test_a_picker_done_is_no_final_control_and_the_park_is_blocked(self):
         verdict, controls = self.check(self.PAGE)

@@ -4,6 +4,7 @@ No arguments: run every analyzer over the whole repo. With changed paths (CI): r
 changed, still over all files of that language. A config, lockfile, workflow or this script changing runs everything.
 Files come from `git ls-files`, so worktree copies and ignored files are never linted.
 """
+
 import subprocess
 import sys
 from pathlib import Path

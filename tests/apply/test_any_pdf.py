@@ -1,4 +1,5 @@
 """The resume PDF to upload is any PDF next to job.md (several: the newest by modification time); no name is required."""
+
 from __future__ import annotations
 
 import os
@@ -43,13 +44,21 @@ class TestAnyPdf(Base):
         self.page(tab, "constructed_form_page.txt")
         ok = self.guard(C + "file_upload", {"tabId": tab, "ref": "ref_50", "paths": [expected]}, W, "A1")
         self.assertNotEqual(ok.returncode, 2, ok.stderr)
-        self.assertDenied(self.guard(C + "file_upload", {"tabId": tab, "ref": "ref_50", "paths": [str(folder / "other.pdf")]}, W, "A1"),
-                          "Upload only this job's resume")
+        self.assertDenied(
+            self.guard(
+                C + "file_upload", {"tabId": tab, "ref": "ref_50", "paths": [str(folder / "other.pdf")]}, W, "A1"
+            ),
+            "Upload only this job's resume",
+        )
         # a second required document is the other way a worker reaches this refusal: it must not answer it with the
         # resume, so the refusal names the way out instead of only the one allowed path
         for part in ("No other file may be uploaded", "cover letter", "list it in `open`"):
-            self.assertDenied(self.guard(C + "file_upload", {"tabId": tab, "ref": "ref_50",
-                                                             "paths": [str(folder / "cover.pdf")]}, W, "A1"), part)
+            self.assertDenied(
+                self.guard(
+                    C + "file_upload", {"tabId": tab, "ref": "ref_50", "paths": [str(folder / "cover.pdf")]}, W, "A1"
+                ),
+                part,
+            )
 
     def test_a_folder_without_any_pdf_is_skipped_with_a_plain_reason(self):
         folder = self.folder()

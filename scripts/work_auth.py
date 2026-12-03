@@ -26,6 +26,7 @@ Choices, and why:
 - Clearance: blocked only when the candidate says `none`; a held clearance is not compared (levels differ by country).
   Only security, secret and named clearances count: "customs clearance" is not one.
 """
+
 from __future__ import annotations
 
 import re
@@ -39,8 +40,35 @@ QUOTE = 200  # characters of a quoted posting sentence
 NEEDS, AUTH, RESIDENT, CITIZEN = 0, 1, 2, 3  # what the candidate has, and what a posting asks for
 CLEARANCE = "clearance"
 STATUS_RE = re.compile(r"(citizen|permanent resident|authori[sz]ed|needs? sponsorship)\b", re.I)
-EU = {"AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT",
-      "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"}
+EU = {
+    "AT",
+    "BE",
+    "BG",
+    "HR",
+    "CY",
+    "CZ",
+    "DK",
+    "EE",
+    "FI",
+    "FR",
+    "DE",
+    "GR",
+    "HU",
+    "IE",
+    "IT",
+    "LV",
+    "LT",
+    "LU",
+    "MT",
+    "NL",
+    "PL",
+    "PT",
+    "RO",
+    "SK",
+    "SI",
+    "ES",
+    "SE",
+}
 CODES = set(COUNTRY_CODES.values()) | EU
 
 
@@ -81,12 +109,28 @@ def profile_rows(profile: str) -> dict[str, list[tuple[Optional[int], str]]]:
         if not match:
             continue
         name, value = match.group(1).casefold(), match.group(2)
-        key = "clearance" if "clearance" in name else "EU" if name in ("eu", "european union") else COUNTRY_CODES.get(name)
+        key = (
+            "clearance"
+            if "clearance" in name
+            else "EU"
+            if name in ("eu", "european union")
+            else COUNTRY_CODES.get(name)
+        )
         if key is None:
             continue
         status = STATUS_RE.match(value)
         word = status.group(1).lower() if status else ""
-        level = None if not status else CITIZEN if word == "citizen" else RESIDENT if word.startswith("perm") else AUTH if word.startswith("auth") else NEEDS
+        level = (
+            None
+            if not status
+            else CITIZEN
+            if word == "citizen"
+            else RESIDENT
+            if word.startswith("perm")
+            else AUTH
+            if word.startswith("auth")
+            else NEEDS
+        )
         rows.setdefault(key, []).append((level, f"{match.group(1)}: {value}"))
     return rows
 
@@ -122,24 +166,39 @@ RIGHT_TO_WORK = [  # level AUTH, and only in a sentence without "no", "not", "wi
     r"\b(?:right to work|work authori[sz]ation|work permit|work visa)\b[^.]{0,30}?\b(?:is\s+|are\s+)?(?:required|essential|mandatory|a must)\b",
 ]
 # explicitly positive talk of sponsorship; a sentence like that, without a negation, cancels the sponsorship hits of the posting
-POSITIVE = (r"sponsorship\s+(?:is\s+|are\s+|will\s+be\s+)?(?:available|offered|provided|possible)|\b(?:can|will|do|does|may|happy to|glad to)\s+sponsor|"
-            r"\boffer\w*\s+(?:\w+\s+){0,3}sponsorship|\bvisa\s+(?:support|assistance)|sponsoring\b[^.]{0,20}(?:angeboten|m[oö]glich)|\bsponsern\b")
+POSITIVE = (
+    r"sponsorship\s+(?:is\s+|are\s+|will\s+be\s+)?(?:available|offered|provided|possible)|\b(?:can|will|do|does|may|happy to|glad to)\s+sponsor|"
+    r"\boffer\w*\s+(?:\w+\s+){0,3}sponsorship|\bvisa\s+(?:support|assistance)|sponsoring\b[^.]{0,20}(?:angeboten|m[oö]glich)|\bsponsern\b"
+)
 GERMAN = [  # level AUTH, German
     r"\bkein\w*\s+(?:visa|visum|arbeitserlaubnis|arbeitsgenehmigung)\w*[- ]?(?:sponsoring|sponsorship|unterst[uü]tzung|unterstuetzung|sponsern)",
     r"\bsponsoring\b[^.]{0,20}?\bnicht\s+(?:m[oö]glich|angeboten|verf[uü]gbar)",
 ]
-GERMAN_REQUIRED = r"\barbeits(?:erlaubnis|genehmigung)\b[^.]{0,40}?\b(?:erforderlich|voraussetzung|notwendig|zwingend|mitbringen)\b"
-CITIZEN_ONLY = [r"\bcitizens?\s+only\b", r"(?<!not\s)\bonly\s+(?:[\w.]+\s+){0,3}?citizens?\b",
-                r"\bmust\s+be\s+(?:an?\s+)?(?:[\w.\-]+\s+){0,2}?citizen\b"]
-CITIZEN_REQUIRED = [r"\b(?:citizenship|citizen)\b[^.]{0,20}?\b(?:is\s+)?(?:required|mandatory)\b"]  # only without a "no" or "not"
+GERMAN_REQUIRED = (
+    r"\barbeits(?:erlaubnis|genehmigung)\b[^.]{0,40}?\b(?:erforderlich|voraussetzung|notwendig|zwingend|mitbringen)\b"
+)
+CITIZEN_ONLY = [
+    r"\bcitizens?\s+only\b",
+    r"(?<!not\s)\bonly\s+(?:[\w.]+\s+){0,3}?citizens?\b",
+    r"\bmust\s+be\s+(?:an?\s+)?(?:[\w.\-]+\s+){0,2}?citizen\b",
+]
+CITIZEN_REQUIRED = [
+    r"\b(?:citizenship|citizen)\b[^.]{0,20}?\b(?:is\s+)?(?:required|mandatory)\b"
+]  # only without a "no" or "not"
 RESIDENT_ONLY = [r"\b(?:must|need to|required to|have to)\b[^.]{0,40}?\b(?:permanent residen\w+|green card)\b"]
 RESIDENT_REQUIRED = [r"\b(?:permanent residen\w+|green card)\b[^.]{0,20}?\b(?:required|mandatory)\b"]
-CLEARANCE_RE = r"\b(?:security clearance|(?:top secret|secret|public trust|ts|dv|sc|ctc|nato)\s+clearance|ts/sci|top secret)\b"
+CLEARANCE_RE = (
+    r"\b(?:security clearance|(?:top secret|secret|public trust|ts|dv|sc|ctc|nato)\s+clearance|ts/sci|top secret)\b"
+)
 CLEARANCE_NEED = r"\b(?:required|requires|must (?:have|hold|possess)|mandatory|active|current|valid|essential)\b"
-CLEARANCE_NOT = (r"\b(?:obtain\w*|eligib\w*|able to (?:get|obtain)|ability|willing\w*|prefer\w*|desirable|plus|nice|bonus|ideal\w*|"
-                 r"advantage|apply\w*|process|sponsor\w*|undergo|pass)\b")
-HEDGE = (r"\b(?:unless|(?<!no\s)except\w*|case[- ]by[- ]case|exceptional\w*|may consider|will consider|depending|in some cases|for the right|"
-         r"if (?:you|the|your|a|an)|prefer\w*|desirable|ideally|nice to have|a plus|bonus|advantage|welcome|encourage\w*)\b")
+CLEARANCE_NOT = (
+    r"\b(?:obtain\w*|eligib\w*|able to (?:get|obtain)|ability|willing\w*|prefer\w*|desirable|plus|nice|bonus|ideal\w*|"
+    r"advantage|apply\w*|process|sponsor\w*|undergo|pass)\b"
+)
+HEDGE = (
+    r"\b(?:unless|(?<!no\s)except\w*|case[- ]by[- ]case|exceptional\w*|may consider|will consider|depending|in some cases|for the right|"
+    r"if (?:you|the|your|a|an)|prefer\w*|desirable|ideally|nice to have|a plus|bonus|advantage|welcome|encourage\w*)\b"
+)
 ALT_OTHER = r"\b(?:permits?|visas?|authori[sz]\w*|eligib\w*|right to work|work rights?|settled)\b"
 ALT_RESIDENT = r"\b(?:permanent|resident\w*|residency|green card|lawful)\b"
 GERMAN_NOT = r"\b(?:nicht|kein\w*|ohne|unterst[uü]tz\w*|beantrag\w*)\b"
@@ -165,10 +224,12 @@ def requirements(description: str) -> list[tuple]:
         hits = []
         negated = re.search(r"\b(?:no|not|without|never)\b|n't", sentence, re.I)
         german_negated = re.search(GERMAN_NOT, sentence, re.I)
-        for match in (_search(NO_SPONSOR, sentence),
-                      None if negated else _search(RIGHT_TO_WORK, sentence),
-                      _search(GERMAN, sentence),
-                      None if german_negated else re.search(GERMAN_REQUIRED, sentence, re.I)):
+        for match in (
+            _search(NO_SPONSOR, sentence),
+            None if negated else _search(RIGHT_TO_WORK, sentence),
+            _search(GERMAN, sentence),
+            None if german_negated else re.search(GERMAN_REQUIRED, sentence, re.I),
+        ):
             if match:
                 hits.append((AUTH, match))
         citizen = _search(CITIZEN_ONLY, sentence) or (None if negated else _search(CITIZEN_REQUIRED, sentence))
@@ -179,7 +240,12 @@ def requirements(description: str) -> list[tuple]:
             else:
                 hits.append((RESIDENT, citizen or resident))
         clearance = re.search(CLEARANCE_RE, sentence, re.I)
-        if clearance and not negated and re.search(CLEARANCE_NEED, sentence, re.I) and not re.search(CLEARANCE_NOT, sentence, re.I):
+        if (
+            clearance
+            and not negated
+            and re.search(CLEARANCE_NEED, sentence, re.I)
+            and not re.search(CLEARANCE_NOT, sentence, re.I)
+        ):
             hits.append((CLEARANCE, clearance))
         if "?" in sentence or re.search(HEDGE, sentence, re.I):
             hits = []  # a question or a hedged sentence states nothing outright
@@ -187,7 +253,7 @@ def requirements(description: str) -> list[tuple]:
             positive = True  # also in a hedged sentence ("sponsorship may be available for the right candidate")
         for level, match in hits:
             start = max(0, match.start() - 80)
-            found.append((level, sentence[start:start + QUOTE]))
+            found.append((level, sentence[start : start + QUOTE]))
     return [item for item in found if not (positive and item[0] == AUTH)]
 
 
@@ -209,15 +275,23 @@ def check(location: str, description: str, profile: str) -> Optional[Verdict]:
         elif level == CLEARANCE:
             lines = rows.get("clearance") or []
             if len(lines) == 1 and re.match(r"(none|no)\b", lines[0][1].split(":", 1)[1].strip(), re.I):
-                return Verdict(True, f'{PREFIX} the posting says "{quote}"; Profile.md says "{lines[0][1][:QUOTE]}" (job country {code}).')
+                return Verdict(
+                    True,
+                    f'{PREFIX} the posting says "{quote}"; Profile.md says "{lines[0][1][:QUOTE]}" (job country {code}).',
+                )
             why = 'Profile.md does not say "Security clearance: none"'
         else:
             mine = candidate_level(rows, code)
             if mine is None:
                 why = f"Profile.md does not say whether you meet it for {code} (its Work Authorization section)"
             elif mine[0] < level:
-                return Verdict(True, f'{PREFIX} the posting says "{quote}"; Profile.md says "{mine[1][:QUOTE]}" (job country {code}).')
+                return Verdict(
+                    True,
+                    f'{PREFIX} the posting says "{quote}"; Profile.md says "{mine[1][:QUOTE]}" (job country {code}).',
+                )
             else:
                 continue
-        unknown = unknown or f'Work authorization not checked: the posting says "{quote}", but {why}; check it yourself.'
+        unknown = (
+            unknown or f'Work authorization not checked: the posting says "{quote}", but {why}; check it yourself.'
+        )
     return Verdict(False, unknown) if unknown else None

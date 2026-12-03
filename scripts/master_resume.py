@@ -12,6 +12,7 @@ Output: `DRAFT <path>`, one `PDF <path>` per text, `SUMMARY <n> yaml, <m> pdf`; 
 `ohmyjob resume master --apply` replaces ONLY the `# Resume` section of Profile.md with the draft (after saving the
 old Profile.md as .ohmyjob/backup/Profile-<UTC timestamp>.md) and prints `OK <backup path>`.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -33,9 +34,16 @@ SIMILAR = 90  # rapidfuzz ratio from which two lines count as the same
 PDF_TEXT_CAP = 60000  # characters of one PDF's text
 
 HEADINGS = {
-    "summary": "Summary", "experience": "Work Experience", "education": "Education", "skills": "Skills",
-    "projects": "Projects", "honors": "Honors & Awards", "certificates": "Certificates",
-    "extracurricular": "Extracurricular Activity", "presentation": "Presentation", "writing": "Writing",
+    "summary": "Summary",
+    "experience": "Work Experience",
+    "education": "Education",
+    "skills": "Skills",
+    "projects": "Projects",
+    "honors": "Honors & Awards",
+    "certificates": "Certificates",
+    "extracurricular": "Extracurricular Activity",
+    "presentation": "Presentation",
+    "writing": "Writing",
     "committees": "Program Committees",
 }
 
@@ -109,9 +117,21 @@ class Pool:
     def __init__(self) -> None:
         self.header: dict[str, str] = {}
         self.intro: list[str] = []
-        self.sections: dict[str, dict] = {key: {} for key in
-                                          ("experience", "education", "skills", "projects", "honors", "certificates",
-                                           "extracurricular", "presentation", "writing", "committees")}
+        self.sections: dict[str, dict] = {
+            key: {}
+            for key in (
+                "experience",
+                "education",
+                "skills",
+                "projects",
+                "honors",
+                "certificates",
+                "extracurricular",
+                "presentation",
+                "writing",
+                "committees",
+            )
+        }
 
     def entry(self, section: str, key: tuple, fields: dict, lists: dict[str, list[str]]) -> None:
         known = self.sections[section]
@@ -132,12 +152,20 @@ class Pool:
         else:
             full = clean(name)
         links = []
-        for label, base in (("homepage", ""), ("github", "https://github.com/"), ("linkedin", "https://www.linkedin.com/in/")):
+        for label, base in (
+            ("homepage", ""),
+            ("github", "https://github.com/"),
+            ("linkedin", "https://www.linkedin.com/in/"),
+        ):
             value = clean(data.get(label))
             if value:
                 links.append(value if label == "homepage" or value.startswith("http") else base + value)
-        for key, value in (("Name", full), ("Email", clean(data.get("email"))), ("Phone", clean(data.get("phone"))),
-                           ("Address", clean(data.get("address")))):
+        for key, value in (
+            ("Name", full),
+            ("Email", clean(data.get("email"))),
+            ("Phone", clean(data.get("phone"))),
+            ("Address", clean(data.get("address"))),
+        ):
             self.header.setdefault(key, value) if value else None
         self.header["Links"] = ", ".join(union(self.header.get("Links", "").split(", "), links))
         self.intro = union(self.intro, [clean(data.get("introduction"))])
@@ -147,41 +175,68 @@ class Pool:
             if "roles" in item:
                 for sub in listify(item["roles"]):
                     if isinstance(sub, dict):
-                        self.job(clean(sub.get("role")), clean(item.get("employer")), clean(item.get("location")),
-                                 clean(sub.get("dates")) or clean(item.get("dates")), sub.get("bullets"))
+                        self.job(
+                            clean(sub.get("role")),
+                            clean(item.get("employer")),
+                            clean(item.get("location")),
+                            clean(sub.get("dates")) or clean(item.get("dates")),
+                            sub.get("bullets"),
+                        )
             else:
-                self.job(clean(item.get("role")), clean(item.get("company")), clean(item.get("location")),
-                         clean(item.get("dates")), item.get("bullets"))
+                self.job(
+                    clean(item.get("role")),
+                    clean(item.get("company")),
+                    clean(item.get("location")),
+                    clean(item.get("dates")),
+                    item.get("bullets"),
+                )
         for item in listify(data.get("education")):
             if isinstance(item, dict):
-                self.entry("education", (norm(item.get("degree")), norm(item.get("school")), norm_dates(item.get("dates"))),
-                           {k: item.get(k) for k in ("degree", "school", "location", "dates")},
-                           {"bullets": items_of(item.get("details"))})
+                self.entry(
+                    "education",
+                    (norm(item.get("degree")), norm(item.get("school")), norm_dates(item.get("dates"))),
+                    {k: item.get(k) for k in ("degree", "school", "location", "dates")},
+                    {"bullets": items_of(item.get("details"))},
+                )
         for row in listify(data.get("skills")):
             if isinstance(row, dict) and (clean(row.get("label")) or clean(row.get("items"))):
                 parts = [p for p in re.split(r"\s*,\s*", clean(row.get("items"))) if p]
                 self.entry("skills", (norm(row.get("label")),), {"label": row.get("label")}, {"items": parts})
         for item in listify(data.get("projects")):
             if isinstance(item, dict) and clean(item.get("title")):
-                self.entry("projects", (norm(item.get("title")),), {"title": item.get("title"), "repo": item.get("repo")},
-                           {"bullets": items_of(item.get("bullets"))})
+                self.entry(
+                    "projects",
+                    (norm(item.get("title")),),
+                    {"title": item.get("title"), "repo": item.get("repo")},
+                    {"bullets": items_of(item.get("bullets"))},
+                )
         for section in ("honors", "certificates", "committees"):
             for item in listify(data.get(section)):
                 if isinstance(item, dict) and clean(item.get("award")):
-                    self.entry(section, (norm(item.get("award")), norm(item.get("event")), norm_dates(item.get("date"))),
-                               {k: item.get(k) for k in ("award", "event", "location", "date")}, {})
+                    self.entry(
+                        section,
+                        (norm(item.get("award")), norm(item.get("event")), norm_dates(item.get("date"))),
+                        {k: item.get(k) for k in ("award", "event", "location", "date")},
+                        {},
+                    )
         for section in ("extracurricular", "presentation", "writing"):
             for item in listify(data.get(section)):
                 if isinstance(item, dict) and (clean(item.get("role")) or clean(item.get("title"))):
-                    self.entry(section, (norm(item.get("role")), norm(item.get("title")), norm_dates(item.get("date"))),
-                               {k: item.get(k) for k in ("role", "title", "location", "date")},
-                               {"bullets": items_of(item.get("items"))})
+                    self.entry(
+                        section,
+                        (norm(item.get("role")), norm(item.get("title")), norm_dates(item.get("date"))),
+                        {k: item.get(k) for k in ("role", "title", "location", "date")},
+                        {"bullets": items_of(item.get("items"))},
+                    )
 
     def job(self, role: str, company: str, location: str, dates: str, bullets) -> None:
         if role or company:
-            self.entry("experience", (norm(company), norm(role), norm_dates(dates)),
-                       {"role": role, "company": company, "location": location, "dates": dates},
-                       {"bullets": items_of(bullets)})
+            self.entry(
+                "experience",
+                (norm(company), norm(role), norm_dates(dates)),
+                {"role": role, "company": company, "location": location, "dates": dates},
+                {"bullets": items_of(bullets)},
+            )
 
 
 # --------------------------------------------------------------------------- the Markdown draft
@@ -206,15 +261,26 @@ def render(pool: Pool) -> str:
             out.extend([f"## {HEADINGS[key]}", "", *body, ""])
 
     section("summary", [p for text in pool.intro for p in (text, "")][:-1])
-    blocks = lambda sec, head: [  # noqa: E731
-        x for e in pool.sections[sec].values()
-        for x in (f"### {line(*[e.get(f, '') for f in head])}", *[f"- {b}" for b in e["bullets"]], "")][:-1]
+    blocks = (  # noqa: E731
+        lambda sec, head: [
+            x
+            for e in pool.sections[sec].values()
+            for x in (f"### {line(*[e.get(f, '') for f in head])}", *[f"- {b}" for b in e["bullets"]], "")
+        ][:-1]
+    )
     section("experience", blocks("experience", ("role", "company", "location", "dates")))
     section("education", blocks("education", ("degree", "school", "location", "dates")))
-    section("skills", [f"- **{e['label']}:** {', '.join(e['items'])}" if e["label"] else f"- {', '.join(e['items'])}"
-                       for e in pool.sections["skills"].values()])
+    section(
+        "skills",
+        [
+            f"- **{e['label']}:** {', '.join(e['items'])}" if e["label"] else f"- {', '.join(e['items'])}"
+            for e in pool.sections["skills"].values()
+        ],
+    )
     for key in ("honors", "certificates", "committees"):
-        section(key, [f"- {line(e['award'], e['event'], e['location'], e['date'])}" for e in pool.sections[key].values()])
+        section(
+            key, [f"- {line(e['award'], e['event'], e['location'], e['date'])}" for e in pool.sections[key].values()]
+        )
     for key in ("extracurricular", "presentation", "writing"):
         section(key, blocks(key, ("role", "title", "location", "date")))
     section("projects", blocks("projects", ("title", "repo")))
@@ -232,8 +298,11 @@ def usable_files() -> tuple[list[Path], list[Path]]:
     """(yamls, PDFs without a yaml) of Default_Resume_Files that may feed the master resume."""
     folder = W.DEFAULT_RESUMES
     yamls = sorted(p for p in (folder.glob("*.yaml") if folder.is_dir() else []) if p.is_file() and not is_template(p))
-    pdfs = sorted(p for p in (folder.glob("*.pdf") if folder.is_dir() else [])
-                  if p.is_file() and not p.with_suffix(".yaml").exists() and not is_template(p))
+    pdfs = sorted(
+        p
+        for p in (folder.glob("*.pdf") if folder.is_dir() else [])
+        if p.is_file() and not p.with_suffix(".yaml").exists() and not is_template(p)
+    )
     return yamls, pdfs
 
 
@@ -259,14 +328,18 @@ def build_draft() -> list[str]:
     """Write the draft and the PDF texts; return the output lines."""
     yamls, pdfs = usable_files()
     if not yamls and not pdfs:
-        raise MasterError(f"no usable resume file in {W.DEFAULT_RESUMES} (Template* and files that still hold the "
-                          f"template marker are skipped): add your resume as a .yaml or a .pdf there")
+        raise MasterError(
+            f"no usable resume file in {W.DEFAULT_RESUMES} (Template* and files that still hold the "
+            f"template marker are skipped): add your resume as a .yaml or a .pdf there"
+        )
     pool = Pool()
     for path in yamls:
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-            raise MasterError(f"{path} cannot be read as a yaml ({type(exc).__name__}): fix or move it, then run again") from None
+            raise MasterError(
+                f"{path} cannot be read as a yaml ({type(exc).__name__}): fix or move it, then run again"
+            ) from None
         if isinstance(data, dict):
             pool.add(data)
     write_atomic(draft_path(), render(pool))
@@ -287,7 +360,9 @@ _H1 = re.compile(r"^#\s+(.*?)\s*$")
 def replace_section(profile: str, draft: str) -> str:
     """Profile.md with its `# Resume` section (up to the next level-1 heading) replaced by the draft."""
     lines = profile.splitlines()
-    start = next((i for i, ln in enumerate(lines) if (m := _H1.match(ln)) and m.group(1).strip().lower() == "resume"), None)
+    start = next(
+        (i for i, ln in enumerate(lines) if (m := _H1.match(ln)) and m.group(1).strip().lower() == "resume"), None
+    )
     new = draft.strip("\n").splitlines()
     if start is None:
         return "\n".join(lines).rstrip("\n") + ("\n\n" if lines else "") + "\n".join(new) + "\n"

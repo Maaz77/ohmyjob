@@ -12,6 +12,7 @@ Layout (the paths come from workspace.py, in the workspace folder):
 A run folder is deleted at the end of a run ('end') and before a new run ('start'); only folders that are ours
 (a run id made by 'start') are removed. Set OHMYJOB_WORKSPACE to run the scripts against another workspace (tests).
 """
+
 from __future__ import annotations
 
 import collections
@@ -46,6 +47,7 @@ MASTER = W.APPLICATION_MASTER
 
 MAX_CAPTURE_BLOCKS = 2  # times the result hooks send a worker back to fix its report
 
+
 # Worker queue ('next' in aa.py and pj.py): workers running at the same time. L.SLOTS is W.slots():
 # below Claude Code's subagent cap by one (the master is a subagent too). It is read when it is used (module
 # __getattr__), never at import, so importing this module needs no valid ohmyjob.json.
@@ -55,15 +57,15 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-LOST_SECONDS = 60       # a printed worker whose Agent call did not come by then is printed again
-NEXT_SECONDS = 90       # 'next' returns by then even with no free slot: under the 120 s default Bash timeout
+LOST_SECONDS = 60  # a printed worker whose Agent call did not come by then is printed again
+NEXT_SECONDS = 90  # 'next' returns by then even with no free slot: under the 120 s default Bash timeout
 WORKER_SECONDS = 17 * 60  # prep workers only: a prep worker's time limit, from the master's Agent call
-STALE_SECONDS = 20 * 60   # prep workers only: 'next' gives up on a prep worker's report (time limit + 3 min to report)
+STALE_SECONDS = 20 * 60  # prep workers only: 'next' gives up on a prep worker's report (time limit + 3 min to report)
 
 # Sign-in lease: one Google sign-in at a time per host. Two workers that sign in to the same host at once lose each
 # other's session (the site keeps one cookie per host), so the second one waits and then reloads its page.
-LEASE_SECONDS = 90          # a pending sign-in that is not finished by then is taken over by the next worker
-SIGNIN_WAIT_SECONDS = 15    # how long the waiting worker waits before it loads its page again
+LEASE_SECONDS = 90  # a pending sign-in that is not finished by then is taken over by the next worker
+SIGNIN_WAIT_SECONDS = 15  # how long the waiting worker waits before it loads its page again
 
 # --------------------------------------------------------------------------- the progress watchdog (application workers)
 # An application worker has no wall-clock limit. It is stopped by a lack of progress instead: a new page, the first
@@ -71,11 +73,11 @@ SIGNIN_WAIT_SECONDS = 15    # how long the waiting worker waits before it loads 
 # come from Worker_Limits.json in the workspace; a missing file, key or bad value falls back to these defaults.
 LIMITS_PATH = W.ROOT / "Worker_Limits.json"
 _LIMITS_DEFAULTS = {
-    "stall_nudge_calls": 15,   # calls without progress before a nudge is added to the tool result
-    "stall_stop_calls": 25,    # calls without progress before the worker is stopped
-    "repeat_deny_stop": 5,     # equal denials in a row (sign-in lease waits excluded) before the worker is stopped
-    "call_budget": 150,        # Chrome and Read calls in one worker
-    "idle_minutes": 6,         # a worker with no call for this long loses its slot
+    "stall_nudge_calls": 15,  # calls without progress before a nudge is added to the tool result
+    "stall_stop_calls": 25,  # calls without progress before the worker is stopped
+    "repeat_deny_stop": 5,  # equal denials in a row (sign-in lease waits excluded) before the worker is stopped
+    "call_budget": 150,  # Chrome and Read calls in one worker
+    "idle_minutes": 6,  # a worker with no call for this long loses its slot
 }
 LIMITS_FILE = "Worker_Limits.json"
 
@@ -133,9 +135,19 @@ def worker_limits() -> dict:
 
 
 def init_watchdog() -> dict:
-    return {"stall": 0, "nudged": False, "progress": 0, "max_stall": 0, "calls": 0,
-            "fingerprints": [], "fills": [], "choices": [],
-            "deny_reason": "", "deny_count": 0, "pending_nudge": False}
+    return {
+        "stall": 0,
+        "nudged": False,
+        "progress": 0,
+        "max_stall": 0,
+        "calls": 0,
+        "fingerprints": [],
+        "fills": [],
+        "choices": [],
+        "deny_reason": "",
+        "deny_count": 0,
+        "pending_nudge": False,
+    }
 
 
 def reset_worker_slot(job: dict) -> None:
@@ -312,7 +324,7 @@ def known_refs(run_dir: Optional[Path], tab: Any) -> dict:
     """All refs of the tab's snapshots (caller-read and, in a run, the worker's) as one dict: for page-shape checks."""
     merged: dict = {}
     try:
-        for path in ([foreign_refs_path(tab)] + ([refs_path(run_dir, tab)] if run_dir is not None else [])):
+        for path in [foreign_refs_path(tab)] + ([refs_path(run_dir, tab)] if run_dir is not None else []):
             refs = read_json(path, {})
             if isinstance(refs, dict):
                 merged.update({k: v for k, v in refs.items() if isinstance(v, dict)})
@@ -396,12 +408,20 @@ def compact_page(text: str, mode: str, cut_options: bool = True) -> str:
             out.extend(lines[i:block_end])
         else:
             kept = options[:MAX_OPTIONS] + [o for o in options[MAX_OPTIONS:] if "(selected)" in o]
-            parent = next((REF_IN_LINE_RE.search(ln).group(1) for ln in reversed(out)
-                           if _indent(ln) < level and REF_IN_LINE_RE.search(ln)), None)
+            parent = next(
+                (
+                    REF_IN_LINE_RE.search(ln).group(1)
+                    for ln in reversed(out)
+                    if _indent(ln) < level and REF_IN_LINE_RE.search(ln)
+                ),
+                None,
+            )
             where = f"read_page with ref_id={parent}" if parent else "read_page with the ref_id of the field"
             out.extend(kept)
-            out.append(f"{' ' * level}… {len(options) - len(kept)} more options: fill the field with form_input "
-                       f"and the option text, or {where} to list them all")
+            out.append(
+                f"{' ' * level}… {len(options) - len(kept)} more options: fill the field with form_input "
+                f"and the option text, or {where} to list them all"
+            )
         i = block_end
     body = "\n".join(out)
     cap = COMPACT_CAP.get(mode, COMPACT_CAP["interactive"])
@@ -412,9 +432,12 @@ def compact_page(text: str, mode: str, cut_options: bool = True) -> str:
         top = min((_indent(ln) for ln in below), default=0)
         outline = [ln.strip() for ln in below if _indent(ln) == top]
         more = f"\n... and {len(outline) - 60} more" if len(outline) > 60 else ""
-        body = (body[:cut] + f"\n[AA: the page is cut here, at {cut} of {len(body)} characters. Below the cut are the "
-                "elements listed here: use their refs directly, or read one of them with read_page and its ref_id"
-                + (":\n" + "\n".join(outline[:60]) + more if outline else ".") + "]")
+        body = (
+            body[:cut] + f"\n[AA: the page is cut here, at {cut} of {len(body)} characters. Below the cut are the "
+            "elements listed here: use their refs directly, or read one of them with read_page and its ref_id"
+            + (":\n" + "\n".join(outline[:60]) + more if outline else ".")
+            + "]"
+        )
     return body + sep + tail
 
 
@@ -515,9 +538,17 @@ def agent_usage(transcript: Optional[str], master_id: Optional[str]) -> list[dic
             model = m_name or model
             usage["calls"] += 1
             usage.update(u)
-        records.append({"agent_id": f.stem.replace("agent-", ""), "agent_type": meta.get("agentType") or "?",
-                        "description": meta.get("description") or "", "transcript": str(f),
-                        "model": model, "usage": usage, "started": started})
+        records.append(
+            {
+                "agent_id": f.stem.replace("agent-", ""),
+                "agent_type": meta.get("agentType") or "?",
+                "description": meta.get("description") or "",
+                "transcript": str(f),
+                "model": model,
+                "usage": usage,
+                "started": started,
+            }
+        )
     return records
 
 
@@ -589,17 +620,20 @@ def usage_cost(usage: dict, model: str) -> Optional[float]:
 
 
 # agent type -> (line label, unit noun, name of one unit in "per ..."). The Haiku judge counts as application work.
-WORK = {"ohmyjob:screen-worker": ("screening", "job", "job"),
-        "ohmyjob:resume-worker": ("resumes", "resume", "resume"),
-        "ohmyjob:application-worker": ("applications", "job", "application")}
+WORK = {
+    "ohmyjob:screen-worker": ("screening", "job", "job"),
+    "ohmyjob:resume-worker": ("resumes", "resume", "resume"),
+    "ohmyjob:application-worker": ("applications", "job", "application"),
+}
 
 
 def money(x: float) -> str:
     return f"${x:.3f}" if x < 0.01 else f"${x:.2f}"
 
 
-def run_costs(transcript: Optional[str], master_id: Optional[str], counts: Optional[dict] = None,
-              extra: Optional[dict] = None) -> dict:
+def run_costs(
+    transcript: Optional[str], master_id: Optional[str], counts: Optional[dict] = None, extra: Optional[dict] = None
+) -> dict:
     """Cost of one run in API-equivalent dollars, read from the transcripts Claude Code writes
     (<session>/subagents/agent-<id>.jsonl). counts: {agent type: units of work}, else the number of agents of that type.
     extra: {(label, model): Counter} for calls outside the session (the Haiku judge's 'claude -p').
@@ -619,8 +653,14 @@ def run_costs(transcript: Optional[str], master_id: Optional[str], counts: Optio
         rows.setdefault((kind, model), collections.Counter()).update(counter)
     if not rows:
         where = f"no transcripts found in {folder}" if folder else "no transcript path was seen by the hook"
-        return {"by_kind": {}, "units": {}, "unknown": [], "total": 0.0, "who": "master",
-                "error": f"Token usage: unknown ({where})"}
+        return {
+            "by_kind": {},
+            "units": {},
+            "unknown": [],
+            "total": 0.0,
+            "who": "master",
+            "error": f"Token usage: unknown ({where})",
+        }
 
     cost: collections.Counter = collections.Counter()
     unknown: set = set()
@@ -636,8 +676,14 @@ def run_costs(transcript: Optional[str], master_id: Optional[str], counts: Optio
         if n > 0 and (agents[kind] or kind in cost):
             units[kind] = n
     who = "master" if all(k.endswith("-master") for k, _m in rows if k not in WORK) else "master and other agents"
-    return {"by_kind": dict(cost), "units": units, "unknown": sorted(unknown), "total": sum(cost.values()),
-            "error": None, "who": who}
+    return {
+        "by_kind": dict(cost),
+        "units": units,
+        "unknown": sorted(unknown),
+        "total": sum(cost.values()),
+        "error": None,
+        "who": who,
+    }
 
 
 def kind_lines(costs: dict) -> list[str]:
@@ -660,14 +706,19 @@ def format_report(costs: dict) -> str:
     """The text of the cost report, from run_costs."""
     if costs["error"]:
         return costs["error"]
-    head = (f"Run cost ≈ {money(costs['total'])} (API-equivalent, not billed on a subscription; "
-            "the master's last turn and the main session not included)")
-    return "\n".join([head, *kind_lines(costs)]
-                     + ([f"cost unknown for model {', '.join(costs['unknown'])}"] if costs["unknown"] else []))
+    head = (
+        f"Run cost ≈ {money(costs['total'])} (API-equivalent, not billed on a subscription; "
+        "the master's last turn and the main session not included)"
+    )
+    return "\n".join(
+        [head, *kind_lines(costs)]
+        + ([f"cost unknown for model {', '.join(costs['unknown'])}"] if costs["unknown"] else [])
+    )
 
 
-def run_report(transcript: Optional[str], master_id: Optional[str], counts: Optional[dict] = None,
-               extra: Optional[dict] = None) -> str:
+def run_report(
+    transcript: Optional[str], master_id: Optional[str], counts: Optional[dict] = None, extra: Optional[dict] = None
+) -> str:
     """The cost report of one run as text (see run_costs)."""
     return format_report(run_costs(transcript, master_id, counts, extra))
 
@@ -747,7 +798,7 @@ def md_sections(text: str) -> list[tuple[int, str, int, int]]:
     out = []
     for idx, (level, title, start) in enumerate(heads):
         end = len(lines)
-        for level2, _title2, start2 in heads[idx + 1:]:
+        for level2, _title2, start2 in heads[idx + 1 :]:
             if level2 <= level:
                 end = start2
                 break
@@ -761,7 +812,7 @@ def md_section_body(text: str, title_re: str, level: int) -> Optional[str]:
     pattern = re.compile(title_re, re.I)
     for lvl, title, start, end in md_sections(text):
         if lvl == level and pattern.fullmatch(title):
-            return "\n".join(lines[start + 1:end]).strip("\n")
+            return "\n".join(lines[start + 1 : end]).strip("\n")
     return None
 
 
@@ -823,8 +874,26 @@ OAUTH_URL_RE = re.compile(
 TICK_ROLES = {"checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"}
 # Keys a worker may press (a computer "key" action): an ALLOWLIST. Enter, Return, Space and their many spellings
 # (NumpadEnter, KP_Return, ISO_Enter, a raw "\r") activate the focused button, so none of them is on it.
-KEY_NAMES = {"tab", "shift+tab", "escape", "esc", "backspace", "delete", "home", "end", "pageup", "pagedown",
-             "arrowup", "arrowdown", "arrowleft", "arrowright", "up", "down", "left", "right"}
+KEY_NAMES = {
+    "tab",
+    "shift+tab",
+    "escape",
+    "esc",
+    "backspace",
+    "delete",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "arrowup",
+    "arrowdown",
+    "arrowleft",
+    "arrowright",
+    "up",
+    "down",
+    "left",
+    "right",
+}
 EDIT_CHORD_RE = re.compile(r"(ctrl|control|cmd|meta|super)\+[acvxzy]")
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -847,8 +916,13 @@ def activation_key(text: Any) -> Optional[str]:
         return repr(match.group(0))
     for key in text.lower().split():
         plain = re.sub(r"[^a-z0-9]", "", key)
-        if "enter" in plain or "return" in plain or "space" in plain or re.fullmatch(r"(ctrl|control)[+]?[mj]", plain) \
-                or re.fullmatch(r"(ctrl|control)\+[mj]", key):
+        if (
+            "enter" in plain
+            or "return" in plain
+            or "space" in plain
+            or re.fullmatch(r"(ctrl|control)[+]?[mj]", plain)
+            or re.fullmatch(r"(ctrl|control)\+[mj]", key)
+        ):
             return key
     return None
 
@@ -900,6 +974,8 @@ def looks_like_form(refs: dict) -> bool:
         if kind != "hidden" and item.get("role") in TYPE_ROLES and not is_search_field(item):
             fields += 1
     return fields >= 3
+
+
 def navigable_href(href: Optional[str]) -> bool:
     """A link that goes to another page (a click on it does not run a form action)."""
     h = (href or "").strip().lower()
@@ -952,8 +1028,13 @@ def note_problem(note: Optional[str], filled: bool, start_link: bool = False) ->
 GOOGLE_HOSTS = ("accounts.google.com",)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 BASIC_SCOPES = {
-    "openid", "email", "profile", "userinfo.email", "userinfo.profile",
-    "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile",
+    "openid",
+    "email",
+    "profile",
+    "userinfo.email",
+    "userinfo.profile",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/userinfo.profile",
     "https://www.googleapis.com/auth/plus.me",
 }
 GOOGLE_CHALLENGE_RE = re.compile(r"/(challenge|pwd|password|speedbump|signin/rejected|deniedsigninrejected)", re.I)
@@ -1074,8 +1155,15 @@ def track_google(entry: dict, url: str) -> bool:
     if is_google_host(host_of(url)):
         if not entry.get("google_active"):
             # a new Google visit: the counters start again
-            entry.update({"google_active": True, "google_scopes": [], "google_gsi": False,
-                          "google_clicks": 0, "google_continue": 0})
+            entry.update(
+                {
+                    "google_active": True,
+                    "google_scopes": [],
+                    "google_gsi": False,
+                    "google_clicks": 0,
+                    "google_continue": 0,
+                }
+            )
         scopes = oauth_scopes(url)
         if scopes:
             entry["google_scopes"] = sorted(set(entry.get("google_scopes") or []) | scopes)
@@ -1142,7 +1230,9 @@ TAB_LINE_RE = re.compile(r'^\s*•\s*tabId\s+(\d+):\s*(.*)\s\("([^"]*)"\)\s*$')
 # wrote itself: "[icon] " is a guess off an icon (svg title, sprite id, test id or class, or its Google name), "[text] "
 # is the site's own text from the child elements. parse_refs records both as `icon` (no allow rests on such a name),
 # and "[text] " as `child` as well (the final and Apply refusals fire on it as on a name the site wrote).
-MARKS_RE = re.compile(r"^(?:\[(?:hidden|x|req|disabled|invalid|icon|text)\](?: |$))+")  # read_page trims a name, so a mark can end it
+MARKS_RE = re.compile(
+    r"^(?:\[(?:hidden|x|req|disabled|invalid|icon|text)\](?: |$))+"
+)  # read_page trims a name, so a mark can end it
 
 
 def _name(value: str) -> str:
@@ -1260,24 +1350,32 @@ def check_result(run_dir: Path, state: dict, job: dict, result: Optional[dict]) 
     # "nothing done" is judged on the worker's own work, never on `filled`: that flag also comes from the shape of a
     # page, and a job page with search boxes set it (run 2026-11-18, BAE: parked at "Apply now" with no form seen)
     nothing_done = not tab_state.get("acted") and not result.get("filled") and not result.get("uploaded")
-    all_links = all(item.get("role") == "link" and navigable_href((item.get("attrs") or {}).get("href"))
-                    for _name, item in items)
-    if finals and not any(X.FINAL.find(n) for n in finals) and (not tab_state.get("filled") or all_links or nothing_done):
+    all_links = all(
+        item.get("role") == "link" and navigable_href((item.get("attrs") or {}).get("href")) for _name, item in items
+    )
+    if (
+        finals
+        and not any(X.FINAL.find(n) for n in finals)
+        and (not tab_state.get("filled") or all_links or nothing_done)
+    ):
         # an Apply button with no form seen opens the form; it is not the final step (such a tab was once parked
         # and went to Pending-Review unfilled). A navigable Apply link is never the last step of a form, whatever
         # was ticked before it. No retry: a push to go on could send a form that the checks did not recognize.
         if tab_state.get("acted") and all_links:
-            return "BLOCKED", [f"Stopped at '{finals[0]}', a link that opens another page: it is never the final step "
-                               "of a form."]
-        return "BLOCKED", [f"Stopped at '{finals[0]}' before the application form: this tab showed no form and "
-                           "nothing was filled."]
+            return "BLOCKED", [
+                f"Stopped at '{finals[0]}', a link that opens another page: it is never the final step of a form."
+            ]
+        return "BLOCKED", [
+            f"Stopped at '{finals[0]}' before the application form: this tab showed no form and nothing was filled."
+        ]
     # also with a final control on the page: a final word from a child name ("Send me jobs like this") must not turn
     # a job page into a PASS. The text carries the marker of aa.NO_FINAL_MARKER, so the Sonnet handover still applies.
     # An own-name final control keeps a park of a form that the site filled itself a PASS.
     own_final = any(X.FINAL.find(item.get("name") or "") for _name, item in items)
     if result["status"] == "parked" and nothing_done and not own_final:
-        return "BLOCKED", ["OTHER: The worker stopped before any final control: nothing was filled, uploaded or "
-                           "answered on this tab."]
+        return "BLOCKED", [
+            "OTHER: The worker stopped before any final control: nothing was filled, uploaded or answered on this tab."
+        ]
     if not finals and not result["open"]:
         return "FAIL", [
             "You stopped before the final step and listed no open question. "
@@ -1287,8 +1385,10 @@ def check_result(run_dir: Path, state: dict, job: dict, result: Optional[dict]) 
         # a park counts as a win only when the end of the flow is evidenced in the snapshot itself. 'final_button'
         # is the worker's own claim, and a claim is no evidence: a run parked on step 1 of 5 of an Easy Apply dialog
         # with 4 open entries was graded PASS on that claim alone.
-        return "BLOCKED", ["OTHER: The worker stopped before any final control: no final control in the last "
-                           "snapshot ('final_button' is the worker's own claim, not evidence)."]
+        return "BLOCKED", [
+            "OTHER: The worker stopped before any final control: no final control in the last "
+            "snapshot ('final_button' is the worker's own claim, not evidence)."
+        ]
     return "PASS", []
 
 
@@ -1315,8 +1415,18 @@ ALREADY_SUBMITTED = "already submitted"  # /continue-applying: the page says the
 # Every blocked report starts with one of these codes (4.9): the ledger counts them, and Dream reads them to learn
 # what stops the workers on a host. The two exact texts above are the only blockers without a code.
 BLOCKER_CODES = (
-    "CLOSED", "UPLOAD_HANG", "ACCOUNT_WALL", "GOOGLE_NO_REF", "CAPTCHA",
-    "NOT_ACCESSIBLE", "LOAD_FAIL", "NO_APPLY_CONTROL", "GOOGLE_MISSED", "STALLED", "OTHER", "TIMEOUT",
+    "CLOSED",
+    "UPLOAD_HANG",
+    "ACCOUNT_WALL",
+    "GOOGLE_NO_REF",
+    "CAPTCHA",
+    "NOT_ACCESSIBLE",
+    "LOAD_FAIL",
+    "NO_APPLY_CONTROL",
+    "GOOGLE_MISSED",
+    "STALLED",
+    "OTHER",
+    "TIMEOUT",
     "FILL_REVIEW",
 )
 
@@ -1369,14 +1479,18 @@ def validate_result(obj: Optional[dict], folder: str, tab: Any) -> list[str]:
         exact = plain in (QUESTIONS_BLOCKER.casefold(), ALREADY_SUBMITTED)
         coded = any(blocker == code or blocker.startswith(code + ":") for code in BLOCKER_CODES)
         if not exact and not coded:
-            errors.append(f"'blocker' must start with a code: {', '.join(BLOCKER_CODES)}, "
-                          f"or be the exact text \"{QUESTIONS_BLOCKER}\" or \"{ALREADY_SUBMITTED}\".")
+            errors.append(
+                f"'blocker' must start with a code: {', '.join(BLOCKER_CODES)}, "
+                f'or be the exact text "{QUESTIONS_BLOCKER}" or "{ALREADY_SUBMITTED}".'
+            )
     for item in obj["drafted"]:
         if not (isinstance(item, dict) and isinstance(item.get("q"), str) and isinstance(item.get("a"), str)):
-            errors.append("Each 'drafted' item must be {\"q\": \"...\", \"a\": \"...\"}.")
+            errors.append('Each \'drafted\' item must be {"q": "...", "a": "..."}.')
             break
     questions = obj.get("questions") or []
-    blocker_says = re.sub(r"[^a-z ]", "", str(obj.get("blocker") or "").casefold()).strip() == QUESTIONS_BLOCKER.casefold()
+    blocker_says = (
+        re.sub(r"[^a-z ]", "", str(obj.get("blocker") or "").casefold()).strip() == QUESTIONS_BLOCKER.casefold()
+    )
     if not isinstance(questions, list) or not all(isinstance(x, str) and x.strip() for x in questions):
         errors.append("'questions' must be a list of question texts.")
     elif any("\n" in x.strip() or len(x.strip()) > 300 for x in questions):

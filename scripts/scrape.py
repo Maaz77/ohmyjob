@@ -10,6 +10,7 @@ Output: a multi-section summary (Search Results, Job Finder Summary, Filtered, S
 `FATAL: ...` when the run cannot continue (exit 1; exit 2: the run finished but a board failed). A posting whose company
 matches exclude_companies is not dropped: it is recorded as a Deleted tracker row (no folder), so it is not met again.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -54,12 +55,19 @@ def _color(text: str, color: str) -> str:
 def _log_filter(drop: str, board: str, job: dict) -> None:
     title, company = job["title"], job["company"]
     if drop in ("level", "term", "title", "duplicate", "twin_tracker", "twin_board"):
-        reason = {"level": "title_contains_excluded_level", "term": "title_contains_excluded_term",
-                  "title": "title_does_not_match_search_term", "duplicate": "duplicate_title_and_company",
-                  "twin_tracker": "already_in_tracker", "twin_board": "twin_of_earlier_source"}[drop]
+        reason = {
+            "level": "title_contains_excluded_level",
+            "term": "title_contains_excluded_term",
+            "title": "title_does_not_match_search_term",
+            "duplicate": "duplicate_title_and_company",
+            "twin_tracker": "already_in_tracker",
+            "twin_board": "twin_of_earlier_source",
+        }[drop]
         log.info("TITLE_FILTERED | title=%s | company=%s | reason=%s", title, company, reason)
     elif drop == "type":
-        log.info("JOB_TYPE_FILTERED | title=%s | company=%s | reason=job_type=%s", title, company, job.get("job_type", ""))
+        log.info(
+            "JOB_TYPE_FILTERED | title=%s | company=%s | reason=job_type=%s", title, company, job.get("job_type", "")
+        )
     else:
         log.info("DROPPED | reason=%s | board=%s | title=%s | company=%s", drop, board, title, company)
 
@@ -119,10 +127,17 @@ def normalize(record: dict, board: str) -> dict:
     if not apply_url.lower().startswith(("http://", "https://")) or apply_url == url:
         apply_url = ""
     return {
-        "title": C.one_line(cell(record.get("title"))), "company": C.one_line(cell(record.get("company"))),
-        "url": url, "apply_url": apply_url, "source": board, "location": cell(record.get("location")),
-        "posted": cell(record.get("date_posted")), "job_type": cell(record.get("job_type")),
-        "job_level": cell(record.get("job_level")), "description": cell(record.get("description")), "note": "",
+        "title": C.one_line(cell(record.get("title"))),
+        "company": C.one_line(cell(record.get("company"))),
+        "url": url,
+        "apply_url": apply_url,
+        "source": board,
+        "location": cell(record.get("location")),
+        "posted": cell(record.get("date_posted")),
+        "job_type": cell(record.get("job_type")),
+        "job_level": cell(record.get("job_level")),
+        "description": cell(record.get("description")),
+        "note": "",
         "posting_language": "",  # JobSpy has no language label: always unknown
     }
 
@@ -172,21 +187,35 @@ def scrape_board(board: str, search: dict, verbose: bool = False) -> Scraped:
     log.info("BOARD_START | board=%s | terms=%d", board, len(search["search_query"]), extra={"source": shown})
     if board == "freehire":
         found = freehire_source.search_freehire_jobs(
-            search["search_query"], search["location"], search["country"],
-            search["recency_days"], search["uk_sponsor_only"],
+            search["search_query"],
+            search["location"],
+            search["country"],
+            search["recency_days"],
+            search["uk_sponsor_only"],
         )
-        log.info("%s_SCRAPE_SUMMARY | terms=%d | results=%d | before filtering",
-                 board.upper(), len(search["search_query"]), len(found.rows), extra={"source": shown})
+        log.info(
+            "%s_SCRAPE_SUMMARY | terms=%d | results=%d | before filtering",
+            board.upper(),
+            len(search["search_query"]),
+            len(found.rows),
+            extra={"source": shown},
+        )
         return Scraped(found.rows, found.error, found.warnings, found.unusable, found.repeated)
     import jobspy  # looked up at call time: the tests replace jobspy.scrape_jobs
+
     if board == "linkedin":
         space_linkedin_details()
 
     def one_term(term: str):
         args: dict[str, Any] = dict(
-            site_name=[board], search_term=term, location=search["location"] or None,
-            results_wanted=search["results_per_term"], hours_old=C.hours_old(search["recency_days"]),
-            fetch_description=True, description_format="markdown", verbose=2 if verbose else 0,
+            site_name=[board],
+            search_term=term,
+            location=search["location"] or None,
+            results_wanted=search["results_per_term"],
+            hours_old=C.hours_old(search["recency_days"]),
+            fetch_description=True,
+            description_format="markdown",
+            verbose=2 if verbose else 0,
         )
         if search["country"]:
             args["country_indeed"] = search["country"]
@@ -197,9 +226,21 @@ def scrape_board(board: str, search: dict, verbose: bool = False) -> Scraped:
         try:
             frame = jobspy.scrape_jobs(**args)
         except Exception as exc:  # noqa: BLE001  (JobSpy raises ValueError for bad arguments; a network library may raise anything)
-            log.info("%s_SCRAPE_FINISHED | term=%s | status=failed | error=%s", board.upper(), term, exc, extra={"source": shown})
+            log.info(
+                "%s_SCRAPE_FINISHED | term=%s | status=failed | error=%s",
+                board.upper(),
+                term,
+                exc,
+                extra={"source": shown},
+            )
             return term, None, str(exc)
-        log.info("%s_SCRAPE_FINISHED | term=%s | status=success | results=%d", board.upper(), term, len(frame), extra={"source": shown})
+        log.info(
+            "%s_SCRAPE_FINISHED | term=%s | status=success | results=%d",
+            board.upper(),
+            term,
+            len(frame),
+            extra={"source": shown},
+        )
         return term, frame, None
 
     terms = search["search_query"]
@@ -217,8 +258,13 @@ def scrape_board(board: str, search: dict, verbose: bool = False) -> Scraped:
         for text in attrs.get("warnings", {}).values():
             warnings += [w for w in (text if isinstance(text, list) else [text]) if w not in warnings]
         rows += [normalize(rec, board) for rec in frame.to_dict("records")]
-    log.info("%s_SCRAPE_SUMMARY | terms=%d | results=%d | before filtering",
-             board.upper(), len(terms), len(rows), extra={"source": shown})
+    log.info(
+        "%s_SCRAPE_SUMMARY | terms=%d | results=%d | before filtering",
+        board.upper(),
+        len(terms),
+        len(rows),
+        extra={"source": shown},
+    )
     return Scraped(rows, "; ".join(errors) or None, warnings)
 
 
@@ -245,11 +291,28 @@ def snapshot(root: Path) -> None:
             say("WARNING --git-snapshot: the tracker and Applications/ are ignored by .gitignore; nothing to snapshot")
         return
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    steps = (("add", ["add", "--", *paths]),  # the pathspec of the commit keeps the user's other staged changes out
-             ("commit", ["-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", f"ohmyjob snapshot {stamp}", "--", *paths]))
+    steps = (
+        ("add", ["add", "--", *paths]),  # the pathspec of the commit keeps the user's other staged changes out
+        (
+            "commit",
+            [
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--no-verify",
+                "-m",
+                f"ohmyjob snapshot {stamp}",
+                "--",
+                *paths,
+            ],
+        ),
+    )
     for name, cmd in steps:
         done = subprocess.run(["git", "-C", str(root), *cmd], capture_output=True, text=True)
-        if done.returncode != 0 and not any(t in done.stdout + done.stderr for t in ("nothing to commit", "no changes added")):
+        if done.returncode != 0 and not any(
+            t in done.stdout + done.stderr for t in ("nothing to commit", "no changes added")
+        ):
             say(f"WARNING --git-snapshot: git {name} failed ({(done.stderr or done.stdout).strip()[:120]}); continuing")
             return
 
@@ -273,8 +336,7 @@ def _print_search_results(jobs: list[dict], boards: list[str]) -> None:
             index += 1
 
 
-def _print_summary(totals: dict, boards_info: dict, boards: list[str],
-                   dry_run: bool = False, written: int = 0) -> None:
+def _print_summary(totals: dict, boards_info: dict, boards: list[str], dry_run: bool = False, written: int = 0) -> None:
     header = "Job Finder Summary" + (" (dry run, nothing written)" if dry_run else "")
     say(f"\n{_color(header, _BOLD + _CYAN)}")
     say(_color("------------------", _CYAN))
@@ -326,18 +388,24 @@ def _print_summary(totals: dict, boards_info: dict, boards: list[str],
 def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = False, verbose: bool = False) -> int:
     template = W.template_files(root)
     if template:  # the mock values would be searched for and tracked as if they were yours
-        raise Stop(f"{template[0].name} still has the template marker ({W.TEMPLATE_MARKER}): replace the mock data with "
-                   "yours and delete the marker line (the `_template` line in ohmyjob.json), then run again")
+        raise Stop(
+            f"{template[0].name} still has the template marker ({W.TEMPLATE_MARKER}): replace the mock data with "
+            "yours and delete the marker line (the `_template` line in ohmyjob.json), then run again"
+        )
     if not search["search_query"]:
         raise Stop('search.search_query is empty in ohmyjob.json. Add search terms, for example ["Data Analyst"].')
     profile = root / "Profile.md"
     try:
-        spoken, unresolved = LANG.profile_languages(profile.read_text(encoding="utf-8")) if profile.is_file() else (set(), [])
+        spoken, unresolved = (
+            LANG.profile_languages(profile.read_text(encoding="utf-8")) if profile.is_file() else (set(), [])
+        )
     except (OSError, UnicodeDecodeError):  # an unreadable profile turns the language filter off, never the run
         spoken, unresolved = set(), []
     if unresolved:  # a named language must always survive: with one we cannot match, filter on nothing
-        say(f'WARNING Profile.md: the # Languages line "{unresolved[0]}" names no language this filter knows; '
-            "the language filter is off for this run")
+        say(
+            f'WARNING Profile.md: the # Languages line "{unresolved[0]}" names no language this filter knows; '
+            "the language filter is off for this run"
+        )
         spoken = set()
     boards = list(search["sources"])
     if verbose:
@@ -350,7 +418,9 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
     if git_snapshot and not dry_run:
         snapshot(root)
 
-    scraped = {board: scrape_board(board, search, verbose) for board in boards}  # minutes; the tracker is not open meanwhile
+    scraped = {
+        board: scrape_board(board, search, verbose) for board in boards
+    }  # minutes; the tracker is not open meanwhile
 
     tracker = open_tracker(root)  # a short load, change, save
     rows = tracker.rows()
@@ -359,17 +429,34 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
     tracker_twins = C.TwinIndex()
     board_twins = C.TwinIndex()
     for row in rows:
-        if (row["Status"] or "").strip().casefold() in C.KEPT_STATUSES_FOLDED or C.recent_enough(row["Date Found"], window):
+        if (row["Status"] or "").strip().casefold() in C.KEPT_STATUSES_FOLDED or C.recent_enough(
+            row["Date Found"], window
+        ):
             tracker_twins.add(row["Company"], row["Job Title"], row["Location"], exact=True)
 
     found = datetime.now().strftime("%Y-%m-%d %H:%M")
     new_jobs: list[dict] = []
     failed = 0
-    totals: dict[str, Any] = {"scraped": 0, "new": 0, "excluded": 0, "skipped": 0,
-                               "job_title": 0, "job_level": 0, "job_type": 0, "dup_id": 0, "duplicate": 0,
-                               "twin_board": 0, "twin_tracker": 0, "unusable": 0,
-                               "freehire_unusable": 0, "freehire_duplicate": 0, "lang": 0, "junk": 0,
-                               "filter_terms": 0, "failed_boards": {}}
+    totals: dict[str, Any] = {
+        "scraped": 0,
+        "new": 0,
+        "excluded": 0,
+        "skipped": 0,
+        "job_title": 0,
+        "job_level": 0,
+        "job_type": 0,
+        "dup_id": 0,
+        "duplicate": 0,
+        "twin_board": 0,
+        "twin_tracker": 0,
+        "unusable": 0,
+        "freehire_unusable": 0,
+        "freehire_duplicate": 0,
+        "lang": 0,
+        "junk": 0,
+        "filter_terms": 0,
+        "failed_boards": {},
+    }
     boards_info: dict[str, dict] = {}
     run_ids: set[str] = set()
     run_titles: set[tuple[str, str, str]] = set()
@@ -379,8 +466,21 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
             say(f"WARNING {board}: {text}")
         if error:
             failed += 1
-        count = {"bad": unusable, "known": 0, "dup id": repeated, "failed": 0, "type": 0, "lang": 0, "level": 0, "term": 0, "title": 0,
-                 "junk": 0, "duplicate": 0, "twin_tracker": 0, "twin_board": 0}
+        count = {
+            "bad": unusable,
+            "known": 0,
+            "dup id": repeated,
+            "failed": 0,
+            "type": 0,
+            "lang": 0,
+            "level": 0,
+            "term": 0,
+            "title": 0,
+            "junk": 0,
+            "duplicate": 0,
+            "twin_tracker": 0,
+            "twin_board": 0,
+        }
         kept: list[dict] = []
         known: list[dict] = []
         for job in got:
@@ -427,14 +527,22 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
             else:
                 run_ids.add(key)
                 run_titles.add((job["title"], job["company"], C.twin_city(job["location"])))
-                job.update(key=key, found=found, employment=C.employment_label(job["job_type"]),
-                           excluded=filters.excluded_company(job["company"]))
+                job.update(
+                    key=key,
+                    found=found,
+                    employment=C.employment_label(job["job_type"]),
+                    excluded=filters.excluded_company(job["company"]),
+                )
                 kept.append(job)
             if drop:
                 _log_filter(drop, board, job)
             elif job.get("excluded") is not None:
-                log.info("COMPANY_EXCLUDED | title=%s | company=%s | reason=company_matches_excluded_entry=%s",
-                         job["title"], job["company"], job["excluded"])
+                log.info(
+                    "COMPANY_EXCLUDED | title=%s | company=%s | reason=company_matches_excluded_entry=%s",
+                    job["title"],
+                    job["company"],
+                    job["excluded"],
+                )
         for job in kept + known:
             board_twins.add(job["company"], job["title"], job["location"])
         new_jobs += kept
@@ -463,8 +571,10 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
             totals["failed_boards"][shown_name] = count["failed"]
         boards_info[board] = {"passed": len(kept) - excluded, "error": error}
         if count["failed"] >= 3 and count["failed"] * 2 > scraped_n:
-            say(f"WARNING {board}: {count['failed']} of {scraped_n} detail pages did not load (rate limited); "
-                "lower search.results_per_term or search_query")
+            say(
+                f"WARNING {board}: {count['failed']} of {scraped_n} detail pages did not load (rate limited); "
+                "lower search.results_per_term or search_query"
+            )
         if error:
             say(f"WARNING {board}: ERROR {error}")
 
@@ -477,11 +587,22 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
 
     written = excluded_rows = 0
     for job in new_jobs:
-        row = {"Job URL": job["url"], "Company": job["company"], "Job Title": job["title"], "Date Found": found,
-               "Location": job["location"], "Source": job["source"]}
+        row = {
+            "Job URL": job["url"],
+            "Company": job["company"],
+            "Job Title": job["title"],
+            "Date Found": found,
+            "Location": job["location"],
+            "Source": job["source"],
+        }
         if job["excluded"] is not None:  # recorded as Deleted, so it is not met again; no folder
-            tracker.add_row({**row, "Status": "Deleted",
-                             "Notes": f"Auto-excluded: company matches excluded entry '{job['excluded']}'"})
+            tracker.add_row(
+                {
+                    **row,
+                    "Status": "Deleted",
+                    "Notes": f"Auto-excluded: company matches excluded entry '{job['excluded']}'",
+                }
+            )
             excluded_rows += 1
             continue
         folder = root / "Applications" / C.folder_name(job["key"], job["company"], job["title"])
@@ -493,7 +614,9 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
         try:
             (folder / "job.md").write_text(C.job_md(job), encoding="utf-8")
         except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)  # an empty folder would make known_keys call the job known for good
+            shutil.rmtree(
+                folder, ignore_errors=True
+            )  # an empty folder would make known_keys call the job known for good
             raise
         tracker.add_row({**row, "Status": "Found", "Notes": job["note"]})
         written += 1
@@ -501,7 +624,9 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
         try:
             tracker.save()
         except TrackerError as exc:
-            raise Stop(f"{exc} The {written} new folders are in Applications/; /ohmyjob:prep-jobs adds their rows at Found.") from exc
+            raise Stop(
+                f"{exc} The {written} new folders are in Applications/; /ohmyjob:prep-jobs adds their rows at Found."
+            ) from exc
     _print_search_results(new_jobs, boards)
     _print_summary(totals, boards_info, boards, written=written)
     return EXIT_BOARD_FAILED if failed else EXIT_OK
@@ -510,10 +635,12 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="ohmyjob scrape", description=__doc__.split("\n")[0])
     parser.add_argument("--dry-run", action="store_true", help="count what would be new; write nothing")
-    parser.add_argument("--git-snapshot", action="store_true",
-                        help="commit the tracker and Applications/ before the run (skipped outside a git repository)")
-    parser.add_argument("--verbose", "-v", action="store_true",
-                        help="log progress to stderr while searching")
+    parser.add_argument(
+        "--git-snapshot",
+        action="store_true",
+        help="commit the tracker and Applications/ before the run (skipped outside a git repository)",
+    )
+    parser.add_argument("--verbose", "-v", action="store_true", help="log progress to stderr while searching")
     args = parser.parse_args(argv)
     try:
         root = W.find_root()

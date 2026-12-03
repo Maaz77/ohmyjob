@@ -1,4 +1,5 @@
 """freehire_source with the one network call (_fetch / urlopen) replaced. Rewritten from the first scraper's tests."""
+
 import http.client
 import io
 import re
@@ -69,12 +70,28 @@ def search(terms, location="France", **kwargs):
 # --------------------------------------------------------------------------- country
 
 
-@pytest.mark.parametrize("location,code", [
-    ("United Kingdom", "GB"), ("UK", "GB"), ("France", "FR"), ("Ireland", "IE"), ("Dublin, Ireland", "IE"),
-    ("Lyon, Auvergne-Rhone-Alpes, France", "FR"), ("Germany", "DE"), ("  france  ", "FR"),
-    ("England", "GB"), ("London, England", "GB"), ("Edinburgh, Scotland", "GB"), ("Belfast, Northern Ireland", "GB"),
-    ("Great Britain", "GB"), ("Slovenia", "SI"), ("USA", "US"), ("Türkiye", "TR"), ("Czechia", "CZ"),
-])
+@pytest.mark.parametrize(
+    "location,code",
+    [
+        ("United Kingdom", "GB"),
+        ("UK", "GB"),
+        ("France", "FR"),
+        ("Ireland", "IE"),
+        ("Dublin, Ireland", "IE"),
+        ("Lyon, Auvergne-Rhone-Alpes, France", "FR"),
+        ("Germany", "DE"),
+        ("  france  ", "FR"),
+        ("England", "GB"),
+        ("London, England", "GB"),
+        ("Edinburgh, Scotland", "GB"),
+        ("Belfast, Northern Ireland", "GB"),
+        ("Great Britain", "GB"),
+        ("Slovenia", "SI"),
+        ("USA", "US"),
+        ("Türkiye", "TR"),
+        ("Czechia", "CZ"),
+    ],
+)
 def test_country_named_in_the_location(location, code):
     assert mod.freehire_country(location) == code
 
@@ -104,17 +121,29 @@ def test_every_country_the_config_accepts_has_a_code():
 def test_maps_a_result_to_a_row():
     row = mod._row(item())
     assert row == {
-        "title": "Operations Analyst", "company": "Acme", "url": "https://job-boards.greenhouse.io/acme/jobs/123",
-        "apply_url": "", "source": "freehire", "location": "Leeds, UK", "posted": "2026-10-27",
-        "job_type": "fulltime", "job_level": "", "posting_language": "", "description": "#### About\nKeep the network running.",
-        "listed_via": "greenhouse", "note": "Source: freehire/greenhouse",
+        "title": "Operations Analyst",
+        "company": "Acme",
+        "url": "https://job-boards.greenhouse.io/acme/jobs/123",
+        "apply_url": "",
+        "source": "freehire",
+        "location": "Leeds, UK",
+        "posted": "2026-10-27",
+        "job_type": "fulltime",
+        "job_level": "",
+        "posting_language": "",
+        "description": "#### About\nKeep the network running.",
+        "listed_via": "greenhouse",
+        "note": "Source: freehire/greenhouse",
     }
     assert job_key(row["url"]).isdigit() and len(job_key(row["url"])) == 15
 
 
 def test_the_seniority_label_becomes_the_job_level():
     # the first scraper returned before it read the label, so its seniority filter never ran
-    assert mod._row(item(enrichment={"employment_type": "full_time", "seniority": " Principal "}))["job_level"] == "principal"
+    assert (
+        mod._row(item(enrichment={"employment_type": "full_time", "seniority": " Principal "}))["job_level"]
+        == "principal"
+    )
     for odd in (None, "", 5, ["senior"], {"level": "senior"}):
         assert mod._row(item(enrichment={"seniority": odd}))["job_level"] == ""
 
@@ -132,14 +161,21 @@ def test_html_entities_are_decoded():
 
 
 def test_a_sponsor_licensed_employer_is_noted_in_a_uk_search_only():
-    assert mod._row(item(collections=["yc", "uk-skilled-worker-sponsor"]), "GB")["note"] == \
-        "Source: freehire/greenhouse; UK licensed sponsor"
+    assert (
+        mod._row(item(collections=["yc", "uk-skilled-worker-sponsor"]), "GB")["note"]
+        == "Source: freehire/greenhouse; UK licensed sponsor"
+    )
     assert mod._row(item(collections=["uk-skilled-worker-sponsor"]), "FR")["note"] == "Source: freehire/greenhouse"
 
 
 def test_markdown_headings_in_the_description_go_down_two_levels():
-    row = mod._row(item(description="# Title\n\n## About\nBuild.\n### Goals\n- a\n#### Deep\n##### Deeper\n#hashtag\n####### x"))
-    assert row["description"] == "### Title\n\n#### About\nBuild.\n##### Goals\n- a\n###### Deep\n##### Deeper\n#hashtag\n####### x"
+    row = mod._row(
+        item(description="# Title\n\n## About\nBuild.\n### Goals\n- a\n#### Deep\n##### Deeper\n#hashtag\n####### x")
+    )
+    assert (
+        row["description"]
+        == "### Title\n\n#### About\nBuild.\n##### Goals\n- a\n###### Deep\n##### Deeper\n#hashtag\n####### x"
+    )
 
 
 def test_headings_after_other_line_breaks_are_demoted_too():
@@ -147,7 +183,9 @@ def test_headings_after_other_line_breaks_are_demoted_too():
     assert row["description"].splitlines() == ["Intro", "#### About", "Text", "#### More", "### Top", "#### Last"]
 
 
-@pytest.mark.parametrize("employment,job_type", [("full_time", "fulltime"), ("part_time", "parttime"), ("contract", "contract")])
+@pytest.mark.parametrize(
+    "employment,job_type", [("full_time", "fulltime"), ("part_time", "parttime"), ("contract", "contract")]
+)
 def test_employment_types_map_to_jobspy_names(employment, job_type):
     assert mod._row(item(enrichment={"employment_type": employment}))["job_type"] == job_type
 
@@ -163,10 +201,16 @@ def test_unwanted_employment_types_are_dropped(employment):
     assert mod._row(item(enrichment={"employment_type": employment})) is None
 
 
-@pytest.mark.parametrize("overrides", [
-    {"company": ""}, {"company": None}, {"title": " "}, {"url": ""},
-    {"url": "https://www.linkedin.com/jobs/view/not-a-number"},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"company": ""},
+        {"company": None},
+        {"title": " "},
+        {"url": ""},
+        {"url": "https://www.linkedin.com/jobs/view/not-a-number"},
+    ],
+)
 def test_a_result_that_cannot_be_tracked_is_dropped(overrides):
     assert mod._row(item(**overrides)) is None
 
@@ -193,9 +237,16 @@ def test_uk_sponsor_only_is_off_by_default_and_asks_for_licensed_sponsors_when_o
     assert "collections" not in api.calls[0]
     search(["Data Analyst"], "United Kingdom", uk_sponsor_only=True)
     assert api.calls[1] == {
-        "q": 'title:"Data Analyst"', "countries": "GB", "source_exclude": "adzuna,jobleads,whatjobs,whatjobs-uk",
-        "description_format": "markdown", "sort": "created_at", "order": "desc", "limit": 100, "offset": 0,
-        "open_within_days": 1, "collections": "uk-skilled-worker-sponsor",
+        "q": 'title:"Data Analyst"',
+        "countries": "GB",
+        "source_exclude": "adzuna,jobleads,whatjobs,whatjobs-uk",
+        "description_format": "markdown",
+        "sort": "created_at",
+        "order": "desc",
+        "limit": 100,
+        "offset": 0,
+        "open_within_days": 1,
+        "collections": "uk-skilled-worker-sponsor",
     }
 
 
@@ -221,8 +272,15 @@ def test_one_search_per_term_and_quotes_cannot_break_the_query(api):
 
 
 def test_returns_rows_and_counts_what_it_read(api):
-    api.respond(lambda params: page([item(), item(url="https://jobs.ashbyhq.com/acme/9f", title="Data Analyst"),
-                                     item(company="", url="https://jobs.example.com/2")]))
+    api.respond(
+        lambda params: page(
+            [
+                item(),
+                item(url="https://jobs.ashbyhq.com/acme/9f", title="Data Analyst"),
+                item(company="", url="https://jobs.example.com/2"),
+            ]
+        )
+    )
     found = search(["Data Analyst"])
     assert [r["title"] for r in found.rows] == ["Operations Analyst", "Data Analyst"]
     assert found.fetched == 3 and found.error is None and found.warnings == []
@@ -236,7 +294,9 @@ def test_a_job_found_by_two_terms_is_kept_once(api):
 def test_every_page_is_read(api):
     def respond(params):
         start = params["offset"]
-        return page([item(url=f"https://jobs.example.com/{start + n}") for n in range(min(100, 250 - start))], total=250)
+        return page(
+            [item(url=f"https://jobs.example.com/{start + n}") for n in range(min(100, 250 - start))], total=250
+        )
 
     api.respond(respond)
     found = search(["A"])
@@ -244,7 +304,9 @@ def test_every_page_is_read(api):
 
 
 def test_stops_at_the_api_limit_and_says_so(api):
-    api.respond(lambda p: page([item(url=f"https://jobs.example.com/{p['offset'] + n}") for n in range(100)], total=25_000))
+    api.respond(
+        lambda p: page([item(url=f"https://jobs.example.com/{p['offset'] + n}") for n in range(100)], total=25_000)
+    )
     found = search(["A"])
     assert api.calls[-1]["offset"] == 9_900 and len(found.rows) == 10_000
     assert any("the API stops at 10000" in w for w in found.warnings)
@@ -366,7 +428,9 @@ def test_returns_json_sends_the_params_and_identifies_itself_as_ohmyjob(monkeypa
 
 def test_one_retry_after_a_429_waits_for_retry_after_capped(monkeypatch):
     waits = []
-    monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen_giving([http_error(429, "7"), FakeResponse(b'{"ok": 1}')]))
+    monkeypatch.setattr(
+        mod.urllib.request, "urlopen", urlopen_giving([http_error(429, "7"), FakeResponse(b'{"ok": 1}')])
+    )
     monkeypatch.setattr(mod.time, "sleep", waits.append)
     assert mod._fetch({}) == {"ok": 1} and waits == [7.0]
     monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen_giving([http_error(503, "999"), FakeResponse(b"{}")]))
@@ -377,7 +441,9 @@ def test_one_retry_after_a_429_waits_for_retry_after_capped(monkeypatch):
 @pytest.mark.parametrize("retry_after", ["-5", "nan", "soon", ""])
 def test_a_useless_retry_after_falls_back_to_the_default_wait(monkeypatch, retry_after):
     waits = []
-    monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen_giving([http_error(429, retry_after or None), FakeResponse(b"{}")]))
+    monkeypatch.setattr(
+        mod.urllib.request, "urlopen", urlopen_giving([http_error(429, retry_after or None), FakeResponse(b"{}")])
+    )
     monkeypatch.setattr(mod.time, "sleep", waits.append)
     mod._fetch({})
     assert waits == [mod.RETRY_WAIT_SECONDS]
@@ -402,10 +468,16 @@ def test_gives_up_after_one_retry_and_a_400_is_not_retried(monkeypatch):
     assert calls == [500, 500, 400]
 
 
-@pytest.mark.parametrize("error", [
-    urllib.error.URLError("down"), http.client.RemoteDisconnected("closed"), ConnectionResetError("reset"),
-    http.client.IncompleteRead(b"par"), TimeoutError("slow"),
-])
+@pytest.mark.parametrize(
+    "error",
+    [
+        urllib.error.URLError("down"),
+        http.client.RemoteDisconnected("closed"),
+        ConnectionResetError("reset"),
+        http.client.IncompleteRead(b"par"),
+        TimeoutError("slow"),
+    ],
+)
 def test_a_network_error_or_dropped_connection_is_retried_once_then_raised(monkeypatch, error):
     monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen_giving([error, FakeResponse(b'{"ok": 3}')]))
     assert mod._fetch({}) == {"ok": 3}
@@ -418,17 +490,37 @@ def test_a_network_error_or_dropped_connection_is_retried_once_then_raised(monke
 
 
 def test_names_from_both_ignored_lists():
-    meta = {"ignored_params": [{"param": "reality"}, {"param": "seniorty", "did_you_mean": "seniority"}],
-            "ignored_values": {"seniority": ["wizard", "x"], "countries": ["zz"]}}
-    assert mod._ignored_names(meta) == ["reality", "seniorty (did you mean seniority?)", "seniority=wizard",
-                                        "seniority=x", "countries=zz"]
+    meta = {
+        "ignored_params": [{"param": "reality"}, {"param": "seniorty", "did_you_mean": "seniority"}],
+        "ignored_values": {"seniority": ["wizard", "x"], "countries": ["zz"]},
+    }
+    assert mod._ignored_names(meta) == [
+        "reality",
+        "seniorty (did you mean seniority?)",
+        "seniority=wizard",
+        "seniority=x",
+        "countries=zz",
+    ]
 
 
-@pytest.mark.parametrize("meta", [None, [], "x", {}, {"ignored_params": None, "ignored_values": None},
-                                  {"ignored_params": ["reality", 3, {}]}, {"ignored_values": ["seniority"]},
-                                  {"ignored_values": {"seniority": None}}, {"ignored_params": 5},
-                                  {"ignored_params": True}, {"ignored_params": "reality"},
-                                  {"ignored_params": {"param": "x"}}, {"ignored_values": 7}])
+@pytest.mark.parametrize(
+    "meta",
+    [
+        None,
+        [],
+        "x",
+        {},
+        {"ignored_params": None, "ignored_values": None},
+        {"ignored_params": ["reality", 3, {}]},
+        {"ignored_values": ["seniority"]},
+        {"ignored_values": {"seniority": None}},
+        {"ignored_params": 5},
+        {"ignored_params": True},
+        {"ignored_params": "reality"},
+        {"ignored_params": {"param": "x"}},
+        {"ignored_values": 7},
+    ],
+)
 def test_an_odd_ignored_shape_never_raises_and_costs_no_result(api, meta):
     assert isinstance(mod._ignored_names(meta), list)
     api.respond(lambda params: {"data": [item()], "meta": {"total": 1, **(meta if isinstance(meta, dict) else {})}})
@@ -461,14 +553,22 @@ def test_a_uk_sponsor_search_with_nothing_says_what_a_wider_window_and_any_emplo
     api.respond(probe_totals(d7=3, d30=222, all=714, any_d1=199))
     found = search(["Data Analyst"], "United Kingdom", uk_sponsor_only=True)
     assert found.rows == []
-    assert ("term='Data Analyst': nothing found | window=1d | sponsors_only: 7d=3 30d=222 all=714 | any_employer: 1d=199"
-            in found.warnings)
-    assert sorted((p.get("open_within_days") or 0, "collections" in p) for p in api.probes) == \
-        [(0, True), (1, False), (7, True), (30, True)]
+    assert (
+        "term='Data Analyst': nothing found | window=1d | sponsors_only: 7d=3 30d=222 all=714 | any_employer: 1d=199"
+        in found.warnings
+    )
+    assert sorted((p.get("open_within_days") or 0, "collections" in p) for p in api.probes) == [
+        (0, True),
+        (1, False),
+        (7, True),
+        (30, True),
+    ]
 
 
 def test_without_the_sponsor_filter_there_is_nothing_to_relax(api):
-    api.respond(lambda p: page([]) if p["limit"] != 1 else {"data": [], "meta": {"total": 5 if "open_within_days" in p else 9}})
+    api.respond(
+        lambda p: page([]) if p["limit"] != 1 else {"data": [], "meta": {"total": 5 if "open_within_days" in p else 9}}
+    )
     for where in ("United Kingdom", "France"):
         found = search(["A"], where)
         assert "window=1d | 7d=5 30d=5 all=9" in found.warnings[-1]
@@ -477,11 +577,15 @@ def test_without_the_sponsor_filter_there_is_nothing_to_relax(api):
 
 def test_windows_and_failing_probes(api):
     api.respond(probe_totals(all=40, any_d30=7))
-    assert "window=30d | sponsors_only: all=40 | any_employer: 30d=7" in \
-        search(["A"], "United Kingdom", open_within_days=30, uk_sponsor_only=True).warnings[-1]
+    assert (
+        "window=30d | sponsors_only: all=40 | any_employer: 30d=7"
+        in search(["A"], "United Kingdom", open_within_days=30, uk_sponsor_only=True).warnings[-1]
+    )
     api.respond(probe_totals(any_all=17))
-    assert "window=all | sponsors_only: nothing wider to try | any_employer: all=17" in \
-        search(["A"], "United Kingdom", open_within_days=0, uk_sponsor_only=True).warnings[-1]
+    assert (
+        "window=all | sponsors_only: nothing wider to try | any_employer: all=17"
+        in search(["A"], "United Kingdom", open_within_days=0, uk_sponsor_only=True).warnings[-1]
+    )
 
     def hangs(params):
         if params["limit"] != 1:

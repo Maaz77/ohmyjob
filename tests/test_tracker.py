@@ -1,4 +1,5 @@
 """Tracker: the xlsx job tracker every script reads and writes."""
+
 import pytest
 from openpyxl import Workbook, load_workbook
 
@@ -32,7 +33,15 @@ def test_create_writes_the_header_row_bold_frozen_with_a_filter(path):
     Tracker.create(path)
     sheet = load_workbook(path)["Jobs"]
     assert [c.value for c in sheet[1]] == [
-        "Job URL", "Status", "Company", "Job Title", "Date Found", "Location", "Source", "Match Score", "Notes",
+        "Job URL",
+        "Status",
+        "Company",
+        "Job Title",
+        "Date Found",
+        "Location",
+        "Source",
+        "Match Score",
+        "Notes",
     ]
     assert all(c.font.bold for c in sheet[1])
     assert sheet.freeze_panes == "A2"
@@ -53,8 +62,17 @@ def test_create_never_overwrites(path, tr):
 
 
 def test_round_trip_keeps_values_index_and_key(path, tr):
-    first = tr.add_row({"Job URL": LINKEDIN, "Company": "Lumenfield Logistics", "Job Title": "Operations Analyst",
-                        "Status": "Found", "Date Found": "2026-10-20 09:00", "Source": "linkedin", "Match Score": 7.5})
+    first = tr.add_row(
+        {
+            "Job URL": LINKEDIN,
+            "Company": "Lumenfield Logistics",
+            "Job Title": "Operations Analyst",
+            "Status": "Found",
+            "Date Found": "2026-10-20 09:00",
+            "Source": "linkedin",
+            "Match Score": 7.5,
+        }
+    )
     second = tr.add_row({"Job URL": INDEED, "Company": "Quillon Systems", "Status": "Found"})
     assert (first, second) == (1, 2)
     tr.save()
@@ -126,8 +144,17 @@ def test_set_cell_refuses_the_header_a_missing_row_and_a_missing_column(tr):
 def test_add_row_skips_empty_values_and_unknown_headers(tr):
     index = tr.add_row({"Job URL": LINKEDIN, "Company": "", "Job Title": None, "Not A Column": "x"})
     assert tr.rows()[0] == {
-        "Job URL": LINKEDIN, "Status": None, "Company": None, "Job Title": None, "Date Found": None,
-        "Location": None, "Source": None, "Match Score": None, "Notes": None, "_index": index, "_key": "4399000001",
+        "Job URL": LINKEDIN,
+        "Status": None,
+        "Company": None,
+        "Job Title": None,
+        "Date Found": None,
+        "Location": None,
+        "Source": None,
+        "Match Score": None,
+        "Notes": None,
+        "_index": index,
+        "_key": "4399000001",
     }
     with pytest.raises(TrackerError, match="no value"):
         tr.add_row({"Company": "", "Not A Column": "x"})
@@ -230,7 +257,7 @@ def test_save_refuses_while_excel_or_libreoffice_has_the_file_open(path, tr, loc
 # --------------------------------------------------------------------------- cell text
 
 
-@pytest.mark.parametrize("text", ["=1+1", "=HYPERLINK(\"http://x\",\"y\")", "+SUM(A1)", "@x"])
+@pytest.mark.parametrize("text", ["=1+1", '=HYPERLINK("http://x","y")', "+SUM(A1)", "@x"])
 def test_text_that_looks_like_a_formula_is_stored_as_text(path, tr, text):
     index = tr.add_row({"Job URL": LINKEDIN, "Job Title": text})
     tr.set_cell(index, "Company", text)

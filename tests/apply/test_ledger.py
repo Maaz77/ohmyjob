@@ -4,6 +4,7 @@
 learning from. Nothing in a trace may hold a filled value, a drafted answer, an email address or a value of the
 `# Resume` header of Profile.md.
 """
+
 from __future__ import annotations
 
 import json
@@ -23,13 +24,29 @@ class TestBlockerCodes(unittest.TestCase):
     """A blocked report must start with a code, or be one of the two exact texts."""
 
     def report(self, blocker):
-        return {"folder": "f", "tab": 1, "status": "blocked", "where": "step 1", "final_button": "", "url": "u",
-                "filled": [], "uploaded": None, "drafted": [], "open": [], "questions": [], "declarations": [],
-                "blocker": blocker}
+        return {
+            "folder": "f",
+            "tab": 1,
+            "status": "blocked",
+            "where": "step 1",
+            "final_button": "",
+            "url": "u",
+            "filled": [],
+            "uploaded": None,
+            "drafted": [],
+            "open": [],
+            "questions": [],
+            "declarations": [],
+            "blocker": blocker,
+        }
 
     def test_a_coded_blocker_passes(self):
-        for blocker in ("CLOSED: the posting is closed", "STALLED", "UPLOAD_HANG: the upload never finished",
-                        "already submitted"):
+        for blocker in (
+            "CLOSED: the posting is closed",
+            "STALLED",
+            "UPLOAD_HANG: the upload never finished",
+            "already submitted",
+        ):
             self.assertEqual(L.validate_result(self.report(blocker), "f", 1), [], blocker)
         # the questions blocker needs the questions themselves (unchanged rule)
         report = {**self.report(L.QUESTIONS_BLOCKER), "questions": ["How many years of Python?"]}
@@ -52,8 +69,9 @@ class TestBlockerCodes(unittest.TestCase):
 
 class TestClassifyBlocker(unittest.TestCase):
     def test_fill_review(self):
-        self.assertEqual(ledger.classify_blocker("FILL_REVIEW: 1 value(s) not supported by Profile.md: Salary"),
-                         "FILL_REVIEW")
+        self.assertEqual(
+            ledger.classify_blocker("FILL_REVIEW: 1 value(s) not supported by Profile.md: Salary"), "FILL_REVIEW"
+        )
         self.assertEqual(ledger.classify_outcome("BLOCKED", "FILL_REVIEW", "FILL_REVIEW: x", True), "handoff")
 
     def test_the_prefix_wins(self):
@@ -92,10 +110,13 @@ class TestClassifyOutcome(unittest.TestCase):
             self.assertEqual(ledger.classify_outcome("BLOCKED", code, "x", True), "handoff")
 
     def test_an_account_wall_that_the_page_does_not_show(self):
-        self.assertEqual(ledger.classify_outcome("BLOCKED", "ACCOUNT_WALL", "x", True, account_wall_verified=True),
-                         "handoff")
-        self.assertEqual(ledger.classify_outcome("BLOCKED", "ACCOUNT_WALL", "x", True, account_wall_verified=False),
-                         "unverified_handoff")
+        self.assertEqual(
+            ledger.classify_outcome("BLOCKED", "ACCOUNT_WALL", "x", True, account_wall_verified=True), "handoff"
+        )
+        self.assertEqual(
+            ledger.classify_outcome("BLOCKED", "ACCOUNT_WALL", "x", True, account_wall_verified=False),
+            "unverified_handoff",
+        )
 
 
 class TestClassifyBin(unittest.TestCase):
@@ -119,31 +140,50 @@ class TestClassifyBin(unittest.TestCase):
         self.assertEqual(ledger.classify_bin("parked", "workday", 10, 0.15, lines), "skip")
         self.assertEqual(ledger.classify_bin("parked", "workday", 10, 0.25, lines), "costly_win")
         self.assertEqual(ledger.classify_bin("parked", "workday", 40, 0.10, lines), "costly_win")  # the turns rule
-        self.assertEqual(ledger.classify_bin("parked", "workday", 10, None, lines), "skip")  # no cost: only turns decide
+        self.assertEqual(
+            ledger.classify_bin("parked", "workday", 10, None, lines), "skip"
+        )  # no cost: only turns decide
 
     def test_many_cheap_cache_reads_are_not_costly(self):
         typical = {"input": 100_000, "cache_creation": 0, "cache_read": 0, "output": 0}  # $0.20
         lines = [{"ats": "workday", "outcome": "parked", "turns": 10, "tokens": typical}] * 5
-        cost = ledger.line_cost({"tokens": {"input": 10_000, "cache_creation": 0, "cache_read": 1_000_000, "output": 0}})
+        cost = ledger.line_cost(
+            {"tokens": {"input": 10_000, "cache_creation": 0, "cache_read": 1_000_000, "output": 0}}
+        )
         self.assertGreater(1_010_000, 2 * 100_000)  # the raw token sum would call it costly; it costs $0.12
         self.assertEqual(ledger.classify_bin("parked", "workday", 10, cost, lines), "skip")
 
     def test_the_cost_of_a_line(self):
         tokens = {"input": 1_000_000, "cache_creation": 0, "cache_read": 0, "output": 1_000_000}
-        self.assertAlmostEqual(ledger.line_cost({"tokens": tokens}), 12.0)  # no cost_usd, no model: OLD_LINE_MODEL (sonnet), 2 + 10
-        self.assertAlmostEqual(ledger.line_cost({"tokens": tokens, "model": "claude-haiku-5-5"}), 0.60)  # its own model: haiku, 0.10 + 0.50
-        self.assertAlmostEqual(ledger.line_cost({"tokens": tokens, "model": "gpt-x"}), 12.0)  # no known family: the fallback
+        self.assertAlmostEqual(
+            ledger.line_cost({"tokens": tokens}), 12.0
+        )  # no cost_usd, no model: OLD_LINE_MODEL (sonnet), 2 + 10
+        self.assertAlmostEqual(
+            ledger.line_cost({"tokens": tokens, "model": "claude-haiku-5-5"}), 0.60
+        )  # its own model: haiku, 0.10 + 0.50
+        self.assertAlmostEqual(
+            ledger.line_cost({"tokens": tokens, "model": "gpt-x"}), 12.0
+        )  # no known family: the fallback
         self.assertEqual(ledger.line_cost({"tokens": tokens, "cost_usd": 0.5}), 0.5)
         self.assertIsNone(ledger.line_cost({"tokens": tokens, "cost_usd": None}))  # unknown stays unknown
         self.assertIsNone(ledger.line_cost({"tokens": None}))
         lines = [{"ats": "workday", "outcome": "parked", "turns": 10, "cost_usd": None}] * 5
-        self.assertEqual(ledger.classify_bin("parked", "workday", 10, 5.0, lines), "skip")  # none left for the median: fallback rule
+        self.assertEqual(
+            ledger.classify_bin("parked", "workday", 10, 5.0, lines), "skip"
+        )  # none left for the median: fallback rule
 
 
 class TestRedaction(unittest.TestCase):
     def test_a_report_keeps_the_field_names_and_drops_the_values(self):
-        out = ledger.redact_result({"filled": ["First name = Alex", "Email = a@b.c"], "drafted": [{"q": "Why?", "a": "Because"}],
-                                    "open": ["Salary"], "url": "https://x/y", "secret": "nope"})
+        out = ledger.redact_result(
+            {
+                "filled": ["First name = Alex", "Email = a@b.c"],
+                "drafted": [{"q": "Why?", "a": "Because"}],
+                "open": ["Salary"],
+                "url": "https://x/y",
+                "secret": "nope",
+            }
+        )
         self.assertEqual(out["filled"], ["First name", "Email"])
         self.assertEqual(out["drafted"], [{"q": "Why?"}])
         self.assertNotIn("secret", out)
@@ -157,8 +197,14 @@ class TestRedaction(unittest.TestCase):
 
     def test_a_profile_header_value_never_reaches_a_trace(self):
         profile = FIXTURE / "Profile.md"
-        name = next((line.split(":", 1)[1].strip() for line in profile.read_text(encoding="utf-8").splitlines()
-                     if line.strip().lower().startswith("- name:")), None)
+        name = next(
+            (
+                line.split(":", 1)[1].strip()
+                for line in profile.read_text(encoding="utf-8").splitlines()
+                if line.strip().lower().startswith("- name:")
+            ),
+            None,
+        )
         self.assertTrue(name, "the fixture Profile.md has a '- Name:' line")
         original, L.PROFILE = L.PROFILE, profile
         try:
@@ -167,8 +213,17 @@ class TestRedaction(unittest.TestCase):
             L.PROFILE = original
 
     def test_the_page_tail_keeps_only_the_lines_that_explain_the_stop(self):
-        page = "\n".join(["heading 'Jobs'", "link 'Home'", "button 'Continue with Google'", "text 'or'",
-                          "textbox 'Password'", "link 'Imprint'"] + [f"filler {i}" for i in range(40)])
+        page = "\n".join(
+            [
+                "heading 'Jobs'",
+                "link 'Home'",
+                "button 'Continue with Google'",
+                "text 'or'",
+                "textbox 'Password'",
+                "link 'Imprint'",
+            ]
+            + [f"filler {i}" for i in range(40)]
+        )
         tail = ledger.page_tail(page)
         self.assertIn("Continue with Google", tail)
         self.assertIn("Password", tail)
@@ -187,23 +242,63 @@ class TestLedgerInTheRun(Base):
         self.master_setup()
         (folder, tab1, _b1), (folder2, tab2, _b2) = self.assign(101, 102)
         for tab, agent in ((tab1, "A1"), (tab2, "A2")):
-            self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": "https://careers.example.com/a"}, W, agent))
-            self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                      f'textbox "First name" [ref_1]\nbutton "Submit application" [ref_9]\n\nTab Context:\n- tab {tab}',
-                      W, agent)
-        base = {"where": "step 1", "final_button": "", "url": "https://careers.example.com/a",
-                "filled": ["First name = Alex"], "uploaded": None, "drafted": [{"q": "Why us?", "a": "Because"}],
-                "open": [], "questions": [], "declarations": []}
-        self.assertAllowed(self.handback(json.dumps({**base, "folder": folder, "tab": tab1, "status": "blocked",
-                                                     "blocker": "ACCOUNT_WALL: it wants an account"}), agent_id="A1"))
-        self.assertAllowed(self.handback(json.dumps({**base, "folder": folder2, "tab": tab2, "status": "parked",
-                                                     "final_button": "Submit application", "blocker": None}),
-                                         agent_id="A2"))
+            self.assertAllowed(
+                self.guard(C + "navigate", {"tabId": tab, "url": "https://careers.example.com/a"}, W, agent)
+            )
+            self.post(
+                "read_page",
+                {"tabId": tab, "filter": "interactive"},
+                f'textbox "First name" [ref_1]\nbutton "Submit application" [ref_9]\n\nTab Context:\n- tab {tab}',
+                W,
+                agent,
+            )
+        base = {
+            "where": "step 1",
+            "final_button": "",
+            "url": "https://careers.example.com/a",
+            "filled": ["First name = Alex"],
+            "uploaded": None,
+            "drafted": [{"q": "Why us?", "a": "Because"}],
+            "open": [],
+            "questions": [],
+            "declarations": [],
+        }
+        self.assertAllowed(
+            self.handback(
+                json.dumps(
+                    {
+                        **base,
+                        "folder": folder,
+                        "tab": tab1,
+                        "status": "blocked",
+                        "blocker": "ACCOUNT_WALL: it wants an account",
+                    }
+                ),
+                agent_id="A1",
+            )
+        )
+        self.assertAllowed(
+            self.handback(
+                json.dumps(
+                    {
+                        **base,
+                        "folder": folder2,
+                        "tab": tab2,
+                        "status": "parked",
+                        "final_button": "Submit application",
+                        "blocker": None,
+                    }
+                ),
+                agent_id="A2",
+            )
+        )
         self.aa("finish")
         out = self.aa("end")
         self.assertIn("Ledger: 2 lines", out)
-        lines = [json.loads(line) for line in (self.root / ".ohmyjob" / "traces" / "ledger.jsonl")
-                 .read_text(encoding="utf-8").splitlines()]
+        lines = [
+            json.loads(line)
+            for line in (self.root / ".ohmyjob" / "traces" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+        ]
         by_folder = {line["folder"]: line for line in lines}
         self.assertEqual(by_folder[folder]["code"], "ACCOUNT_WALL")
         self.assertEqual(by_folder[folder]["host"], "careers.example.com")
@@ -222,7 +317,7 @@ class TestLedgerInTheRun(Base):
     def test_a_damaged_judge_usage_line_does_not_stop_end(self):
         self.aa_json("start")
         run_dir = self.run_dir()
-        (run_dir / "judge_usage.jsonl").write_text("{not json\n{\"model\": \"haiku\"}\n", encoding="utf-8")
+        (run_dir / "judge_usage.jsonl").write_text('{not json\n{"model": "haiku"}\n', encoding="utf-8")
         out = self.aa("end")
         self.assertIn("RUN FOLDER DELETED", out)
 
@@ -235,16 +330,41 @@ class TestAccountWallRelabel(Base):
         self.master_setup()
         (folder, tab, _brief), *_rest = self.assign(101, 102)
         self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": "https://careers.example.com/a"}, W, "A1"))
-        self.post("read_page", {"tabId": tab, "filter": "interactive"},
-                  f'button "Continue with Google" [ref_3]\n\nTab Context:\n- tab {tab}', W, "A1")
-        self.assertAllowed(self.handback(json.dumps(
-            {"folder": folder, "tab": tab, "status": "blocked", "where": "sign-in", "final_button": "",
-             "url": "https://careers.example.com/a", "filled": [], "uploaded": None, "drafted": [], "open": [],
-             "questions": [], "declarations": [], "blocker": "ACCOUNT_WALL: it wants an account"}), agent_id="A1"))
+        self.post(
+            "read_page",
+            {"tabId": tab, "filter": "interactive"},
+            f'button "Continue with Google" [ref_3]\n\nTab Context:\n- tab {tab}',
+            W,
+            "A1",
+        )
+        self.assertAllowed(
+            self.handback(
+                json.dumps(
+                    {
+                        "folder": folder,
+                        "tab": tab,
+                        "status": "blocked",
+                        "where": "sign-in",
+                        "final_button": "",
+                        "url": "https://careers.example.com/a",
+                        "filled": [],
+                        "uploaded": None,
+                        "drafted": [],
+                        "open": [],
+                        "questions": [],
+                        "declarations": [],
+                        "blocker": "ACCOUNT_WALL: it wants an account",
+                    }
+                ),
+                agent_id="A1",
+            )
+        )
         self.aa("finish")
         self.aa("end")
-        lines = [json.loads(line) for line in (self.root / ".ohmyjob" / "traces" / "ledger.jsonl")
-                 .read_text(encoding="utf-8").splitlines()]
+        lines = [
+            json.loads(line)
+            for line in (self.root / ".ohmyjob" / "traces" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+        ]
         self.assertEqual([line["code"] for line in lines if line["folder"] == folder], ["GOOGLE_MISSED"])
 
 
@@ -258,16 +378,31 @@ class TestUsageHelpers(unittest.TestCase):
         subagents = self.dir / "sess" / "subagents"
         subagents.mkdir(parents=True)
         (subagents / "agent-m1.meta.json").write_text(json.dumps({"agentType": M}), encoding="utf-8")
-        (subagents / "agent-m1.jsonl").write_text(json.dumps(
-            {"type": "assistant", "message": {"id": "a", "model": "sonnet", "usage": {"input_tokens": 2}}}) + "\n",
-            encoding="utf-8")
-        (subagents / "agent-w1.meta.json").write_text(json.dumps(
-            {"agentType": W, "parentAgentId": "m1", "description": "Apply: Acme"}), encoding="utf-8")
-        (subagents / "agent-w1.jsonl").write_text("\n".join([
-            json.dumps({"type": "user", "message": {"content": "folder=42_Acme_Role tab=101 brief=/x/brief.md"}}),
-            json.dumps({"type": "assistant", "message": {"id": "b", "model": "haiku", "usage": {"output_tokens": 5}}}),
-            json.dumps({"type": "assistant", "message": {"id": "b", "model": "haiku", "usage": {"output_tokens": 7}}}),
-        ]) + "\n", encoding="utf-8")
+        (subagents / "agent-m1.jsonl").write_text(
+            json.dumps({"type": "assistant", "message": {"id": "a", "model": "sonnet", "usage": {"input_tokens": 2}}})
+            + "\n",
+            encoding="utf-8",
+        )
+        (subagents / "agent-w1.meta.json").write_text(
+            json.dumps({"agentType": W, "parentAgentId": "m1", "description": "Apply: Acme"}), encoding="utf-8"
+        )
+        (subagents / "agent-w1.jsonl").write_text(
+            "\n".join(
+                [
+                    json.dumps(
+                        {"type": "user", "message": {"content": "folder=42_Acme_Role tab=101 brief=/x/brief.md"}}
+                    ),
+                    json.dumps(
+                        {"type": "assistant", "message": {"id": "b", "model": "haiku", "usage": {"output_tokens": 5}}}
+                    ),
+                    json.dumps(
+                        {"type": "assistant", "message": {"id": "b", "model": "haiku", "usage": {"output_tokens": 7}}}
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         self.session = str(session)
 
     def tearDown(self):
@@ -289,9 +424,22 @@ class TestUsageHelpers(unittest.TestCase):
         state = {"jobs": {"42_Acme_Role": {"tab": 101}}, "tabs": {"101": {}}}
         usage = ledger._folder_usage(L.agent_usage(self.session, "m1"), "42_Acme_Role", state)
         self.assertEqual(usage["cost"], round(7 * 0.5 / 1_000_000, 4))  # one haiku worker: 7 output tokens
-        self.assertIsNone(ledger._folder_usage([{"agent_type": W, "model": "gpt-x", "usage": {"calls": 1}, "transcript": "x",
-                                                  "agent_id": "z", "description": ""}], "f",
-                                                 {"tabs": {"1": {"role": "job", "agent_id": "z", "folder": "f"}}})["cost"])
+        self.assertIsNone(
+            ledger._folder_usage(
+                [
+                    {
+                        "agent_type": W,
+                        "model": "gpt-x",
+                        "usage": {"calls": 1},
+                        "transcript": "x",
+                        "agent_id": "z",
+                        "description": "",
+                    }
+                ],
+                "f",
+                {"tabs": {"1": {"role": "job", "agent_id": "z", "folder": "f"}}},
+            )["cost"]
+        )
 
     def test_the_folder_comes_from_the_worker_prompt(self):
         self.assertEqual(L.folder_from_prompt("folder=42_Acme_Role tab=101"), "42_Acme_Role")
@@ -323,24 +471,30 @@ class TestSigninInfo(unittest.TestCase):
         self.assertEqual((info["step"], info["type"], info["host"]), ("option", "own", "careers.example.com"))
 
     def test_the_whole_flow_of_its_own_sign_in(self):
-        self.log({"event": "google-option", "tab": 100, "host": "careers.example.com"},
-                 {"event": "google-account", "tab": 150, "host": "accounts.google.com"},
-                 {"event": "google-consent", "tab": 150, "host": "accounts.google.com"},
-                 {"event": "signin-done", "tab": 100, "host": "careers.example.com"})
+        self.log(
+            {"event": "google-option", "tab": 100, "host": "careers.example.com"},
+            {"event": "google-account", "tab": 150, "host": "accounts.google.com"},
+            {"event": "google-consent", "tab": 150, "host": "accounts.google.com"},
+            {"event": "signin-done", "tab": 100, "host": "careers.example.com"},
+        )
         state = {"tabs": {"100": {"role": "job"}, "150": {"role": "signin", "opener": 100}}}
         info = ledger.signin_info(self.run_dir, 100, state)
         self.assertEqual((info["step"], info["type"]), ("done", "own"))
 
     def test_a_worker_that_waited_for_another_tab(self):
-        self.log({"event": "lease-wait", "tab": 200, "host": "careers.example.com"},
-                 {"event": "google-option", "tab": 200, "host": "careers.example.com"})
+        self.log(
+            {"event": "lease-wait", "tab": 200, "host": "careers.example.com"},
+            {"event": "google-option", "tab": 200, "host": "careers.example.com"},
+        )
         info = ledger.signin_info(self.run_dir, 200, {"tabs": {"200": {"role": "job"}}})
         self.assertEqual((info["step"], info["type"]), ("option", "waited"))
 
     def test_a_worker_that_used_another_tab_s_session(self):
-        self.log({"event": "lease-wait", "tab": 200, "host": "careers.example.com"},
-                 {"event": "lease-shared", "tab": 200, "host": "careers.example.com"},
-                 {"event": "signin-done", "tab": 200, "host": "careers.example.com"})
+        self.log(
+            {"event": "lease-wait", "tab": 200, "host": "careers.example.com"},
+            {"event": "lease-shared", "tab": 200, "host": "careers.example.com"},
+            {"event": "signin-done", "tab": 200, "host": "careers.example.com"},
+        )
         info = ledger.signin_info(self.run_dir, 200, {"tabs": {"200": {"role": "job"}}})
         self.assertEqual((info["step"], info["type"]), ("done", "shared"))
 
@@ -363,7 +517,9 @@ class TestDreamHint(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def write(self, count: int) -> None:
-        ledger.LEDGER_PATH.write_text("".join(json.dumps({"bin": "wall"}) + "\n" for _ in range(count)), encoding="utf-8")
+        ledger.LEDGER_PATH.write_text(
+            "".join(json.dumps({"bin": "wall"}) + "\n" for _ in range(count)), encoding="utf-8"
+        )
 
     def test_no_hint_below_the_limit(self):
         self.write(ledger.DREAM_HINT_TRACES - 1)
@@ -390,6 +546,7 @@ class TestWallSeenAndJobModel(unittest.TestCase):
 
     def run_with_last_page(self, tab_state):
         import aa
+
         run_dir = Path(tempfile.mkdtemp(prefix="wall_"))
         page = 'textbox "Email" [ref_1] type="text"\nbutton "Continue" [ref_2]\n'  # the step after the code page
         L.write_text(S.snapshot_path(run_dir, 7), page)
@@ -408,15 +565,27 @@ class TestWallSeenAndJobModel(unittest.TestCase):
 
     def test_the_job_model_wins_and_else_the_worker_that_started_last(self):
         # agent ids sort the other way round than the start times
-        agents = [{"agent_type": W, "agent_id": "a1", "model": "claude-sonnet-5-5", "started": "2026-11-18T10:05:00Z"},
-                  {"agent_type": W, "agent_id": "z9", "model": "claude-haiku-5-5", "started": "2026-11-18T10:00:00Z"}]
-        state = {"tabs": {"7": {"role": "job", "agent_id": "a1", "folder": "f"}, "8": {"role": "job", "agent_id": "z9", "folder": "f"}}}
+        agents = [
+            {"agent_type": W, "agent_id": "a1", "model": "claude-sonnet-5-5", "started": "2026-11-18T10:05:00Z"},
+            {"agent_type": W, "agent_id": "z9", "model": "claude-haiku-5-5", "started": "2026-11-18T10:00:00Z"},
+        ]
+        state = {
+            "tabs": {
+                "7": {"role": "job", "agent_id": "a1", "folder": "f"},
+                "8": {"role": "job", "agent_id": "z9", "folder": "f"},
+            }
+        }
         self.assertEqual(ledger._job_model(agents, state, "f", {"model": "haiku"}), "claude-sonnet-5-5")
         self.assertEqual(ledger._job_model([], state, "f", {"model": "sonnet"}), "sonnet")
         # parsed times: as strings "...59.9Z" sorts before "...59Z" although it is later
         late = {"agent_type": W, "agent_id": "a", "model": "claude-sonnet-5-5", "started": "2026-11-18T09:59:59.9Z"}
         early = {"agent_type": W, "agent_id": "b", "model": "claude-haiku-5-5", "started": "2026-11-18T09:59:59Z"}
-        state = {"tabs": {"7": {"role": "job", "agent_id": "a", "folder": "f"}, "8": {"role": "job", "agent_id": "b", "folder": "f"}}}
+        state = {
+            "tabs": {
+                "7": {"role": "job", "agent_id": "a", "folder": "f"},
+                "8": {"role": "job", "agent_id": "b", "folder": "f"},
+            }
+        }
         self.assertEqual(ledger._job_model([early, late], state, "f", {}), "claude-sonnet-5-5")
 
 
@@ -431,16 +600,39 @@ class TestModelAndFillsInTheLedger(Base):
         (folder, tab, _brief), *_rest = self.assign(101, 102)
         self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": "https://careers.example.com/a"}, W, "A1"))
         self.page(tab, "constructed_form_page.txt")
-        self.assertExplicitAllow(self.guard(C + "form_input", {"tabId": tab, "ref": "ref_41", "value": "ZZSECRETVALUE"}, W, "A1"))
-        self.assertAllowed(self.handback(json.dumps(
-            {"folder": folder, "tab": tab, "status": "blocked", "where": "step 1", "final_button": "",
-             "url": "https://careers.example.com/a", "filled": ["First name"], "uploaded": None, "drafted": [],
-             "open": [], "questions": [], "declarations": [], "blocker": "NOT_ACCESSIBLE: iframe"}), agent_id="A1"))
+        self.assertExplicitAllow(
+            self.guard(C + "form_input", {"tabId": tab, "ref": "ref_41", "value": "ZZSECRETVALUE"}, W, "A1")
+        )
+        self.assertAllowed(
+            self.handback(
+                json.dumps(
+                    {
+                        "folder": folder,
+                        "tab": tab,
+                        "status": "blocked",
+                        "where": "step 1",
+                        "final_button": "",
+                        "url": "https://careers.example.com/a",
+                        "filled": ["First name"],
+                        "uploaded": None,
+                        "drafted": [],
+                        "open": [],
+                        "questions": [],
+                        "declarations": [],
+                        "blocker": "NOT_ACCESSIBLE: iframe",
+                    }
+                ),
+                agent_id="A1",
+            )
+        )
         self.aa("finish")
         self.aa("end")
         traces = self.root / ".ohmyjob" / "traces"
-        line = next(json.loads(x) for x in (traces / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
-                    if json.loads(x)["folder"] == folder)
+        line = next(
+            json.loads(x)
+            for x in (traces / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+            if json.loads(x)["folder"] == folder
+        )
         self.assertEqual((line["model"], line["handover"]), ("haiku", False))
         self.assertEqual(line["fills_check"], {"verdict": "ok", "unsupported": 0, "labels": [], "unlabelled": 1})
         for path in traces.rglob("*"):

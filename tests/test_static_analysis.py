@@ -1,4 +1,5 @@
 """Which analyzers the static-analysis script selects for a set of changed paths."""
+
 import static_analysis as sa
 
 ALL = sa.LANGUAGES
