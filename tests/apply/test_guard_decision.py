@@ -5,15 +5,19 @@ saved page. Only two things stand in: `L.current_run_dir` (which test has no CUR
 check, which shells out to the claude binary. A click rule's test costs sixteen lines this way, against a subprocess
 per click.
 
-Two of these tests are pins on the judge round rather than on a rule: they drive a call that asks the Haiku check,
-whose answer is fetched with the run lock free, and assert what the finished call kept. Both pass against the round
-loop that replays the rule chain (issue #80 replaces it with one that resumes the chain instead), and each is built
-to fail against one way of resuming it:
+Three of these tests are pins on the judge round rather than on a rule: they drive a call that asks the Haiku check,
+whose answer is fetched with the run lock free, and assert what the finished call kept.
 
-- the lease pin fails a resume that keeps the state it loaded before the lock was released, which saves it back over
-  another worker's write;
-- the recorded-fill pin fails a resume that loads the state fresh but drops the writes the chain itself made before
-  it paused.
+Issue #80 asked for that round to resume the paused rule chain instead of replaying it. That is WONTFIX: the replay
+is load-bearing three ways, and the reasons are in the comment above `for _round in range(MAX_JUDGE_ROUNDS)` in
+`scripts/hooks.py` -- the only copy a clone of this repo gets, since `docs/adr/` is gitignored. One pin guards each
+reason, so a blind re-attempt fails here instead of in a run:
+
+- the recorded-fill pin fails a resume that loads state fresh and drops the writes the chain itself made before it
+  paused (reason 1, which fails open);
+- the tab-claim pin fails a resume that does not run `Ctx.bind` again against the state it just loaded (reason 2);
+- the lease pin fails a resume that keeps the state it loaded before the lock was released and saves it back over
+  another worker's write (reason 3).
 """
 
 from __future__ import annotations
@@ -79,7 +83,7 @@ class GuardSeam(unittest.TestCase):
     def click(self, ref: str, note: str = "Clicks the control"):
         return self.guard(C + "computer", {"tabId": TAB, "action": "left_click", "ref": ref, "action_summary": note})
 
-    def judge(self, during=None, verdict: str = "allow"):
+    def judge(self, during=None):
         """Stand in for the Haiku check: judge.py runs the claude binary, the one true external here. It stores its
         answer as judge.ask does, and `during` writes to the run state while the answer is being fetched -- what
         another worker on this host does in that window, with the run lock free."""
@@ -90,7 +94,7 @@ class GuardSeam(unittest.TestCase):
                     state = hooks.L.load_state(run_dir)
                     during(state)
                     hooks.L.save_state(run_dir, state)
-            result = {"verdict": verdict, "reason": "it does not send the application", "context_dependent": True}
+            result = {"verdict": "allow", "reason": "it does not send the application", "context_dependent": True}
             hooks.J.store(run_dir, hooks.J.key_for(kind, payload), {"result": result, "payload": payload})
             return result, ""
 
@@ -132,7 +136,23 @@ class TestTheJudgeRound(GuardSeam):
         with self.judge(during=take_the_lease):
             decision = self.click("ref_8")
         self.assertEqual(decision.kind, "allow", decision.reason)
+        # the lease survives trivially if this call saved nothing at all, so prove the call wrote: the allowed click
+        # records the ref (set_last_click), which is what makes the round save and what a stale save would undo
+        self.assertIn("ref_8", self.state()["tabs"][str(TAB)].get("clicked", []))
         self.assertEqual(self.state().get("signin_hosts", {}).get(HOST, {}).get("holder"), "200")
+
+    def test_a_judge_round_re_checks_the_tab_claim(self):
+        # reason 2: Ctx.bind runs again against the state the round just loaded, so a worker whose tab was claimed
+        # while the Haiku check was being asked is denied. A resume has already passed bind and would not look again.
+        def claim_the_tab(state: dict) -> None:
+            state["tabs"][str(TAB)]["agent_id"] = "A2"
+
+        with self.judge(during=claim_the_tab):
+            decision = self.click("ref_8")
+        self.assertEqual(decision.kind, "deny", decision.reason)
+        self.assertIn("Use only your own tab", decision.reason)
+        # without this the test says nothing: a call denied before it ever asked would pass the assertions above
+        self.assertEqual(len(self.log_events("judge")), 1, "the claim is re-checked after the check, not only before")
 
     def test_a_judge_round_keeps_what_the_call_already_recorded(self):
         # the fill of item 1 is what the final and Apply refusals read on the next call: a round that comes back from

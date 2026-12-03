@@ -2015,6 +2015,8 @@ def guard(inp: dict) -> Decision:
                     L.save_state(run_dir, state)
         return allow()
     if not tool.startswith(PREFIX):
+        # the matcher's backstop, not a live path: hooks.json sends `guard` only the Chrome tools and Read, Edit,
+        # Write, Bash and Agent, and each of those returned above. A no-decision here, never an allow, in case it does
         return NO_DECISION
     short = tool[len(PREFIX) :]
 
