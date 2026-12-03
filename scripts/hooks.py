@@ -170,11 +170,17 @@ def call_tab(ti: dict) -> Any:
     return next((i["tabId"] for i in [ti, *inputs] if isinstance(i, dict) and i.get("tabId") is not None), None)
 
 
-def crash_reason(exc: Exception) -> str:
-    return (
-        f"ohmyjob: the guard could not check this call ({type(exc).__name__}), so it is blocked. Give each field "
-        "its documented type: tabId a number, ref a string, actions a list of objects."
+# The PreToolUse commands, the two where exit 2 still stops the call.
+PRE_TOOL_USE_COMMANDS = ("guard", "handback")
+
+
+def crash_reason(command: str, exc: Exception) -> str:
+    next_step = (
+        "Call SubagentHandback again with only the corrected JSON object as the message."
+        if command == "handback"
+        else "Give each field its documented type: tabId a number, ref a string, actions a list of objects."
     )
+    return f"ohmyjob: the {command} could not check this call ({type(exc).__name__}), so it is blocked. {next_step}"
 
 
 def emit(command: str, decision: Optional[Decision]) -> NoReturn:
@@ -206,7 +212,7 @@ def emit(command: str, decision: Optional[Decision]) -> NoReturn:
             L.log(L.current_run_dir(), "crash", error=f"{command}: no decision")
     except Exception:
         pass  # the denial matters, the log line does not
-    if command not in ("guard", "handback"):  # the PreToolUse commands, the two where exit 2 still stops the call
+    if command not in PRE_TOOL_USE_COMMANDS:
         sys.exit(0)  # a PostToolUse or Stop hook cannot help by blocking: the call already ran
     sys.stderr.write(f"ohmyjob: the {command} hook reached no decision on this call, so it is blocked.\n")
     sys.exit(2)
@@ -2063,7 +2069,7 @@ def guard(inp: dict) -> None:
                     tab = ctx.my_tab()
                     folder_for_error = tab and state.get("tabs", {}).get(L.tab_key(tab), {}).get("folder")
                 except Exception as exc:  # a bug or an odd input: a denial like any other, so the watchdog counts it
-                    reason = crash_reason(exc)
+                    reason = crash_reason("guard", exc)
                     L.log(run_dir, "crash", error=ascii(exc)[:200], tool=short, agent_id=agent_id)
                 if ctx.dirty and reason is None and pending is None:
                     L.save_state(run_dir, state)
@@ -2491,18 +2497,19 @@ def find_workspace(inp: dict) -> Optional[Path]:
 
 
 def main() -> None:
-    """A guard that crashes anywhere blocks the call: exit 1 is not certain to block it, exit 2 is."""
+    """A PreToolUse hook that crashes anywhere blocks the call: exit 1 is not certain to block it, exit 2 is."""
     try:
         run_hook()
     except Exception as exc:  # never BaseException: SystemExit carries the decision
-        if sys.argv[1:2] != ["guard"]:
+        command = sys.argv[1] if len(sys.argv) > 1 else ""
+        if command not in PRE_TOOL_USE_COMMANDS:
             raise
         try:
             if L is not None:
                 L.log(L.current_run_dir(), "crash", error=ascii(exc)[:200])
         except Exception:
             pass  # the denial matters, the log line does not
-        sys.stderr.write(crash_reason(exc) + "\n")
+        sys.stderr.write(crash_reason(command, exc) + "\n")
         sys.exit(2)
 
 

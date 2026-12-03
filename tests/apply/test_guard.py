@@ -549,6 +549,38 @@ class TestTrackerStop(Base):
         self.assertIn("Needs-Attention: 2", summary)
         self.assertTrue((self.root / "Needs-Attention" / folder / "job.md").exists())
 
+    def test_a_crash_in_the_handback_blocks_it_instead_of_exiting_1(self):
+        """`handback` has no `onFailure: block` in hooks.json, so the exit 2 of `main()` is the only net."""
+        self.aa_json("start")
+        (folder, tab, _b), _second = self.assign(101, 102)
+        self.assertAllowed(
+            self.guard(C + "navigate", {"tabId": tab, "url": "https://www.linkedin.com/jobs/view/1"}, W, "F1")
+        )
+        path = self.run_dir() / "state.json"
+        state = json.loads(path.read_text())
+        for entry in state["tabs"].values():
+            if entry.get("role") == "job" and entry.get("agent_id") == "F1":
+                entry["folder"] = "not-a-job-folder"
+        path.write_text(json.dumps(state))
+        report = {
+            "folder": folder,
+            "tab": tab,
+            "status": "blocked",
+            "where": "job page",
+            "final_button": "",
+            "url": "https://www.linkedin.com/jobs/view/1",
+            "filled": [],
+            "uploaded": None,
+            "drafted": [],
+            "open": [],
+            "declarations": [],
+            "blocker": "ACCOUNT_WALL: the site wants an account",
+        }
+        proc = self.handback(json.dumps(report), agent_id="F1")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("could not check this call", proc.stderr)
+
 
 class TestQuestionsFile(Base):
     def test_waiting_questions_live_in_the_state_folder(self):
