@@ -701,8 +701,9 @@ def check_google_click(ctx: Ctx, tab: Any, ref: str, item: dict) -> None:
     role = item.get("role") or ""
     if L.GOOGLE_CHALLENGE_RE.search(ctx.url(tab) or ""):
         raise Deny("Google asks for a password, a code or a check. Stop with status 'blocked'.")
-    refs = ctx.page(tab).refs
-    inside = ctx.page(tab).subtree_names(ref)
+    page = ctx.page(tab)
+    refs = page.refs
+    inside = page.subtree_names(ref)
     if any(L.EMAIL_RE.search(n) for n in inside):
         # the account entry: the link that holds the email address, or the email text itself
         if ctx.counter(tab, "google_clicks") >= 1:
