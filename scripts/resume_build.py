@@ -168,15 +168,6 @@ def web_url(value, field="address") -> str:
     )
 
 
-def link(value, field="address") -> str:
-    """A web address as a LaTeX hyperlink (empty when there is none), shown without its scheme."""
-    target = web_url(value, field)
-    if not target:
-        return ""
-    shown = re.sub(r"^https?://", "", _clean(value).replace(" ", ""), flags=re.I)
-    return r"\href{" + target + "}{" + plain(shown) + "}"
-
-
 def cvitems(bullets) -> str:
     """The `cvitems` list for a cventry description (empty without bullets)."""
     items = [tex(b) for b in (bullets or []) if _clean(b)]

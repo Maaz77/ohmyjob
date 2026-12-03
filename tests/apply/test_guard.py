@@ -672,7 +672,7 @@ class TestBadConfig(Base):
             config.write_text(good)
 
 
-class TestRunReport(unittest.TestCase):
+class TestCostReport(unittest.TestCase):
     def test_cost_per_unit_of_work_and_an_unknown_model(self):
         import collections
 
@@ -689,15 +689,17 @@ class TestRunReport(unittest.TestCase):
         )
         self.assertAlmostEqual(aa_lib.usage_cost(tokens, "claude-haiku-5-5"), 0.10 + 0.125 + 0.01 + 0.50)
         self.assertIsNone(aa_lib.usage_cost(tokens, "gpt-x"))
-        report = aa_lib.run_report(
-            None,
-            None,
-            {"ohmyjob:application-worker": 2},
-            {
-                ("ohmyjob:application-worker", "claude-haiku-5-5"): tokens,
-                ("Haiku check", "haiku"): tokens,
-                ("other", "gpt-x"): tokens,
-            },
+        report = aa_lib.format_report(
+            aa_lib.run_costs(
+                None,
+                None,
+                {"ohmyjob:application-worker": 2},
+                {
+                    ("ohmyjob:application-worker", "claude-haiku-5-5"): tokens,
+                    ("Haiku check", "haiku"): tokens,
+                    ("other", "gpt-x"): tokens,
+                },
+            )
         )
         self.assertIn("Run cost ≈ $1.47 ", report)  # two haiku rows, the unknown model adds nothing
         self.assertIn("applications    2 jobs", report)
@@ -2441,7 +2443,7 @@ class TestClickGuardHoles(Base):
         self.read('button [ref_7] type="submit"\n generic "Submit application" [ref_8]\n', mode="all")
         self.read('button [ref_7] type="submit"\n', mode="interactive")
         S.snapshot_refs(self.run_dir(), 101)
-        self.assertEqual(S.final_controls(S.load(self.run_dir(), 101), False), ["Submit application"])
+        self.assertEqual([n for n, _ in S.final_items(S.load(self.run_dir(), 101), False)], ["Submit application"])
         self.edit_tab(acted=True)
         result = {"status": "parked", "final_button": "", "open": [], "filled": ["x"], "uploaded": None}
         self.assertEqual(L.check_result(self.run_dir(), self.state(), {"tab": 101}, result)[0], "PASS")

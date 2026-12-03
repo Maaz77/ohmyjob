@@ -91,12 +91,12 @@ class TestReaders(unittest.TestCase):
                 "line": 'button "Submit application"',
             }
         }
-        self.assertEqual(S.final_controls(S.Snapshot("", refs), False), ["Submit application"])
+        self.assertEqual([n for n, _ in S.final_items(S.Snapshot("", refs), False)], ["Submit application"])
         # a nameless button has no child lines to read, so with no text it takes `inside` kept from an "all" read
         nameless = {
             "ref_2": {"role": "button", "name": "", "attrs": {}, "line": "button", "inside": "Submit application"}
         }
-        self.assertEqual(S.final_controls(S.Snapshot("", nameless), False), ["Submit application"])
+        self.assertEqual([n for n, _ in S.final_items(S.Snapshot("", nameless), False)], ["Submit application"])
 
     def test_subtree_names_of_a_missing_ref_is_empty(self):
         self.assertEqual(S.Snapshot('button "Go" [ref_1]\n').subtree_names("ref_2"), [])

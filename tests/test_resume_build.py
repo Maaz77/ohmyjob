@@ -77,11 +77,13 @@ def test_render_never_passes_yaml_text_as_commands(env):
     assert src.count("\\input") == 0
 
 
-def test_link_filter_is_url_safe():
-    assert rb.link("") == ""
-    out = rb.link("https://example.com/a_b}\\x%20#readme?a=1&b=2")
-    assert out.startswith(r"\href{https://example.com/a\_b%7D%5Cx\%20\#readme?a=1\&b=2}{") and "}\\x" not in out
-    assert rb.link("example.com/r") == r"\href{https://example.com/r}{example.com/r}"
+def test_web_url_is_url_safe():
+    assert rb.web_url("") == ""
+    assert (
+        rb.web_url("https://example.com/a_b}\\x%20#readme?a=1&b=2")
+        == r"https://example.com/a\_b%7D%5Cx\%20\#readme?a=1\&b=2"
+    )
+    assert rb.web_url("example.com/r") == "https://example.com/r"
     assert rb.web_url("http://example.com/~me") == r"http://example.com/\string~me"
     assert rb.web_url("example.com:8080/x") == "https://example.com:8080/x"
 
