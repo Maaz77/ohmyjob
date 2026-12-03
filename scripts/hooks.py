@@ -1938,6 +1938,7 @@ def record_foreign(short: str, ti: dict, text: str) -> None:
 def snapshot(inp: dict) -> None:
     tool = str(inp.get("tool_name") or "")
     agent_type = inp.get("agent_type") if isinstance(inp.get("agent_type"), str) else None
+    agent_id = inp.get("agent_id")
     if not tool.startswith(PREFIX) or agent_type in W.PREP_AGENTS:
         sys.exit(0)
     short = tool[len(PREFIX):]
