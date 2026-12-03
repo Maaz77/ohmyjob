@@ -672,7 +672,7 @@ class TestBadConfig(Base):
             config.write_text(good)
 
 
-class TestRunReport(unittest.TestCase):
+class TestCostReport(unittest.TestCase):
     def test_cost_per_unit_of_work_and_an_unknown_model(self):
         import collections
 
