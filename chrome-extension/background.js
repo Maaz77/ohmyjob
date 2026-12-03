@@ -47,7 +47,7 @@ async function makeGroups(href, tab) {
   let plan;
   try {
     plan = JSON.parse(decodeURIComponent(href.slice(href.indexOf(GROUPS) + GROUPS.length)));
-  } catch (e) {
+  } catch {
     return 0;
   }
   let moved = 0;
@@ -62,7 +62,7 @@ async function makeGroups(href, tab) {
         if (found.length && t.groupId === found[0].id) moved += 1; // in its group already (the page loaded twice)
         // only a job tab of this run: same window and still in this run's group
         else if (t.windowId === tab.windowId && t.groupId === tab.groupId && t.id !== tab.id) tabIds.push(id);
-      } catch (e) {
+      } catch {
         // the tab is closed
       }
     }
@@ -79,7 +79,7 @@ async function makeGroups(href, tab) {
       }
       await chrome.tabGroups.update(groupId, { title, color: COLORS[title], collapsed: false });
       moved += tabIds.length;
-    } catch (e) {
+    } catch {
       // a tab closed in the meantime: the other title still gets its group
     }
   }
@@ -109,7 +109,7 @@ function isMarker(href) {
   try {
     const url = new URL(href);
     return url.origin === "https://www.linkedin.com" && /^\/(feed\/?|robots\.txt)$/.test(url.pathname) && url.hash === MARKER;
-  } catch (e) {
+  } catch {
     return false;
   }
 }
@@ -121,7 +121,7 @@ async function groupRequest(msg, tab, marker) {
   let url;
   try {
     url = new URL(msg.href);
-  } catch (e) {
+  } catch {
     return false;
   }
   if (url.origin !== "https://www.linkedin.com" || url.pathname !== "/robots.txt") return false;
@@ -137,7 +137,7 @@ async function groupRequest(msg, tab, marker) {
 async function injectBridge(tabId) {
   try {
     await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["bridge.js"] });
-  } catch (e) {
+  } catch {
     // a tab that cannot be scripted
   }
 }
@@ -157,7 +157,7 @@ async function adoptTabs(tab) {
         // message then reaches whichever copy is live.
         await injectBridge(t.id);
         chrome.tabs.sendMessage(t.id, { type: "aa-recheck" }).catch(() => {});
-      } catch (e) {
+      } catch {
         // the tab is closed, or it cannot be grouped
       }
     }
@@ -188,7 +188,7 @@ async function check(msg, tab) {
         await chrome.tabs.group({ groupId: opener.groupId, tabIds: [tab.id] });
         groupId = opener.groupId;
       }
-    } catch (e) {
+    } catch {
       // the opener tab is closed, or the tab cannot be grouped
     }
   }

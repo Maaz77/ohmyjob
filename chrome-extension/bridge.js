@@ -202,7 +202,7 @@
     if (el.hasAttribute("tabindex") || el.hasAttribute("onclick")) return true;
     try {
       return getComputedStyle(el).cursor === "pointer";
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -254,7 +254,7 @@
     let url;
     try {
       url = new URL(raw, base || location.href);
-    } catch (e) {
+    } catch {
       return null;
     }
     // read_page reads no frame at all, a frame of the same site included
@@ -276,7 +276,7 @@
     if (!frameSizes) return;
     try {
       frameSizes.observe(frame);
-    } catch (e) {
+    } catch {
       // a frame that cannot be observed: its src is still read on every pass
     }
   }
@@ -288,7 +288,7 @@
     let here = null;
     try {
       here = frame.contentWindow.location.href;  // throws for a frame of another site
-    } catch (e) {
+    } catch {
       here = null;
     }
     return usableFrameUrl(here) || usableFrameUrl(frame.getAttribute("src")) || deferredFrameUrl(frame)
@@ -325,7 +325,7 @@
     let doc = null;
     try {
       doc = frame.contentDocument;  // null for a frame of another site
-    } catch (e) {
+    } catch {
       return null;
     }
     if (!doc) return null;
@@ -362,7 +362,7 @@
     for (const frame of document.querySelectorAll("iframe, frame")) {
       try {
         if (frame.contentWindow) frame.contentWindow.postMessage({ aaFrameAsk: 1 }, "*");
-      } catch (e) {
+      } catch {
         // a frame that cannot be reached
       }
     }
@@ -376,7 +376,7 @@
       try {
         parent.postMessage({ aaFrame: location.href }, "*");
         parent.postMessage({ aaGoogle: googleBox() }, "*");  // null when this document has no Google control
-      } catch (e) {
+      } catch {
         // a parent that cannot be reached: the src attribute is all the page above gets
       }
     };
@@ -428,7 +428,7 @@
     if (!link) return false;
     try {
       return STORE_HOSTS.has(new URL(link.getAttribute("href"), location.href).hostname);
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -562,7 +562,7 @@
       let background = "";
       try {
         background = getComputedStyle(el).backgroundImage || "";
-      } catch (e) {
+      } catch {
         background = "";
       }
       // the host googleusercontent.com serves user pictures, not the Google logo; and the address of an app's icon
@@ -1198,7 +1198,7 @@
           leaveRun();  // not in a run group, and no retry left
         }
       });
-    } catch (e) {
+    } catch {
       // the extension was reloaded or is not available
     }
   }
