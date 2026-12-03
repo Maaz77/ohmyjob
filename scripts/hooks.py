@@ -1648,7 +1648,6 @@ def check_progress(
     state: dict,
     short: str,
     ti: dict,
-    text: str,
     page_saved: bool,
     run_dir: Path,
     agent_id: Optional[str],
@@ -1782,12 +1781,6 @@ def watchdog_locked_deny(run_dir: Path, agent_id: Optional[str], reason: str) ->
 # The master runs the `ohmyjob dream` commands and starts one worker per ATS key. A worker is bound to its group the
 # way a brief is claimed: the first Read of a bundle path of a spawned, unclaimed group claims that group for this
 # agent id. Nothing is taken from the text of the transcript, so no model can choose another group's note.
-
-
-def dream_run_dir() -> Optional[Path]:
-    import dream
-
-    return dream.run_dir()
 
 
 def dream_group(agent_id: Optional[str], *, bundle: Optional[Path] = None) -> Optional[tuple[Path, str, dict]]:
@@ -2312,7 +2305,7 @@ def snapshot(inp: dict) -> Decision:
                 wjob["last_call_at"] = time.time()
                 wd = wjob.setdefault("watchdog", L.init_watchdog())
                 limits = L.worker_limits()
-                if check_progress(state, short, ti, text, page_saved, run_dir, snap_agent, inp.get("tool_response")):
+                if check_progress(state, short, ti, page_saved, run_dir, snap_agent, inp.get("tool_response")):
                     record_progress(wd)
                 else:
                     record_stall(wd, limits, wjob)

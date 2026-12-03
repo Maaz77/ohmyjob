@@ -415,7 +415,7 @@ class TestUsageHelpers(unittest.TestCase):
         self.assertEqual(records[W]["usage"]["calls"], 1)
 
     def test_the_report_is_built_on_the_same_records(self):
-        report = L.run_report(self.session, "m1", {W: 3})
+        report = L.format_report(L.run_costs(self.session, "m1", {W: 3}))
         self.assertRegex(report, r"Run cost ≈ \$0\.00")
         self.assertRegex(report, r"applications\s+3 jobs\s+\$0\.000\s+\$0\.000 per application")
         self.assertIn("overhead", report)

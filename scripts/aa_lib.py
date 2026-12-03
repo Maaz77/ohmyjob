@@ -79,7 +79,6 @@ _LIMITS_DEFAULTS = {
     "call_budget": 150,  # Chrome and Read calls in one worker
     "idle_minutes": 6,  # a worker with no call for this long loses its slot
 }
-LIMITS_FILE = "Worker_Limits.json"
 
 
 def _agent_max_turns() -> int:
@@ -716,13 +715,6 @@ def format_report(costs: dict) -> str:
     )
 
 
-def run_report(
-    transcript: Optional[str], master_id: Optional[str], counts: Optional[dict] = None, extra: Optional[dict] = None
-) -> str:
-    """The cost report of one run as text (see run_costs)."""
-    return format_report(run_costs(transcript, master_id, counts, extra))
-
-
 # The master's text passes through 2 models, and either can drop the report. 'end' saves it here; the Stop hook always
 # shows it in the main session (hooks.py report) and then deletes the file.
 REPORT_FILE = W.REPORT_FILE
@@ -828,16 +820,6 @@ def strip_subsections(body: str, title_re: str) -> str:
     return "\n".join(line for i, line in enumerate(lines) if not drop[i]).strip("\n")
 
 
-def until_rule(body: str) -> str:
-    """Text up to the first horizontal rule line ('---')."""
-    out = []
-    for line in body.splitlines():
-        if line.strip() == "---":
-            break
-        out.append(line)
-    return "\n".join(out).strip("\n")
-
-
 # "- Key: value" and "- **Key:** value" (the closing ** of a bold key comes after the colon)
 OVERVIEW_LINE_RE = re.compile(r"^\s*-\s*\**([^:*]+?)\**\s*:\s*(?:\*\*\s*)?(.*?)\s*$")
 
@@ -903,28 +885,6 @@ def keys_allowed(text: Any) -> bool:
     if not isinstance(text, str) or CONTROL_CHAR_RE.search(text) or not text.strip():
         return False
     return all(k in KEY_NAMES or EDIT_CHORD_RE.fullmatch(k) for k in text.lower().split())
-
-
-def activation_key(text: Any) -> Optional[str]:
-    """The first key of a key action that can press a focused control (Enter, Return, Space in any spelling, Ctrl+M or
-    Ctrl+J), or a control character. For callers that are not ohmyjob agents: they may press other keys."""
-    text = text if isinstance(text, str) else ""
-    if text and not text.strip():
-        return "space"  # a text of blanks is the Space key
-    match = CONTROL_CHAR_RE.search(text)
-    if match:
-        return repr(match.group(0))
-    for key in text.lower().split():
-        plain = re.sub(r"[^a-z0-9]", "", key)
-        if (
-            "enter" in plain
-            or "return" in plain
-            or "space" in plain
-            or re.fullmatch(r"(ctrl|control)[+]?[mj]", plain)
-            or re.fullmatch(r"(ctrl|control)\+[mj]", key)
-        ):
-            return key
-    return None
 
 
 def url_problem(url: str) -> Optional[str]:

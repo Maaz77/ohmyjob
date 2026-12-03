@@ -398,7 +398,7 @@ def search_freehire_jobs(
 
     def fetch_term(term):
         log.info("FREEHIRE_SCRAPE_STARTED | term=%s", term)
-        fetched = item_errors = unusable = 0
+        fetched = unusable = 0
         failed = None
         term_rows = []
         term_metas = []
@@ -411,7 +411,6 @@ def search_freehire_jobs(
                         row = _row(item, country)
                     except Exception as error:  # noqa: BLE001 - one odd result must not cost the rest of the term
                         row = None
-                        item_errors += 1
                         warn(
                             f"term={term!r}: a result ({item.get('public_slug') if isinstance(item, dict) else None}) "
                             f"could not be read: {type(error).__name__}: {error}"

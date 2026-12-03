@@ -35,9 +35,9 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(refs["ref_19"]["role"], "link")
         self.assertTrue(refs["ref_19"]["attrs"]["href"].startswith("https://www.linkedin.com/company/"))
         self.assertNotIn("Viewport", " ".join(r["line"] for r in refs.values()))
-        self.assertEqual(S.final_controls(S.Snapshot(text), filled=False), [])
+        self.assertEqual([n for n, _ in S.final_items(S.Snapshot(text), filled=False)], [])
         self.assertEqual(
-            S.final_controls(S.Snapshot(text), filled=True), ["Easy Apply"]
+            [n for n, _ in S.final_items(S.Snapshot(text), filled=True)], ["Easy Apply"]
         )  # an Apply word is final after a fill
         self.assertEqual(S.page_url(text, 101), "https://www.linkedin.com/jobs/view/1/")
 
@@ -51,7 +51,7 @@ class TestParsers(unittest.TestCase):
         self.assertEqual([refs[r]["name"] for r in ("ref_1", "ref_2", "ref_3")], ["Yes", "Next", "Submit application"])
         self.assertEqual((refs["ref_4"]["name"], refs["ref_4"]["value"]), ("Search jobs", "python"))
         self.assertTrue(L.is_search_field(refs["ref_4"]))
-        self.assertEqual(S.final_controls(S.Snapshot(text), filled=False), ["Submit application"])
+        self.assertEqual([n for n, _ in S.final_items(S.Snapshot(text), filled=False)], ["Submit application"])
         self.assertEqual(S.line_name(text.splitlines()[0]), "Yes")
         self.assertEqual(S.question_labels(text), {"ref_6": "Question"})
         self.assertFalse(L.looks_like_form({"ref_4": refs["ref_4"]}))
@@ -67,7 +67,7 @@ class TestParsers(unittest.TestCase):
         self.assertNotIn("value", refs["ref_7"])  # only text-type names carry a value
         self.assertEqual(refs["ref_6"]["name"], "")  # a mark can end the name
         self.assertTrue(refs["ref_5"]["marker"])
-        self.assertEqual(S.final_controls(S.Snapshot(text), filled=True), [])  # the banner is no control
+        self.assertEqual([n for n, _ in S.final_items(S.Snapshot(text), filled=True)], [])  # the banner is no control
         self.assertFalse(L.looks_like_form({r: refs[r] for r in ("ref_2", "ref_3", "ref_4")}))
         # three ordinary fields whose values hold search words: a form only because the value is split off
         shaped = S.parse_refs(
@@ -89,8 +89,8 @@ class TestParsers(unittest.TestCase):
         self.assertEqual(refs["ref_49"]["name"], "Submit application")
         self.assertEqual(refs["ref_49"]["attrs"]["type"], "submit")
         self.assertEqual(refs["ref_64"]["role"], "combobox")
-        self.assertIn("Submit application", S.final_controls(S.Snapshot(text), filled=False))
-        self.assertIn("Apply now", S.final_controls(S.Snapshot(text), filled=True))
+        self.assertIn("Submit application", [n for n, _ in S.final_items(S.Snapshot(text), filled=False)])
+        self.assertIn("Apply now", [n for n, _ in S.final_items(S.Snapshot(text), filled=True)])
         self.assertEqual(refs["ref_50"]["name"], "")
 
     def test_label_is_the_parent_of_its_box(self):
@@ -98,7 +98,7 @@ class TestParsers(unittest.TestCase):
         refs = S.parse_refs(text)
         self.assertEqual(refs["ref_1"]["name"], "")
         self.assertEqual(refs["ref_3"]["name"], "small")
-        self.assertEqual(S.final_controls(S.Snapshot(text), filled=False), ["Submit order"])
+        self.assertEqual([n for n, _ in S.final_items(S.Snapshot(text), filled=False)], ["Submit order"])
         self.assertIn("Agree to terms and conditions", S.Snapshot(text).context_names("ref_7"))
         self.assertNotIn("Agree to terms and conditions", S.Snapshot(text).context_names("ref_5", span=0))
 
@@ -238,12 +238,6 @@ class TestKeysAndAddresses(unittest.TestCase):
             self.assertTrue(L.keys_allowed(keys), keys)
         for keys in self.ENTER_LIKE + ["", "F5", "alt+Tab", "ctrl+Enter", "a", "ctrl+w", "cmd+q", "Tab\x00", None, 5]:
             self.assertFalse(L.keys_allowed(keys), repr(keys))
-
-    def test_other_callers_may_not_press_anything_that_activates_a_control(self):
-        for keys in self.ENTER_LIKE:
-            self.assertIsNotNone(L.activation_key(keys), repr(keys))
-        for keys in ["Tab", "Escape", "ctrl+f", "F5", "ArrowDown", "cmd+t", "ctrl+a"]:
-            self.assertIsNone(L.activation_key(keys), keys)
 
     def test_navigate_addresses(self):
         for url in [
@@ -386,7 +380,7 @@ class TestConsentIsNoFinalControl(unittest.TestCase):
             L.write_json(L.refs_path(run_dir, 7), S.parse_refs(page))
             result = {"status": "parked", "final_button": "Apply now »", "open": ["x"], "filled": [], "uploaded": None}
             verdict = L.check_result(run_dir, {"tabs": {"7": {"filled": True}}}, {"tab": 7}, result)[0]
-            return verdict, S.final_controls(S.Snapshot(page), True)
+            return verdict, [n for n, _ in S.final_items(S.Snapshot(page), True)]
 
     def test_cookie_panel_button_is_no_final_control(self):
         verdict, controls = self.check(self.PAGE)
@@ -456,7 +450,7 @@ class TestFalseParkGate(unittest.TestCase):
 
     def test_a_nameless_submit_is_a_final_control_under_its_child_name(self):
         S.parse_refs(NAMELESS_SUBMIT)
-        self.assertEqual(S.final_controls(S.Snapshot(NAMELESS_SUBMIT), False), ["Submit application"])
+        self.assertEqual([n for n, _ in S.final_items(S.Snapshot(NAMELESS_SUBMIT), False)], ["Submit application"])
         self.assertEqual(self.check(NAMELESS_SUBMIT, {"acted": True}, final_button="")[0], "PASS")
 
     def test_a_prefilled_easy_apply_with_an_upload_passes(self):
@@ -547,7 +541,10 @@ class TestPickerIsNoFinalControl(unittest.TestCase):
             result = {"status": "parked", "final_button": "", "open": ["x"], "filled": ["Name"], "uploaded": None}
             result.update(report)
             state = {"tabs": {"7": {"filled": True, "acted": True}}}
-            return (L.check_result(run_dir, state, {"tab": 7}, result)[0], S.final_controls(S.Snapshot(page), True))
+            return (
+                L.check_result(run_dir, state, {"tab": 7}, result)[0],
+                [n for n, _ in S.final_items(S.Snapshot(page), True)],
+            )
 
     def test_a_picker_done_is_no_final_control_and_the_park_is_blocked(self):
         verdict, controls = self.check(self.PAGE)

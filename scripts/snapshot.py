@@ -487,11 +487,6 @@ def final_items(page: Snapshot, filled: bool) -> list[tuple[str, dict]]:
     return found
 
 
-def final_controls(page: Snapshot, filled: bool) -> list[str]:
-    """Names of visible final controls (see final_items)."""
-    return [name for name, _item in final_items(page, filled)]
-
-
 def save_page(run_dir: Path, tab: Any, text: str, partial: bool) -> bool:
     """Save a read_page result as the tab's page and refs. False for an error (nothing saved)."""
     page = Snapshot(text)
