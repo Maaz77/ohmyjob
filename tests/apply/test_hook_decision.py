@@ -43,7 +43,7 @@ class TestDreamRulesReturnTheirDecision(unittest.TestCase):
         self.assertEqual(decision.kind, "deny")
         self.assertIn("ohmyjob dream start|next|finish|end", decision.reason)
 
-    def test_a_dream_agents_allowed_read_returns_allow_not_pass(self):
+    def test_a_dream_agents_allowed_read_returns_allow_not_no_decision(self):
         # an ATS note: the read every dream host worker is allowed, claimed group or not
         ti = {"file_path": str(hooks.W.ATS_DIR / "workday.md")}
         decision = hooks.dream_guard({}, "Read", ti, hooks.W.DREAM_WORKER, "dream-2")
@@ -68,7 +68,7 @@ class TestEmit(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(emitted(command, None)[0], 0)
 
-    def test_pass_is_not_allow(self):
+    def test_no_decision_is_not_allow(self):
         code, out, _err = emitted("guard", hooks.NO_DECISION)
         self.assertEqual((code, out), (0, ""), "no decision: the candidate's own permission prompt stays in charge")
         code, out, _err = emitted("guard", hooks.allow())

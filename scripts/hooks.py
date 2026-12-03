@@ -148,7 +148,7 @@ def deny(run_dir: Optional[Path], reason: str, **fields: Any) -> Decision:
 
 
 def output(payload: dict) -> Decision:
-    """Print one JSON object and succeed (a PostToolUse rewrite, the cost report)."""
+    """Print one JSON object and succeed (a PostToolUse rewrite, a blocked stop, the cost report)."""
     return Decision("output", payload=payload)
 
 
