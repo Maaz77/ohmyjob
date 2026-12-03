@@ -63,7 +63,7 @@
   function install(name, value) {
     try {
       Object.defineProperty(window, name, { value, writable: true, configurable: true, enumerable: true });
-    } catch (e) {
+    } catch {
       window[name] = value;
     }
   }
