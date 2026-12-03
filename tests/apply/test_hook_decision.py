@@ -69,7 +69,7 @@ class TestEmit(unittest.TestCase):
                 self.assertEqual(emitted(command, None)[0], 0)
 
     def test_pass_is_not_allow(self):
-        code, out, _err = emitted("guard", hooks.PASS)
+        code, out, _err = emitted("guard", hooks.NO_DECISION)
         self.assertEqual((code, out), (0, ""), "no decision: the candidate's own permission prompt stays in charge")
         code, out, _err = emitted("guard", hooks.allow())
         self.assertEqual(code, 0)
