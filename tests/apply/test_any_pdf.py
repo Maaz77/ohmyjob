@@ -6,15 +6,14 @@ import shutil
 from pathlib import Path
 
 import aa_lib as L
-import test_aa as T
-from test_aa import C, W
+from conftest import Base, C, INDEED_JOB, W
 
 
-class TestAnyPdf(T.Base):
-    jobs = (T.INDEED_JOB,)
+class TestAnyPdf(Base):
+    jobs = (INDEED_JOB,)
 
     def folder(self) -> Path:
-        return self.root / "Applications" / T.INDEED_JOB
+        return self.root / "Applications" / INDEED_JOB
 
     def test_job_pdf_takes_the_newest_pdf_whatever_its_name(self):
         folder = self.folder()

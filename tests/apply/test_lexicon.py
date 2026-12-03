@@ -1,13 +1,10 @@
 """Tests for the word lists (lexicon.py)."""
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-import lexicon as X  # noqa: E402
-import aa_lib as L  # noqa: E402
+import lexicon as X
+import aa_lib as L
 
 
 class TestNorm(unittest.TestCase):

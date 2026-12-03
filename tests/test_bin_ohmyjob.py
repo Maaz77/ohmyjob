@@ -2,7 +2,6 @@
 re-syncs dependencies only for `prep start` and `apply start`."""
 import hashlib
 import json
-import os
 import shutil
 import stat
 import subprocess

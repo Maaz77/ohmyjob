@@ -1,5 +1,8 @@
 """Probe fixture server: same folder on 127.0.0.1:8731 and :8732 (two origins)."""
-import http.server, socketserver, threading, os
+import http.server
+import os
+import socketserver
+import threading
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 

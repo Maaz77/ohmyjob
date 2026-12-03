@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import json
-import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-import aa_lib as L  # noqa: E402
-import lexicon as X  # noqa: E402
-import snapshot as S  # noqa: E402
+import aa_lib as L
+import lexicon as X
+import snapshot as S
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
 
@@ -360,7 +358,7 @@ class TestFalseParkGate(unittest.TestCase):
         self.assertEqual(self.check(page, {"filled": True}, final_button="Submit application")[0], "PASS")
 
     def test_a_nameless_submit_is_a_final_control_under_its_child_name(self):
-        refs = S.parse_refs(NAMELESS_SUBMIT)
+        S.parse_refs(NAMELESS_SUBMIT)
         self.assertEqual(S.final_controls(S.Snapshot(NAMELESS_SUBMIT), False), ["Submit application"])
         self.assertEqual(self.check(NAMELESS_SUBMIT, {"acted": True}, final_button="")[0], "PASS")
 

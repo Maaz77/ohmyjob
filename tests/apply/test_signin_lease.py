@@ -5,17 +5,16 @@ loads its page again. The lease lives in state["signin_hosts"][host] = {holder, 
 """
 from __future__ import annotations
 
-import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-import test_aa as T
-from test_aa import C, W
 
-import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
-import hooks  # noqa: E402
+import aa_lib as L
+import hooks
+import shutil
+from conftest import Base, C, W
 
 hooks.load_modules()  # hooks.py imports its modules when it runs as a hook; these tests call its functions directly
 
@@ -29,7 +28,7 @@ class TestLeaseRules(unittest.TestCase):
         self.run_dir.mkdir(parents=True)
 
     def tearDown(self):
-        T.shutil.rmtree(self.run_dir.parent, ignore_errors=True)
+        shutil.rmtree(self.run_dir.parent, ignore_errors=True)
 
     def ctx(self, tab: int, agent: str, **lease):
         state = {
@@ -126,7 +125,7 @@ class TestGoogleTag(unittest.TestCase):
         self.assertNotIn("google_count", state["tabs"]["150"])
 
 
-class TestLeaseInTheRun(T.Base):
+class TestLeaseInTheRun(Base):
     """The lease in a real run: the second worker is denied, and the denial is no fault of its own (4.7)."""
 
     def sign_in_run(self) -> tuple[str, int, str, int]:

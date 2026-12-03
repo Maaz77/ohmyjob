@@ -15,15 +15,14 @@ import sys
 import threading
 from pathlib import Path
 
+import liveness as LV
 import pytest
+from conftest import Env
+from liveness import Reply, Verdict
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
-sys.path.insert(0, str(SCRIPTS))
 PAGES = REPO / "tests" / "fixtures" / "liveness"
-
-import liveness as LV  # noqa: E402
-from liveness import Reply, Verdict  # noqa: E402
 
 LI = "https://www.linkedin.com/jobs/view/4399000001"
 LI_FINAL = "https://www.linkedin.com/jobs/view/operations-analyst-at-lumenfield-logistics-4399000001"
@@ -442,10 +441,7 @@ OPEN_EMPLOYER = {"status": 200, "page": "lever_open_palantir.html"}
 @pytest.fixture
 def prep(workspace, tmp_path):
     """Two jobs of the fixture workspace at Found, a tracker, and both resume PDFs the screening needs."""
-    sys.path.insert(0, str(REPO / "tests"))
-    import test_pj
-
-    env = test_pj.Env(workspace, tmp_path)
+    env = Env(workspace, tmp_path)
     env.folder(LUMEN, "Lumenfield Logistics", "Operations Analyst")
     env.row(LUMEN, "Lumenfield Logistics", "Operations Analyst", "Found")
     env.folder(QUILLON, "Quillon Systems", "Project Coordinator", url=QUILLON_JOB)

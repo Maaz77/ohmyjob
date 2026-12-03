@@ -12,12 +12,11 @@ import sys
 from pathlib import Path
 
 import pytest
+import tracker as T
+from conftest import Env
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-
-import tracker as T  # noqa: E402
 
 SENIOR, LOOKING, DEAL = "Seniority / experience level", "What I'm looking for", "Dealbreakers"
 NOTE = "Consulting role at a big advisory firm, mostly client travel, outside the logistics focus of the candidate."
@@ -403,8 +402,6 @@ def test_hint_ignores_junk_and_never_fails_without_a_tracker(r):
 
 
 def test_prep_end_prints_the_hint_once_and_survives_a_broken_retro(workspace, tmp_path):
-    from test_pj import Env
-
     e = Env(workspace, tmp_path)  # a prep workspace with usable resumes and an empty tracker
     r = R(workspace, create=False)
     for n in range(9):

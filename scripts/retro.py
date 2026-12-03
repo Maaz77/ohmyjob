@@ -100,7 +100,7 @@ def wordings(text: str) -> dict[str, str]:
     out = {}
     for label, (i, j) in found.items():
         first = pattern(label).match(lines[i].rstrip("\r\n")).group(2)
-        out[label] = " ".join(p for p in [first.strip(), *[l.strip() for l in lines[i + 1:j]]] if p)
+        out[label] = " ".join(p for p in [first.strip(), *[ln.strip() for ln in lines[i + 1:j]]] if p)
     return out
 
 
@@ -191,7 +191,7 @@ def need_session() -> tuple[dict, dict]:
 
 def reason_of(notes: object) -> str:
     """The screener's reason (the last line of the Notes cell): one line, no control characters, capped."""
-    lines = [l for l in str(notes or "").splitlines() if l.strip()]
+    lines = [ln for ln in str(notes or "").splitlines() if ln.strip()]
     return re.sub(r"[\x00-\x1f\x7f]", " ", " ".join((lines[-1] if lines else "").split()))[:NOTE_CAP]
 
 
@@ -331,7 +331,7 @@ def cmd_propose(args: argparse.Namespace) -> None:
     results = []
     for item in data:
         item = item if isinstance(item, dict) else {}
-        field = next((l for l in LABELS if l.casefold() == str(item.get("field") or "").strip().casefold()), None)
+        field = next((ln for ln in LABELS if ln.casefold() == str(item.get("field") or "").strip().casefold()), None)
         new, evidence = item.get("new"), item.get("evidence")
         if field is None:
             why = f"field must be one of: {'; '.join(LABELS)}"
@@ -405,7 +405,7 @@ def cmd_refuse(args: argparse.Namespace) -> None:
 def cmd_end(args: argparse.Namespace) -> None:
     state, session = need_session()
     props = session["proposals"]
-    by = lambda status: [f"{k} ({p['field']})" for k, p in props.items() if p["status"] == status]  # noqa: E731
+    by = lambda status: [f"{k} ({p['field']})" for k, p in props.items() if p["status"] == status]  # noqa: E731  (a small local helper, a def would only be longer)
     last = state.get("last") or {}
     print("Retro finished.")
     print("Accepted: " + (", ".join(by("accepted")) or "none"))

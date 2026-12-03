@@ -7,16 +7,16 @@ learning from. Nothing in a trace may hold a filled value, a drafted answer, an 
 from __future__ import annotations
 
 import json
-import time
 import unittest
 from pathlib import Path
 
-import test_aa as T
-from test_aa import C, M, W
 
-import aa_lib as L  # noqa: E402  (test_aa puts scripts/ on the path)
-import snapshot as S  # noqa: E402
-import ledger  # noqa: E402
+import aa_lib as L
+import snapshot as S
+import ledger
+import shutil
+import tempfile
+from conftest import Base, C, FIXTURE, M, REPO, W
 
 
 class TestBlockerCodes(unittest.TestCase):
@@ -41,7 +41,7 @@ class TestBlockerCodes(unittest.TestCase):
 
     def test_the_worker_file_lists_every_code_a_worker_can_report(self):
         # GOOGLE_MISSED is a relabel the ledger makes, and TIMEOUT is only kept for the lines of older runs
-        text = (T.REPO / "agents" / "application-worker.md").read_text(encoding="utf-8")
+        text = (REPO / "agents" / "application-worker.md").read_text(encoding="utf-8")
         for code in L.BLOCKER_CODES:
             if code in ("GOOGLE_MISSED", "TIMEOUT", "FILL_REVIEW"):  # FILL_REVIEW: the fills gate of 'finish'
                 continue
@@ -156,7 +156,7 @@ class TestRedaction(unittest.TestCase):
         self.assertEqual(out, 'textbox "[req] Phone = <value>" [ref_3]\nradio "Q / Yes" [ref_4]')
 
     def test_a_profile_header_value_never_reaches_a_trace(self):
-        profile = T.FIXTURE / "Profile.md"
+        profile = FIXTURE / "Profile.md"
         name = next((line.split(":", 1)[1].strip() for line in profile.read_text(encoding="utf-8").splitlines()
                      if line.strip().lower().startswith("- name:")), None)
         self.assertTrue(name, "the fixture Profile.md has a '- Name:' line")
@@ -179,7 +179,7 @@ class TestRedaction(unittest.TestCase):
         self.assertEqual(ledger.page_tail("button 'Upload from Google Drive'"), "")
 
 
-class TestLedgerInTheRun(T.Base):
+class TestLedgerInTheRun(Base):
     """A whole run: 'end' writes the ledger before the run folder goes, and a trace for the blocked job."""
 
     def test_end_writes_the_ledger_and_a_trace(self):
@@ -227,7 +227,7 @@ class TestLedgerInTheRun(T.Base):
         self.assertIn("RUN FOLDER DELETED", out)
 
 
-class TestAccountWallRelabel(T.Base):
+class TestAccountWallRelabel(Base):
     """4.9: an ACCOUNT_WALL on a page that had a Google button and no sign-in step becomes GOOGLE_MISSED."""
 
     def test_the_relabel(self):
@@ -252,7 +252,7 @@ class TestUsageHelpers(unittest.TestCase):
     """agent_usage and the transcript helpers that the ledger needs."""
 
     def setUp(self):
-        self.dir = Path(T.tempfile.mkdtemp(prefix="usage_"))
+        self.dir = Path(tempfile.mkdtemp(prefix="usage_"))
         session = self.dir / "sess.jsonl"
         session.write_text("", encoding="utf-8")
         subagents = self.dir / "sess" / "subagents"
@@ -271,7 +271,7 @@ class TestUsageHelpers(unittest.TestCase):
         self.session = str(session)
 
     def tearDown(self):
-        T.shutil.rmtree(self.dir, ignore_errors=True)
+        shutil.rmtree(self.dir, ignore_errors=True)
 
     def test_one_record_per_agent_with_the_largest_usage_of_each_call(self):
         records = {rec["agent_type"]: rec for rec in L.agent_usage(self.session, "m1")}
@@ -304,10 +304,10 @@ class TestSigninInfo(unittest.TestCase):
     """What the ledger says about a job's Google sign-in, read from guard.log (spec 4.8)."""
 
     def setUp(self):
-        self.run_dir = Path(T.tempfile.mkdtemp(prefix="signin_"))
+        self.run_dir = Path(tempfile.mkdtemp(prefix="signin_"))
 
     def tearDown(self):
-        T.shutil.rmtree(self.run_dir, ignore_errors=True)
+        shutil.rmtree(self.run_dir, ignore_errors=True)
 
     def log(self, *events: dict) -> None:
         with open(self.run_dir / "guard.log", "a", encoding="utf-8") as handle:
@@ -353,14 +353,14 @@ class TestDreamHint(unittest.TestCase):
     """'end' suggests a dream once enough new traces are waiting."""
 
     def setUp(self):
-        self.dir = Path(T.tempfile.mkdtemp(prefix="hint_"))
+        self.dir = Path(tempfile.mkdtemp(prefix="hint_"))
         self.orig = (ledger.LEDGER_PATH, ledger.DREAM_STATE)
         ledger.LEDGER_PATH = self.dir / "ledger.jsonl"
         ledger.DREAM_STATE = self.dir / "state.json"
 
     def tearDown(self):
         ledger.LEDGER_PATH, ledger.DREAM_STATE = self.orig
-        T.shutil.rmtree(self.dir, ignore_errors=True)
+        shutil.rmtree(self.dir, ignore_errors=True)
 
     def write(self, count: int) -> None:
         ledger.LEDGER_PATH.write_text("".join(json.dumps({"bin": "wall"}) + "\n" for _ in range(count)), encoding="utf-8")
@@ -390,7 +390,7 @@ class TestWallSeenAndJobModel(unittest.TestCase):
 
     def run_with_last_page(self, tab_state):
         import aa
-        run_dir = Path(T.tempfile.mkdtemp(prefix="wall_"))
+        run_dir = Path(tempfile.mkdtemp(prefix="wall_"))
         page = 'textbox "Email" [ref_1] type="text"\nbutton "Continue" [ref_2]\n'  # the step after the code page
         L.write_text(S.snapshot_path(run_dir, 7), page)
         L.write_json(L.refs_path(run_dir, 7), S.parse_refs(page))
@@ -424,7 +424,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestModelAndFillsInTheLedger(T.Base):
+class TestModelAndFillsInTheLedger(Base):
     def test_model_handover_and_fills_check_without_values(self):
         self.aa_json("start")
         self.master_setup()

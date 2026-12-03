@@ -396,8 +396,8 @@ def compact_page(text: str, mode: str, cut_options: bool = True) -> str:
             out.extend(lines[i:block_end])
         else:
             kept = options[:MAX_OPTIONS] + [o for o in options[MAX_OPTIONS:] if "(selected)" in o]
-            parent = next((REF_IN_LINE_RE.search(l).group(1) for l in reversed(out)
-                           if _indent(l) < level and REF_IN_LINE_RE.search(l)), None)
+            parent = next((REF_IN_LINE_RE.search(ln).group(1) for ln in reversed(out)
+                           if _indent(ln) < level and REF_IN_LINE_RE.search(ln)), None)
             where = f"read_page with ref_id={parent}" if parent else "read_page with the ref_id of the field"
             out.extend(kept)
             out.append(f"{' ' * level}… {len(options) - len(kept)} more options: fill the field with form_input "
@@ -408,9 +408,9 @@ def compact_page(text: str, mode: str, cut_options: bool = True) -> str:
     if len(body) > cap:
         cut = body.rfind("\n", 0, cap)
         cut = cut if cut > 0 else cap
-        below = [l for l in body[cut:].split("\n") if l.strip() and REF_IN_LINE_RE.search(l)]
-        top = min((_indent(l) for l in below), default=0)
-        outline = [l.strip() for l in below if _indent(l) == top]
+        below = [ln for ln in body[cut:].split("\n") if ln.strip() and REF_IN_LINE_RE.search(ln)]
+        top = min((_indent(ln) for ln in below), default=0)
+        outline = [ln.strip() for ln in below if _indent(ln) == top]
         more = f"\n... and {len(outline) - 60} more" if len(outline) > 60 else ""
         body = (body[:cut] + f"\n[AA: the page is cut here, at {cut} of {len(body)} characters. Below the cut are the "
                 "elements listed here: use their refs directly, or read one of them with read_page and its ref_id"

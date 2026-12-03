@@ -206,7 +206,7 @@ def render(pool: Pool) -> str:
             out.extend([f"## {HEADINGS[key]}", "", *body, ""])
 
     section("summary", [p for text in pool.intro for p in (text, "")][:-1])
-    blocks = lambda sec, head: [  # noqa: E731
+    blocks = lambda sec, head: [  # noqa: E731  (a small local helper, a def would only be longer)
         x for e in pool.sections[sec].values()
         for x in (f"### {line(*[e.get(f, '') for f in head])}", *[f"- {b}" for b in e["bullets"]], "")][:-1]
     section("experience", blocks("experience", ("role", "company", "location", "dates")))
@@ -244,7 +244,7 @@ def pdf_text(path: Path) -> str:
         text = "\n".join((page.extract_text() or "") for page in PdfReader(str(path)).pages)
     except Exception as exc:  # noqa: BLE001  (a damaged PDF is still listed, only without text)
         return f"(the text of this PDF could not be read: {type(exc).__name__}: {exc})\n"
-    text = "\n".join(l.strip() for l in text.splitlines() if l.strip())
+    text = "\n".join(ln.strip() for ln in text.splitlines() if ln.strip())
     return (text[:PDF_TEXT_CAP] or "(this PDF holds no extractable text)") + "\n"
 
 
@@ -287,7 +287,7 @@ _H1 = re.compile(r"^#\s+(.*?)\s*$")
 def replace_section(profile: str, draft: str) -> str:
     """Profile.md with its `# Resume` section (up to the next level-1 heading) replaced by the draft."""
     lines = profile.splitlines()
-    start = next((i for i, l in enumerate(lines) if (m := _H1.match(l)) and m.group(1).strip().lower() == "resume"), None)
+    start = next((i for i, ln in enumerate(lines) if (m := _H1.match(ln)) and m.group(1).strip().lower() == "resume"), None)
     new = draft.strip("\n").splitlines()
     if start is None:
         return "\n".join(lines).rstrip("\n") + ("\n\n" if lines else "") + "\n".join(new) + "\n"
@@ -308,7 +308,7 @@ def apply() -> str:
         raise MasterError(f"{W.PROFILE} not found. Run /ohmyjob:setup") from None
     except (OSError, UnicodeDecodeError) as exc:
         raise MasterError(f"{draft} or {W.PROFILE} cannot be read as UTF-8 text ({type(exc).__name__})") from None
-    heads = [i for i, l in enumerate(text.splitlines()) if _H1.match(l)]
+    heads = [i for i, ln in enumerate(text.splitlines()) if _H1.match(ln)]
     if heads != [0] or _H1.match(text.splitlines()[0]).group(1).strip().lower() != "resume":
         raise MasterError(f"{draft} must start with `# Resume` and hold no other level-1 heading (use ## and ###)")
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")

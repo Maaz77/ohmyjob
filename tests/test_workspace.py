@@ -204,7 +204,7 @@ def test_the_template_is_plain_json_with_every_field_the_mock_values_and_the_mar
     assert W.validate_config(template) == expected  # the mock template loads as it is
     assert W.has_template_marker(TEMPLATES / "ohmyjob.json")
     edited = "\n".join(line for line in text.splitlines() if W.TEMPLATE_MARKER not in line)
-    assert not W.TEMPLATE_MARKER in edited and W.validate_config(json.loads(edited)) == expected
+    assert W.TEMPLATE_MARKER not in edited and W.validate_config(json.loads(edited)) == expected
 
 
 def test_only_the_template_key_is_accepted_and_comments_are_refused(tmp_path):

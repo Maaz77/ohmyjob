@@ -7,13 +7,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from job_key import job_key
+from tracker import Tracker
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-
-from job_key import job_key  # noqa: E402
-from tracker import Tracker  # noqa: E402
-
 OTHER_URL = "https://jobs.example.com/careers/opening?id=42&utm_source=x"
 
 
@@ -165,7 +162,7 @@ def test_folder_without_a_leading_id_is_ignored(workspace):
 
 
 def test_duplicate_rows_are_left_untouched_and_exit_1(workspace):
-    t = make(workspace, [(url(1015), "Pending Review"), (url(1015), "Pending Review")])
+    make(workspace, [(url(1015), "Pending Review"), (url(1015), "Pending Review")])
     folder(workspace, "Pending-Review", 1015)
     r = run(workspace, "--apply")
     assert r.returncode == 1 and "ambiguous-row" in r.stdout

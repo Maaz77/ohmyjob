@@ -530,7 +530,6 @@ def build_jobs(text: str) -> int:
     exactly one *.yaml, and the PDF with the same stem is built next to it. One line per entry; exit 1 when one of
     them failed."""
     import aa_lib as L
-    from tracker import Tracker, TrackerError
 
     matched, skipped = L.match_folders(text)
     lines = [f"FAIL {item['job']} - {item['reason']}" for item in skipped]

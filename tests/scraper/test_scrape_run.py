@@ -3,54 +3,15 @@ import json
 import subprocess
 from datetime import date, timedelta
 
-import jobspy
-import pandas as pd
 import pytest
-from jobspy.model import JobPost
 
 import aa_lib as L
+import freehire_source
 import scrape
 import workspace as W
 from job_key import job_key, strip_tracking
-from tracker import Tracker, TrackerError
-
-
-def frame(*posts, errors=None):
-    """A DataFrame like scrape_jobs returns: JobPost.model_dump() rows, columns in JobPost field order."""
-    df = pd.DataFrame([JobPost(**p).model_dump() for p in posts], columns=list(JobPost.model_fields))
-    df.attrs = {"errors": errors or {}, "warnings": {}}
-    return df
-
-
-def post(title="Operations Analyst", company="Acme GmbH", url="https://www.linkedin.com/jobs/view/111", **more):
-    base = dict(title=title, company=company, job_url=url, description="Do the work.\nBring SQL.",
-                location={"city": "Berlin", "country": "germany"}, job_type=["fulltime"], date_posted="2026-11-02")
-    base.update(more)
-    return base
-
-
-@pytest.fixture
-def setup(workspace, monkeypatch):
-    Tracker.create(workspace / "Job_Tracker.xlsx")
-    calls = []
-    boards = {}
-
-    def fake(**kwargs):
-        calls.append(kwargs)
-        out = boards.get(kwargs["site_name"][0], frame())
-        return out(kwargs) if callable(out) else out
-
-    monkeypatch.setattr(jobspy, "scrape_jobs", fake)
-
-    def configure(**search):
-        raw = json.loads((workspace / "ohmyjob.json").read_text(encoding="utf-8"))
-        raw["search"].update(dict(exclude_companies=[], exclude_seniority_level=[], filter_title_terms=[],
-                                  search_query=["Operations Analyst"]))
-        raw["search"].update(search)
-        (workspace / "ohmyjob.json").write_text(json.dumps(raw), encoding="utf-8")
-        return W.load_config(workspace)["search"]
-
-    return workspace, boards, calls, configure
+from tracker import Tracker
+from conftest import frame, post
 
 
 def rows(root):
@@ -402,8 +363,6 @@ def test_unexpected_errors_are_one_fatal_line(workspace, capsys, monkeypatch):
 
 # --------------------------------------------------------------------------- freehire as a source
 
-import freehire_source  # noqa: E402
-
 
 def fh_item(n=1, **more):
     base = {"public_slug": f"slug-{n}", "source": "greenhouse", "url": f"https://boards.example.org/acme/jobs/{n}?utm_source=freehire.me",
@@ -461,7 +420,7 @@ def test_uk_sponsor_only_drives_the_collection_parameter(setup, freehire):
 
 def test_freehire_seniority_label_feeds_exclude_seniority_level(setup, freehire):
     root, boards, calls, configure = setup
-    level = lambda label: {"employment_type": "full_time", "seniority": label}  # noqa: E731
+    level = lambda label: {"employment_type": "full_time", "seniority": label}  # noqa: E731  (a small local helper, a def would only be longer)
     freehire.items = [fh_item(1, company="A", enrichment=level("lead")), fh_item(2, company="B", enrichment=level("senior")),
                       fh_item(3, company="C", enrichment=level(None)), fh_item(4, company="D", enrichment=level("c_level"))]
     scrape.run(root, configure(sources=["freehire"], exclude_seniority_level=["lead", "c_level"]))
@@ -696,7 +655,9 @@ def test_throttle_warning_needs_more_than_half_and_at_least_three(setup, capsys)
 
     def run(empty, filled):
         urls = iter(range(1, 100))
-        mk = lambda d: post(url=f"https://www.linkedin.com/jobs/view/{next(urls)}", description=d)
+        def mk(d):
+            return post(url=f"https://www.linkedin.com/jobs/view/{next(urls)}", description=d)
+
         boards["linkedin"] = frame(*[mk(None) for _ in range(empty)], *[mk("Do it.") for _ in range(filled)])
         scrape.run(root, configure(sources=["linkedin"], title_filter="off"), dry_run=True)
         return capsys.readouterr().out
@@ -726,7 +687,7 @@ def test_freehire_rows_in_an_unlisted_language_are_dropped_and_counted(setup, fr
     root, boards, calls, configure = setup
     with open(root / "Profile.md", "a", encoding="utf-8") as f:
         f.write("\n# Languages\n\n- English: fluent.\n- Deutsch: basic, A2.\n")
-    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731
+    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731  (a small local helper, a def would only be longer)
     freehire.items = [fh_item(1, company="A", enrichment=lang("fr")), fh_item(2, company="B", enrichment=lang("de")),
                       fh_item(3, company="C", enrichment=lang("")), fh_item(4, company="D", enrichment=lang("en-GB"))]
     scrape.run(root, configure(sources=["freehire"]))
@@ -745,7 +706,7 @@ def test_an_unknown_language_name_turns_the_filter_off_with_a_warning(setup, fre
     root, boards, calls, configure = setup
     with open(root / "Profile.md", "a", encoding="utf-8") as f:
         f.write("\n# Languages\n\n- Klingon: native.\n- English: C1.\n")
-    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731
+    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731  (a small local helper, a def would only be longer)
     freehire.items = [fh_item(1, company="A", enrichment=lang("fa")), fh_item(2, company="B", enrichment=lang("fr"))]
     scrape.run(root, configure(sources=["freehire"]))
     assert len(rows(root)) == 2
@@ -757,7 +718,7 @@ def test_a_norwegian_profile_keeps_nb_rows(setup, freehire):
     root, boards, calls, configure = setup
     with open(root / "Profile.md", "a", encoding="utf-8") as f:
         f.write("\n# Languages\n\n- Norwegian: native.\n")
-    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731
+    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731  (a small local helper, a def would only be longer)
     freehire.items = [fh_item(1, company="A", enrichment=lang("nb")), fh_item(2, company="B", enrichment=lang("fr"))]
     scrape.run(root, configure(sources=["freehire"]))
     assert [r["Company"] for r in rows(root)] == ["A"]

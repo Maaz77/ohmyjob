@@ -14,191 +14,29 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
+from conftest import (
+    AA,
+    ATS,
+    BLOCKER,
+    Base,
+    C,
+    FAKE_JUDGE,
+    INDEED_JOB,
+    LINKEDIN_JOB,
+    M,
+    MARKER_FEED,
+    MARKER_ROBOTS,
+    ON,
+    PROMPT_RE,
+    W,
+    make_project,
+    sample,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-FIXTURE = REPO / "tests" / "fixtures" / "workspace"
-SAMPLES = Path(__file__).resolve().parent / "samples"
-FAKE_JUDGE = Path(__file__).resolve().parent / "fake_judge.py"
-AA = SCRIPTS / "aa.py"
-HOOKS = SCRIPTS / "hooks.py"
-ATS = REPO / "ats"
-C = "mcp__claude-in-chrome__"
-W = "ohmyjob:application-worker"
-M = "ohmyjob:application-master"
-PROMPT_RE = re.compile(r"^folder=(\S+) tab=(\d+) brief=(.+)$")
-MARKER_FEED = "https://www.linkedin.com/feed/#aa-popups-as-tabs"
-MARKER_ROBOTS = "https://www.linkedin.com/robots.txt#aa-popups-as-tabs"
-VERSION = json.loads((REPO / "chrome-extension" / "manifest.json").read_text())["version"]
-ON = f"[AA on {VERSION}]"
-LINKEDIN_JOB = "4399000001_Lumenfield-Logistics_Operations-Analyst"
-INDEED_JOB = "969845171025937_Quillon-Systems_Project-Coordinator"
-BLOCKER = "questions for the candidate"
-
-
-def sample(name: str) -> str:
-    return (SAMPLES / name).read_text(encoding="utf-8")
-
-
-def make_project(jobs: tuple = (LINKEDIN_JOB, INDEED_JOB)) -> Path:
-    """A workspace from the fixture: the given jobs at "Resume Built" with a tailored yaml and pdf each, and a tracker."""
-    from tracker import Tracker  # noqa: E402
-
-    root = Path(tempfile.mkdtemp(prefix="aa_test_")) / "workspace"
-    shutil.copytree(FIXTURE, root)
-    for name in ("Pending-Review", "Needs-Attention", "Submitted"):
-        (root / name).mkdir()
-    tracker = Tracker.create(root / "Job_Tracker.xlsx")
-    for folder in sorted(p.name for p in (root / "Applications").iterdir()):
-        if folder not in jobs:
-            shutil.rmtree(root / "Applications" / folder)
-            continue
-        job_dir = root / "Applications" / folder
-        _id, company, role = folder.split("_")
-        stem = f"Alex_{company}_{role}"  # long on purpose: a worker's UPLOAD_HANG makes it short (retry-plan)
-        shutil.copy2(root / "Default_Resume_Files" / "Operations-Analyst.yaml", job_dir / f"{stem}.yaml")
-        (job_dir / f"{stem}.pdf").write_bytes(b"%PDF-1.4\n% test resume\n")
-        md = (job_dir / "job.md").read_text(encoding="utf-8")
-        url = re.search(r"Job URL:\**\s*(\S+)", md).group(1)
-        tracker.add_row({"Job URL": url, "Status": "Resume Built", "Company": company.replace("-", " "),
-                         "Job Title": folder.split("_")[2].replace("-", " "), "Location": "Berlin, Germany"})
-    tracker.save()
-    return root
-
-
-class Base(unittest.TestCase):
-    root: Path
-    jobs: tuple = (LINKEDIN_JOB, INDEED_JOB)
-
-    @classmethod
-    def setUpClass(cls):
-        cls.root = make_project(cls.jobs)
-        cls.judge_log = cls.root.parent / "fake_judge.log"
-        cls.env = {**os.environ, "OHMYJOB_WORKSPACE": str(cls.root), "AA_STAGGER": "0",
-                   "AA_JUDGE_CMD": f"{sys.executable} {FAKE_JUDGE}", "AA_FAKE_JUDGE": str(cls.judge_log)}
-        cls.env.pop("CLAUDE_PROJECT_DIR", None)
-        cls.env.pop("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", None)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.root.parent, ignore_errors=True)
-
-    def run_aa(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(AA), *args], capture_output=True, text=True, env=self.env, cwd=self.root)
-
-    def aa(self, *args: str) -> str:
-        proc = self.run_aa(*args)
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        return proc.stdout.strip()
-
-    def aa_json(self, *args: str) -> dict:
-        return json.loads(self.aa(*args))
-
-    def judge_calls(self) -> list[dict]:
-        if not self.judge_log.exists():
-            return []
-        return [json.loads(line) for line in self.judge_log.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-    def assign(self, *tabs: int) -> list[tuple[str, int, str]]:
-        """Run assign and next; return (folder, tab, brief path) for each worker."""
-        self.assertEqual(self.aa_json("assign", "--tabs", ",".join(str(t) for t in tabs))["queued"], len(tabs))
-        workers = self.aa_json("next")["workers"]
-        out = []
-        for w in workers:
-            self.assertTrue(w["description"].startswith("Apply: "), w)
-            match = PROMPT_RE.match(w["prompt"])
-            self.assertIsNotNone(match, w["prompt"])
-            out.append((match.group(1), int(match.group(2)), match.group(3)))
-        return out
-
-    def hook(self, command: str, payload: dict, env: dict | None = None) -> subprocess.CompletedProcess:
-        payload = {"session_id": "s1", "cwd": str(self.root), **payload}
-        return subprocess.run([sys.executable, str(HOOKS), command], input=json.dumps(payload), capture_output=True,
-                              text=True, env=env or self.env, cwd=self.root)
-
-    def guard(self, tool: str, tool_input: dict, agent_type: str | None = None, agent_id: str | None = None):
-        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input}
-        if agent_type:
-            payload["agent_type"] = agent_type
-        if agent_id:
-            payload["agent_id"] = agent_id
-        return self.hook("guard", payload)
-
-    def click(self, tab: int, ref: str, agent: str, note: str = "Clicks the control"):
-        return self.guard(C + "computer", {"tabId": tab, "action": "left_click", "ref": ref, "action_summary": note}, W, agent)
-
-    def assertDenied(self, proc, text: str = ""):
-        self.assertEqual(proc.returncode, 2, f"expected deny, got {proc.returncode}: {proc.stdout} {proc.stderr}")
-        if text:
-            self.assertIn(text.lower(), proc.stderr.lower())
-
-    def assertAllowed(self, proc):
-        self.assertEqual(proc.returncode, 0, f"expected allow, got {proc.returncode}: {proc.stderr}")
-
-    def assertExplicitAllow(self, proc):
-        """The decision of a validated call of an ohmyjob application agent: permissionDecision allow."""
-        self.assertAllowed(proc)
-        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "allow", proc.stdout)
-
-    def assertNoDecision(self, proc):
-        self.assertEqual((proc.returncode, proc.stdout.strip()), (0, ""), proc.stdout + proc.stderr)
-
-    def run_dir(self) -> Path:
-        base = self.root / ".ohmyjob" / "run" / "apply"
-        return base / (base / "CURRENT").read_text().strip()
-
-    def state(self) -> dict:
-        return json.loads((self.run_dir() / "state.json").read_text())
-
-    def post(self, tool: str, tool_input: dict, text: str, agent_type: str, agent_id: str):
-        proc = self.hook("snapshot", {
-            "hook_event_name": "PostToolUse", "tool_name": C + tool, "tool_input": tool_input,
-            "tool_response": [{"type": "text", "text": text}], "agent_type": agent_type, "agent_id": agent_id,
-        })
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        return proc
-
-    def page(self, tab: int, name: str, agent_id: str = "A1"):
-        self.post("read_page", {"tabId": tab, "filter": "interactive"}, sample(name), W, agent_id)
-
-    def handback(self, message: str, agent_id: str = "A1") -> subprocess.CompletedProcess:
-        return self.hook("handback", {"hook_event_name": "PreToolUse", "tool_name": "SubagentHandback",
-                                      "tool_input": {"message": message}, "agent_type": W, "agent_id": agent_id})
-
-    def clear_watchdog(self) -> None:
-        """Drop the progress watchdog counters of every job (a test that repeats one denied call on purpose)."""
-        path = self.run_dir() / "state.json"
-        state = json.loads(path.read_text())
-        for job in state["jobs"].values():
-            job.pop("watchdog", None)
-            job.pop("stopped_by", None)
-        path.write_text(json.dumps(state))
-
-    def set_job(self, folder: str, **fields) -> None:
-        """Change a job entry in state.json (test set-up only)."""
-        path = self.run_dir() / "state.json"
-        state = json.loads(path.read_text())
-        state["jobs"][folder].update(fields)
-        path.write_text(json.dumps(state))
-
-    def master_setup(self, marker: str = MARKER_FEED) -> str:
-        """Master steps: tab group, blank first tab 49, the marker page of 'start', preflight."""
-        self.assertExplicitAllow(self.guard(C + "tabs_context_mcp", {"createIfEmpty": True}, M, "M1"))
-        self.post("tabs_context_mcp", {"createIfEmpty": True},
-                  '{"availableTabs":[{"tabId":49,"title":"New Tab","url":"chrome://newtab/"}],"tabGroupId":7}\n', M, "M1")
-        self.assertExplicitAllow(self.guard(C + "navigate", {"tabId": 49, "url": marker}, M, "M1"))
-        self.post("tabs_context_mcp", {},
-                  '{"availableTabs":[{"tabId":49,"title":"' + ON + ' Feed | LinkedIn","url":"' + marker + '"}],'
-                  '"tabGroupId":7}\n', M, "M1")
-        line = self.aa("preflight", "--tab", "49")
-        self.assertTrue(line.startswith("OK"), line)
-        return line
-
-
 class TestFlow(Base):
     def test_full_flow(self):
         start = self.aa_json("start")
@@ -410,7 +248,7 @@ class TestFlow(Base):
         self.assertIn("ticked or accepted by the worker (check it): I agree to the privacy notice", md)
         self.assertTrue((self.root / "Needs-Attention" / folder2).is_dir())
 
-        from tracker import Tracker  # noqa: E402
+        from tracker import Tracker
 
         rows = Tracker(self.root / "Job_Tracker.xlsx").rows_for_key(folder.split("_")[0])
         self.assertEqual(len(rows), 1)
@@ -551,7 +389,6 @@ class TestRetry(Base):
 
 
 def L_compact(text: str) -> str:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import aa_lib
 
     return aa_lib.compact_page(text, "interactive")
@@ -563,8 +400,7 @@ class TestContinue(Base):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        sys.path.insert(0, str(SCRIPTS))
-        from tracker import Tracker  # noqa: E402
+        from tracker import Tracker
 
         tracker = Tracker(cls.root / "Job_Tracker.xlsx")
         cls.folders = []
@@ -673,7 +509,7 @@ class TestContinue(Base):
         cleanup = self.aa_json("cleanup-plan")
         self.assertEqual((cleanup["close"], cleanup["keep"]), ([49], [701]))
 
-        from tracker import Tracker  # noqa: E402
+        from tracker import Tracker
 
         tracker = Tracker(self.root / "Job_Tracker.xlsx")
         self.assertEqual(tracker.rows_for_key(first.split("_")[0])[0]["Status"], "Pending Review")
@@ -756,8 +592,7 @@ class TestMatchTabs(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        sys.path.insert(0, str(SCRIPTS))
-        import aa  # noqa: E402
+        import aa
 
         cls.match = staticmethod(aa.match_tabs)
 
@@ -945,9 +780,9 @@ class TestQuestions(Base):
         self.assertEqual(self.aa_json("questions")["questions"], [])
 
     def test_question_details(self):
-        import aa_lib  # noqa: E402
+        import aa_lib
 
-        rep = lambda **f: self.report("x", 1, **f)  # noqa: E731
+        rep = lambda **f: self.report("x", 1, **f)  # noqa: E731  (a small local helper, a def would only be longer)
         # questions decide the status; a long or multi-line question is refused; null means none
         ok = rep(status="parked", blocker=None, questions=["Phone Device Type"])
         self.assertEqual(aa_lib.validate_result(ok, "x", 1), [])
@@ -960,7 +795,7 @@ class TestQuestions(Base):
         self.assertTrue(aa_lib.validate_result(rep(blocker="Questions for the candidate."), "x", 1))  # but no questions listed
         # C# is not C++ (an answered "Years of C++ experience?" does not answer it), and a question without "?" gets a ":"
         env = self.env
-        run = lambda *a: json.loads(subprocess.run([sys.executable, str(AA), *a],  # noqa: E731
+        run = lambda *a: json.loads(subprocess.run([sys.executable, str(AA), *a],  # noqa: E731  (a small local helper, a def would only be longer)
                                                    capture_output=True, text=True, env=env, cwd=self.root).stdout)
 
         def add(questions: list, job: str) -> None:
@@ -1594,7 +1429,6 @@ class TestChildTextName(Base):
                 self.assertRefused(tab, "submit button")
 
     def test_the_check_is_told_where_a_child_text_name_came_from(self):
-        sys.path.insert(0, str(SCRIPTS))
         import judge
         payload = {"name": "Next", "role": "button", "icon": True}
         guessed = judge.build_prompt("click", payload)
@@ -1676,7 +1510,6 @@ class TestChildTextName(Base):
         self.assertChecked(tab)
 
     def test_a_denial_inside_a_batch_is_in_the_job_s_trace(self):
-        sys.path.insert(0, str(SCRIPTS))
         import ledger
         tab = self.start_filled()
         self.read(tab, self.flat("Submit application", ' type="button"'))
@@ -1786,7 +1619,7 @@ class TestIconButton(Base):
         self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": "https://careers.example.com/apply"}, W, "A1"))
         self.icon_page(tab, 'button "[icon] Sign in with Google (blocked)" [ref_1] type="button"\n'
                             'button "[icon] Continue with Google" [ref_2] type="submit"\n')
-        log = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8")  # noqa: E731
+        log = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8")  # noqa: E731  (a small local helper, a def would only be longer)
         self.assertDenied(self.click(tab, "ref_1", "A1"), "Haiku check blocked")
         self.assertNotIn("careers.example.com", self.state().get("signin_hosts", {}))
         self.assertNotIn("lease-take", log())
@@ -1956,7 +1789,7 @@ class TestConsentDialog(Base):
         state["tabs"][str(tab)]["sticky"] = True   # what `assign --continue` writes for every job it queues
         state["jobs"][folder]["url"] = url
         path.write_text(json.dumps(state))
-        judged = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8").count('"event": "judge"')  # noqa: E731
+        judged = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8").count('"event": "judge"')  # noqa: E731  (a small local helper, a def would only be longer)
         # no navigate: a tab adopted in continue mode is the one the candidate left open, and the worker is told not
         # to navigate it. `on_navigate` therefore never runs, and only the test in check_click_name clears sticky.
         self.post("read_page", {"tabId": tab, "filter": "interactive"}, sample("himalayas_consent_dialog.txt"), W, "A1")
@@ -2111,7 +1944,7 @@ class TestFinishErrorsAndCleanup(Base):
         self.assertEqual((self.root / "Applications" / folder / "job.md").read_text(), before)
         self.assertTrue((self.root / "Needs-Attention" / folder2 / "job.md").exists())
 
-        from tracker import Tracker  # noqa: E402
+        from tracker import Tracker
 
         tracker = Tracker(self.root / "Job_Tracker.xlsx")
         self.assertEqual(tracker.rows_for_key(folder.split("_")[0])[0]["Status"], "Resume Built")

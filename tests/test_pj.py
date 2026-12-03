@@ -6,6 +6,7 @@ a fake (PJ_COMPILE_CMD), or a fake resume_build module put first on the path (th
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import re
@@ -16,168 +17,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import COORD, FAKE_RESUME_BUILD, MASTER, MATCH, OPS, QUILLON_KEY, SCREEN, job_md, make_pdf
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-
-FAKE_COMPILE = '''import os, sys
-from pathlib import Path
-pdf, yaml_file = sys.argv[1], sys.argv[2]
-pages = int(os.environ.get("FAKE_PAGES", "1"))
-Path(pdf).write_bytes(b"%PDF-1.4 fake")
-print(f"Done: {pdf}, the document is {pages} pages")
-'''
-
-# Stands in for WS-A's resume_build: the same names, no LaTeX.
-FAKE_RESUME_BUILD = '''import json, os, re
-from pathlib import Path
-BULLET_BUDGET = 125
-SKILLS_BUDGET = 120
-def rendered_len(text):
-    return len(" ".join(re.sub(r"\\*\\*", "", str(text)).replace("\\\\", "").split()))
-def build(role_yaml, out_pdf, *, max_pages=None, paper=None):
-    Path(os.environ["FAKE_BUILD_LOG"]).write_text(json.dumps([str(role_yaml), str(out_pdf), max_pages, paper]))
-    if os.environ.get("FAKE_BUILD_RAISE"):
-        import subprocess
-        raise subprocess.TimeoutExpired("lualatex", 180)
-    pages = int(os.environ.get("FAKE_PAGES", "1"))
-    if max_pages and pages > max_pages:
-        return "OVERFLOW", pages, ""
-    Path(out_pdf).write_bytes(b"%PDF fake")
-    return "OK", pages, ""
-'''
-
-OPS, COORD = "Operations-Analyst.pdf", "Project-Coordinator.pdf"
-OP_KEY, QUILLON_KEY = "4399000001", "969845171025937"
 
 
-def job_md(url: str, company: str, title: str, location: str = "Berlin, Germany", score: str = "", resume: str = "",
-           bold: bool = False) -> str:
-    def line(k: str, v: str) -> str:
-        return f"- **{k}:** {v}" if bold else f"- {k}: {v}"
-
-    return "\n".join([
-        "# Job Discovery & Scoring", "", "## 1. Overview",
-        line("Job Title", title), line("Company", company), line("Job URL", url), line("Source", "linkedin"),
-        line("Date Found", "2026-10-20 09:00"), line("Location", location), line("Match Score", score),
-        line("Matched Resume", resume), "", "## 2. Job Description", "",
-        "We need someone who builds weekly reports in SQL and Power BI.", "",
-        "## 3. Match Reasoning and Discussions", "", "### Why Matched?", "", "### Gaps?", ""])
-
-
-def make_pdf(text: str, pages: int = 1) -> bytes:
-    """A PDF of `pages` pages whose text pypdf can read back (no LaTeX)."""
-    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
-    kids = " ".join(f"{5 + i} 0 R" for i in range(pages))
-    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode(),
-            b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
-    objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 4 0 R >> >> >>"] * pages
-    out, offsets = b"%PDF-1.4\n", []
-    for i, body in enumerate(objs, 1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
-    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
-    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
-
-
-class Env:
-    def __init__(self, root: Path, tmp: Path):
-        self.root, self.tmp = root, tmp
-        for name in (OPS, COORD):
-            (root / "Default_Resume_Files" / name).write_bytes(make_pdf("Resume"))
-        shutil.rmtree(root / "Applications")
-        (root / "Applications").mkdir()
-        import tracker as T
-
-        T.create(root / "Job_Tracker.xlsx")
-        fake = tmp / "fake_compile.py"
-        fake.write_text(FAKE_COMPILE, encoding="utf-8")
-        self.fakedir = tmp / "fakebuild"
-        self.fakedir.mkdir()
-        (self.fakedir / "resume_build.py").write_text(FAKE_RESUME_BUILD, encoding="utf-8")
-        self.env = {**os.environ, "OHMYJOB_WORKSPACE": str(root), "PYTHONPATH": f"{self.fakedir}{os.pathsep}{SCRIPTS}",
-                    "PJ_COMPILE_CMD": f"{sys.executable} {fake}", "FAKE_BUILD_LOG": str(tmp / "build.log")}
-        self.env.pop("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", None)
-        self.env.pop("CLAUDE_PROJECT_DIR", None)
-
-    def folder(self, job_id: str, company: str, title: str, url: str | None = None, **kw) -> Path:
-        url = url or f"https://www.linkedin.com/jobs/view/{job_id}"
-        path = self.root / "Applications" / f"{job_id}_{company.replace(' ', '-')}_{title.replace(' ', '-')}"
-        path.mkdir()
-        (path / "job.md").write_text(job_md(url, company, title, **kw), encoding="utf-8")
-        return path
-
-    def row(self, job_id: str, company: str, title: str, status: str, url: str | None = None) -> None:
-        import tracker as T
-
-        t = T.Tracker(self.root / "Job_Tracker.xlsx")
-        t.add_row({"Job URL": url or f"https://www.linkedin.com/jobs/view/{job_id}", "Company": company,
-                   "Job Title": title, "Status": status})
-        t.save()
-
-    def rows(self) -> dict:
-        import tracker as T
-
-        return {r["_key"]: r for r in T.Tracker(self.root / "Job_Tracker.xlsx").rows()}
-
-    def run(self, code: str, *args: str, env: dict | None = None, stdin: str = "") -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-c", code, *args], input=stdin, capture_output=True, text=True,
-                              env=env or self.env, cwd=self.root)
-
-    def pj(self, *args: str, env: dict | None = None) -> str:
-        proc = self.run("import sys, pj; pj.main(sys.argv[1:])", *args, env=env)
-        assert proc.stderr == "", proc.stderr
-        return proc.stdout.strip()
-
-    def hook(self, command: str, payload: dict, env: dict | None = None) -> subprocess.CompletedProcess:
-        payload = {"session_id": "s1", "cwd": str(self.root), **payload}
-        return subprocess.run([sys.executable, str(SCRIPTS / "pj_hooks.py"), command], input=json.dumps(payload),
-                              capture_output=True, text=True, env=env or self.env, cwd=self.root)
-
-    def guard(self, agent: str, agent_id: str, tool: str, ti: dict) -> subprocess.CompletedProcess:
-        return self.hook("guard", {"agent_type": agent, "agent_id": agent_id, "tool_name": tool, "tool_input": ti})
-
-    def bind(self, agent: str, agent_id: str, brief: str) -> None:
-        proc = self.guard(agent, agent_id, "Read", {"file_path": brief})
-        assert proc.returncode == 0, proc.stderr
-
-    def report(self, agent: str, agent_id: str, obj: dict, how: str = "handback") -> subprocess.CompletedProcess:
-        if how == "handback":
-            return self.hook("handback", {"agent_type": agent, "agent_id": agent_id, "tool_name": "SubagentHandback",
-                                          "tool_input": {"message": json.dumps(obj)}})
-        text = "Here is my report:\n" + json.dumps(obj) if obj else None
-        return self.hook("capture", {"agent_type": agent, "agent_id": agent_id, "hook_event_name": "SubagentStop",
-                                     "last_assistant_message": text})
-
-    def workers(self, out: str) -> list[tuple[str, str]]:
-        return [re.match(r"^job=(\d+) brief=(.+)$", w["prompt"]).groups() for w in json.loads(out)["workers"]]
-
-    def run_dir(self) -> Path:
-        base = self.root / ".ohmyjob" / "run" / "prep"
-        return base / (base / "CURRENT").read_text().strip()
-
-    def edit_state(self, fn) -> None:
-        path = self.run_dir() / "state.json"
-        state = json.loads(path.read_text())
-        fn(state)
-        path.write_text(json.dumps(state))
-
-
-@pytest.fixture
-def pe(workspace, tmp_path):
-    return Env(workspace, tmp_path)
-
-
-SCREEN = "ohmyjob:screen-worker"
 BUILDER = "ohmyjob:resume-worker"
-MASTER = "ohmyjob:prep-master"
 LOW = {"junk": False, "agency": False, "score": 4, "dealbreaker": None, "matched_resume": None, "why": [], "gaps": [], "note": "Low fit"}
-MATCH = {"junk": False, "agency": False, "dealbreaker": None, "matched_resume": OPS, "why": ["SQL and Power BI reporting"],
-         "gaps": ["- Fewer years than asked"], "note": ""}
 ALLOW = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}
 
 
@@ -198,7 +45,7 @@ def test_job_from_another_board_pairs_and_gets_its_build_command(pe):
     jobs = dict(pe.workers(pe.pj("assign-build")))
     assert list(jobs) == [key]
     pe.bind(BUILDER, "r1", jobs[key])
-    build = lambda k: pe.guard(BUILDER, "r1", "Bash", {"command": f"ohmyjob prep build {k}"})  # noqa: E731
+    build = lambda k: pe.guard(BUILDER, "r1", "Bash", {"command": f"ohmyjob prep build {k}"})  # noqa: E731  (a small local helper, a def would only be longer)
     ok = build(key)
     assert ok.returncode == 0 and json.loads(ok.stdout) == ALLOW
     assert build("1005").returncode == 2
@@ -280,7 +127,7 @@ def test_next_prints_a_dropped_worker_again(pe):
 
 
 def test_master_may_start_only_its_workers(pe):
-    spawn = lambda t: pe.guard(MASTER, "m", "Agent", {"subagent_type": t, "prompt": "job=1 brief=x"}).returncode  # noqa: E731
+    spawn = lambda t: pe.guard(MASTER, "m", "Agent", {"subagent_type": t, "prompt": "job=1 brief=x"}).returncode  # noqa: E731  (a small local helper, a def would only be longer)
     assert spawn(SCREEN) == 0 and spawn(BUILDER) == 0
     assert spawn("ohmyjob:application-worker") == 2
     assert spawn("general-purpose") == 2
@@ -288,7 +135,7 @@ def test_master_may_start_only_its_workers(pe):
 
 
 def test_master_commands_are_anchored(pe):
-    guard = lambda cmd: pe.guard(MASTER, "m", "Bash", {"command": cmd})  # noqa: E731
+    guard = lambda cmd: pe.guard(MASTER, "m", "Bash", {"command": cmd})  # noqa: E731  (a small local helper, a def would only be longer)
     for cmd in ("ohmyjob prep record", "ohmyjob prep next", "ohmyjob prep assign-build --max 10"):
         proc = guard(cmd)
         assert proc.returncode == 0 and json.loads(proc.stdout) == ALLOW
@@ -471,7 +318,7 @@ def test_full_run(pe):
     assert "exactly 1 page" in Path(jobs["1001"]).read_text()
     for job in jobs:
         pe.bind(BUILDER, f"r{job}", jobs[job])
-    g = lambda agent_id, tool, ti: pe.guard(BUILDER, agent_id, tool, ti).returncode  # noqa: E731
+    g = lambda agent_id, tool, ti: pe.guard(BUILDER, agent_id, tool, ti).returncode  # noqa: E731  (a small local helper, a def would only be longer)
     assert g("r1001", "Edit", {"file_path": str(yaml_a)}) == 0
     assert g("r1001", "Edit", {"file_path": str(a / "job.md")}) == 2
     assert g("r1001", "Bash", {"command": "ohmyjob prep build 1001"}) == 0
@@ -684,8 +531,6 @@ def test_a_cv_yaml_runs_through_check_yaml_without_an_introduction():
 
 
 def test_stale_tracker_is_a_stop_not_an_overwrite(pe):
-    import tracker as T
-
     for job_id, company in [("1001", "Acme"), ("1002", "Beta")]:
         pe.folder(job_id, company, "Analyst")
         pe.row(job_id, company, "Analyst", "Found")
@@ -784,8 +629,6 @@ def test_no_build_report_leaves_matched(pe):
 
 
 # --------------------------------------------------------------------------- pure functions
-
-import importlib
 
 
 @pytest.fixture
@@ -948,8 +791,8 @@ def test_paths_must_be_absolute_and_inside_the_job(pe):
     pe.bind(BUILDER, "r1", brief)
     folder = next((pe.root / "Applications").glob("1001_*"))
     yaml_path = next(folder.glob("*.yaml"))
-    read = lambda p: pe.guard(BUILDER, "r1", "Read", {"file_path": p}).returncode  # noqa: E731
-    edit = lambda p: pe.guard(BUILDER, "r1", "Edit", {"file_path": p}).returncode  # noqa: E731
+    read = lambda p: pe.guard(BUILDER, "r1", "Read", {"file_path": p}).returncode  # noqa: E731  (a small local helper, a def would only be longer)
+    edit = lambda p: pe.guard(BUILDER, "r1", "Edit", {"file_path": p}).returncode  # noqa: E731  (a small local helper, a def would only be longer)
     assert read(str(yaml_path)) == 0 and edit(str(yaml_path)) == 0
     assert read(str(folder / ".." / "1001_Acme_Analyst" / yaml_path.name)) == 0  # `..` that lands on the file is the file
     assert read(str(folder / ".." / ".." / "Profile.md")) == 2

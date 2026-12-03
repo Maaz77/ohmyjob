@@ -32,7 +32,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 # The ohmyjob modules read the workspace when they are imported, so they are imported only once main() knows the
 # workspace (from the parsed cwd): see load_modules().
