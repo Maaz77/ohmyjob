@@ -10,3 +10,4 @@ tmp/
 docs/agents/
 docs/adr/
 docs/GLOSSARY.md
+node_modules/

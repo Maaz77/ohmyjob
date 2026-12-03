@@ -1,0 +1,10 @@
+{
+  "name": "ohmyjob-dev",
+  "private": true,
+  "description": "Dev-only manifest: pins the JavaScript analyzer (eslint) so its flat config can import globals.",
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "globals": "17.15.0"
+  }
+}
