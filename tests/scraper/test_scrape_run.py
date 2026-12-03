@@ -420,7 +420,7 @@ def test_uk_sponsor_only_drives_the_collection_parameter(setup, freehire):
 
 def test_freehire_seniority_label_feeds_exclude_seniority_level(setup, freehire):
     root, boards, calls, configure = setup
-    level = lambda label: {"employment_type": "full_time", "seniority": label}  # noqa: E731  (a small local helper, a def would only be longer)
+    level = lambda label: {"employment_type": "full_time", "seniority": label}  # noqa: E731
     freehire.items = [fh_item(1, company="A", enrichment=level("lead")), fh_item(2, company="B", enrichment=level("senior")),
                       fh_item(3, company="C", enrichment=level(None)), fh_item(4, company="D", enrichment=level("c_level"))]
     scrape.run(root, configure(sources=["freehire"], exclude_seniority_level=["lead", "c_level"]))
@@ -687,7 +687,7 @@ def test_freehire_rows_in_an_unlisted_language_are_dropped_and_counted(setup, fr
     root, boards, calls, configure = setup
     with open(root / "Profile.md", "a", encoding="utf-8") as f:
         f.write("\n# Languages\n\n- English: fluent.\n- Deutsch: basic, A2.\n")
-    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731  (a small local helper, a def would only be longer)
+    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731
     freehire.items = [fh_item(1, company="A", enrichment=lang("fr")), fh_item(2, company="B", enrichment=lang("de")),
                       fh_item(3, company="C", enrichment=lang("")), fh_item(4, company="D", enrichment=lang("en-GB"))]
     scrape.run(root, configure(sources=["freehire"]))
@@ -706,7 +706,7 @@ def test_an_unknown_language_name_turns_the_filter_off_with_a_warning(setup, fre
     root, boards, calls, configure = setup
     with open(root / "Profile.md", "a", encoding="utf-8") as f:
         f.write("\n# Languages\n\n- Klingon: native.\n- English: C1.\n")
-    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731  (a small local helper, a def would only be longer)
+    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731
     freehire.items = [fh_item(1, company="A", enrichment=lang("fa")), fh_item(2, company="B", enrichment=lang("fr"))]
     scrape.run(root, configure(sources=["freehire"]))
     assert len(rows(root)) == 2
@@ -718,7 +718,7 @@ def test_a_norwegian_profile_keeps_nb_rows(setup, freehire):
     root, boards, calls, configure = setup
     with open(root / "Profile.md", "a", encoding="utf-8") as f:
         f.write("\n# Languages\n\n- Norwegian: native.\n")
-    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731  (a small local helper, a def would only be longer)
+    lang = lambda code: {"employment_type": "full_time", "posting_language": code}  # noqa: E731
     freehire.items = [fh_item(1, company="A", enrichment=lang("nb")), fh_item(2, company="B", enrichment=lang("fr"))]
     scrape.run(root, configure(sources=["freehire"]))
     assert [r["Company"] for r in rows(root)] == ["A"]

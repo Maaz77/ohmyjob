@@ -263,7 +263,7 @@ def ats_metrics(lines: list[dict], key: str, note: Path) -> dict:
     denominator = counts["parked"] + counts["wall"]
     parked = [line for line in mine if line.get("outcome") == "parked"]
     handoffs = [line for line in mine if line.get("outcome") in ("handoff", "unverified_handoff")]
-    cost = lambda lines: _median([c for c in map(ledger.line_cost, lines) if c is not None])  # noqa: E731  (a small local helper, a def would only be longer)
+    cost = lambda lines: _median([c for c in map(ledger.line_cost, lines) if c is not None])  # noqa: E731
     note_date = _dt.date.fromtimestamp(note.stat().st_mtime).isoformat() if note.exists() else None
     return {
         "attempts": len(mine), **counts,

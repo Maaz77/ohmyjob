@@ -1227,7 +1227,7 @@ def record(run_dir: Path, ready_only: bool = False) -> str:
 
 def summary(state: dict) -> str:
     jobs = state["jobs"]
-    by = lambda outcome: [j for j in jobs.values() if j.get("outcome") == outcome]  # noqa: E731  (a small local helper, a def would only be longer)
+    by = lambda outcome: [j for j in jobs.values() if j.get("outcome") == outcome]  # noqa: E731
     screened = [j for j in jobs.values() if "score" in j or j.get("outcome") == "Skipped-LowFit"]
     lines = [f"Run {state['run_id']}",
              f"Screened: {len(screened)} | Matched: {len([j for j in jobs.values() if 'score' in j])} | "

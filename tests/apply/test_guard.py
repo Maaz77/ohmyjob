@@ -1307,7 +1307,7 @@ class TestMockGuard(Base):
 class TestSlots(Base):
     def test_slots_are_the_subagent_cap_minus_one_whatever_the_config_says(self):
         code = "import aa_lib as L; print(L.SLOTS)"
-        run = lambda env: subprocess.run([sys.executable, "-c", code], env=env, cwd=SCRIPTS, capture_output=True,  # noqa: E731  (a small local helper, a def would only be longer)
+        run = lambda env: subprocess.run([sys.executable, "-c", code], env=env, cwd=SCRIPTS, capture_output=True,  # noqa: E731
                                          text=True).stdout.strip()
         self.assertEqual(run(self.env), "49")  # the default cap of 50, less the master
         self.assertEqual(run({**self.env, "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "2"}), "1")

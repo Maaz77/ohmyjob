@@ -22,6 +22,9 @@ EVERYTHING = {
 }
 
 
+LANGUAGES = {"python", "js", "shell"}
+
+
 def language(path):
     if path.endswith((".py", ".pyi")):
         return "python"
@@ -35,7 +38,7 @@ def language(path):
 def select(changed):
     """Languages to analyze; changed=None (no arguments) means all."""
     if not changed or any(p in EVERYTHING for p in changed):
-        return {"python", "js", "shell"}
+        return set(LANGUAGES)
     return {language(p) for p in changed} - {None}
 
 
@@ -60,6 +63,7 @@ def main(argv):
         codes.append(run(["uv", "run", "--frozen", "ruff", "check", *files]))
         codes.append(run(["uv", "run", "--frozen", "ruff", "format", "--check", *files]))
     if "js" in langs:
+        # CI runs `npm ci` before this; a stale local node_modules is the caller's responsibility
         if not (ROOT / "node_modules" / ".bin" / "eslint").exists():
             codes.append(run(["npm", "ci", "--no-audit", "--no-fund"]))
         codes.append(run(["node_modules/.bin/eslint", *tracked("js")]))

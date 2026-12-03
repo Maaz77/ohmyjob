@@ -782,7 +782,7 @@ class TestQuestions(Base):
     def test_question_details(self):
         import aa_lib
 
-        rep = lambda **f: self.report("x", 1, **f)  # noqa: E731  (a small local helper, a def would only be longer)
+        rep = lambda **f: self.report("x", 1, **f)  # noqa: E731
         # questions decide the status; a long or multi-line question is refused; null means none
         ok = rep(status="parked", blocker=None, questions=["Phone Device Type"])
         self.assertEqual(aa_lib.validate_result(ok, "x", 1), [])
@@ -795,7 +795,7 @@ class TestQuestions(Base):
         self.assertTrue(aa_lib.validate_result(rep(blocker="Questions for the candidate."), "x", 1))  # but no questions listed
         # C# is not C++ (an answered "Years of C++ experience?" does not answer it), and a question without "?" gets a ":"
         env = self.env
-        run = lambda *a: json.loads(subprocess.run([sys.executable, str(AA), *a],  # noqa: E731  (a small local helper, a def would only be longer)
+        run = lambda *a: json.loads(subprocess.run([sys.executable, str(AA), *a],  # noqa: E731
                                                    capture_output=True, text=True, env=env, cwd=self.root).stdout)
 
         def add(questions: list, job: str) -> None:
@@ -1619,7 +1619,7 @@ class TestIconButton(Base):
         self.assertAllowed(self.guard(C + "navigate", {"tabId": tab, "url": "https://careers.example.com/apply"}, W, "A1"))
         self.icon_page(tab, 'button "[icon] Sign in with Google (blocked)" [ref_1] type="button"\n'
                             'button "[icon] Continue with Google" [ref_2] type="submit"\n')
-        log = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8")  # noqa: E731  (a small local helper, a def would only be longer)
+        log = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8")  # noqa: E731
         self.assertDenied(self.click(tab, "ref_1", "A1"), "Haiku check blocked")
         self.assertNotIn("careers.example.com", self.state().get("signin_hosts", {}))
         self.assertNotIn("lease-take", log())
@@ -1789,7 +1789,7 @@ class TestConsentDialog(Base):
         state["tabs"][str(tab)]["sticky"] = True   # what `assign --continue` writes for every job it queues
         state["jobs"][folder]["url"] = url
         path.write_text(json.dumps(state))
-        judged = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8").count('"event": "judge"')  # noqa: E731  (a small local helper, a def would only be longer)
+        judged = lambda: (self.run_dir() / "guard.log").read_text(encoding="utf-8").count('"event": "judge"')  # noqa: E731
         # no navigate: a tab adopted in continue mode is the one the candidate left open, and the worker is told not
         # to navigate it. `on_navigate` therefore never runs, and only the test in check_click_name clears sticky.
         self.post("read_page", {"tabId": tab, "filter": "interactive"}, sample("himalayas_consent_dialog.txt"), W, "A1")

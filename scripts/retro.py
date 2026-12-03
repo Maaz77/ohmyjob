@@ -405,7 +405,7 @@ def cmd_refuse(args: argparse.Namespace) -> None:
 def cmd_end(args: argparse.Namespace) -> None:
     state, session = need_session()
     props = session["proposals"]
-    by = lambda status: [f"{k} ({p['field']})" for k, p in props.items() if p["status"] == status]  # noqa: E731  (a small local helper, a def would only be longer)
+    by = lambda status: [f"{k} ({p['field']})" for k, p in props.items() if p["status"] == status]  # noqa: E731
     last = state.get("last") or {}
     print("Retro finished.")
     print("Accepted: " + (", ".join(by("accepted")) or "none"))

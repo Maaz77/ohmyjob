@@ -45,7 +45,7 @@ def test_job_from_another_board_pairs_and_gets_its_build_command(pe):
     jobs = dict(pe.workers(pe.pj("assign-build")))
     assert list(jobs) == [key]
     pe.bind(BUILDER, "r1", jobs[key])
-    build = lambda k: pe.guard(BUILDER, "r1", "Bash", {"command": f"ohmyjob prep build {k}"})  # noqa: E731  (a small local helper, a def would only be longer)
+    build = lambda k: pe.guard(BUILDER, "r1", "Bash", {"command": f"ohmyjob prep build {k}"})  # noqa: E731
     ok = build(key)
     assert ok.returncode == 0 and json.loads(ok.stdout) == ALLOW
     assert build("1005").returncode == 2
@@ -127,7 +127,7 @@ def test_next_prints_a_dropped_worker_again(pe):
 
 
 def test_master_may_start_only_its_workers(pe):
-    spawn = lambda t: pe.guard(MASTER, "m", "Agent", {"subagent_type": t, "prompt": "job=1 brief=x"}).returncode  # noqa: E731  (a small local helper, a def would only be longer)
+    spawn = lambda t: pe.guard(MASTER, "m", "Agent", {"subagent_type": t, "prompt": "job=1 brief=x"}).returncode  # noqa: E731
     assert spawn(SCREEN) == 0 and spawn(BUILDER) == 0
     assert spawn("ohmyjob:application-worker") == 2
     assert spawn("general-purpose") == 2
@@ -135,7 +135,7 @@ def test_master_may_start_only_its_workers(pe):
 
 
 def test_master_commands_are_anchored(pe):
-    guard = lambda cmd: pe.guard(MASTER, "m", "Bash", {"command": cmd})  # noqa: E731  (a small local helper, a def would only be longer)
+    guard = lambda cmd: pe.guard(MASTER, "m", "Bash", {"command": cmd})  # noqa: E731
     for cmd in ("ohmyjob prep record", "ohmyjob prep next", "ohmyjob prep assign-build --max 10"):
         proc = guard(cmd)
         assert proc.returncode == 0 and json.loads(proc.stdout) == ALLOW
@@ -318,7 +318,7 @@ def test_full_run(pe):
     assert "exactly 1 page" in Path(jobs["1001"]).read_text()
     for job in jobs:
         pe.bind(BUILDER, f"r{job}", jobs[job])
-    g = lambda agent_id, tool, ti: pe.guard(BUILDER, agent_id, tool, ti).returncode  # noqa: E731  (a small local helper, a def would only be longer)
+    g = lambda agent_id, tool, ti: pe.guard(BUILDER, agent_id, tool, ti).returncode  # noqa: E731
     assert g("r1001", "Edit", {"file_path": str(yaml_a)}) == 0
     assert g("r1001", "Edit", {"file_path": str(a / "job.md")}) == 2
     assert g("r1001", "Bash", {"command": "ohmyjob prep build 1001"}) == 0
@@ -791,8 +791,8 @@ def test_paths_must_be_absolute_and_inside_the_job(pe):
     pe.bind(BUILDER, "r1", brief)
     folder = next((pe.root / "Applications").glob("1001_*"))
     yaml_path = next(folder.glob("*.yaml"))
-    read = lambda p: pe.guard(BUILDER, "r1", "Read", {"file_path": p}).returncode  # noqa: E731  (a small local helper, a def would only be longer)
-    edit = lambda p: pe.guard(BUILDER, "r1", "Edit", {"file_path": p}).returncode  # noqa: E731  (a small local helper, a def would only be longer)
+    read = lambda p: pe.guard(BUILDER, "r1", "Read", {"file_path": p}).returncode  # noqa: E731
+    edit = lambda p: pe.guard(BUILDER, "r1", "Edit", {"file_path": p}).returncode  # noqa: E731
     assert read(str(yaml_path)) == 0 and edit(str(yaml_path)) == 0
     assert read(str(folder / ".." / "1001_Acme_Analyst" / yaml_path.name)) == 0  # `..` that lands on the file is the file
     assert read(str(folder / ".." / ".." / "Profile.md")) == 2

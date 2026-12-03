@@ -40,7 +40,7 @@ def workspace(tmp_path, monkeypatch):
     return root
 
 
-# --------------------------------------------------------------------------- shared by tests/test_*.py (from test_pj.py)
+# --------------------------------------------------------------------------- shared by tests/test_*.py
 
 FAKE_COMPILE = '''import os, sys
 from pathlib import Path
@@ -70,7 +70,7 @@ def build(role_yaml, out_pdf, *, max_pages=None, paper=None):
 '''
 
 OPS, COORD = "Operations-Analyst.pdf", "Project-Coordinator.pdf"
-OP_KEY, QUILLON_KEY = "4399000001", "969845171025937"
+QUILLON_KEY = "969845171025937"
 
 
 def job_md(url: str, company: str, title: str, location: str = "Berlin, Germany", score: str = "", resume: str = "",
@@ -198,7 +198,7 @@ MATCH = {"junk": False, "agency": False, "dealbreaker": None, "matched_resume": 
          "gaps": ["- Fewer years than asked"], "note": ""}
 
 
-# --------------------------------------------------------------------------- shared by tests/apply (from test_aa.py)
+# --------------------------------------------------------------------------- shared by tests/apply
 
 FIXTURE = REPO / "tests" / "fixtures" / "workspace"
 SAMPLES = Path(__file__).resolve().parent / "apply" / "samples"
@@ -379,7 +379,7 @@ class Base(unittest.TestCase):
 
 
 
-# --------------------------------------------------------------------------- shared by tests/scraper (from test_scrape_run.py)
+# --------------------------------------------------------------------------- shared by tests/scraper
 
 def frame(*posts, errors=None):
     """A DataFrame like scrape_jobs returns: JobPost.model_dump() rows, columns in JobPost field order."""

@@ -1,7 +1,7 @@
 """Which analyzers the static-analysis script selects for a set of changed paths."""
 import static_analysis as sa
 
-ALL = {"python", "js", "shell"}
+ALL = sa.LANGUAGES
 
 
 def test_paths_map_to_their_language():

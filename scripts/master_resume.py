@@ -206,7 +206,7 @@ def render(pool: Pool) -> str:
             out.extend([f"## {HEADINGS[key]}", "", *body, ""])
 
     section("summary", [p for text in pool.intro for p in (text, "")][:-1])
-    blocks = lambda sec, head: [  # noqa: E731  (a small local helper, a def would only be longer)
+    blocks = lambda sec, head: [  # noqa: E731
         x for e in pool.sections[sec].values()
         for x in (f"### {line(*[e.get(f, '') for f in head])}", *[f"- {b}" for b in e["bullets"]], "")][:-1]
     section("experience", blocks("experience", ("role", "company", "location", "dates")))

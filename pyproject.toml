@@ -30,5 +30,6 @@ testpaths = ["tests"]
 markers = ["live: asks a real job board (run with `pytest -m live`; skipped otherwise)"]
 addopts = "-m 'not live'"
 
+# E731 suppressions in this repo mark small local one-line lambdas where a def would only be longer
 [tool.ruff]
 line-length = 120  # the repo's existing convention; ruff's default 88 would rewrap about twice as many lines
