@@ -637,6 +637,7 @@ def pages_text(pages: int) -> str:
 def write_build_brief(run_dir: Path, key: str, job: dict) -> Path:
     md = (W.APPLICATIONS / job["folder"] / "job.md").read_text(encoding="utf-8")
     reasoning = L.md_section_body(md, r"(3\.\s*)?Match Reasoning and Discussions", 2) or "(none)"
+    overview = (L.md_section_body(md, r"(1\.\s*)?Overview", 2) or "").strip()  # outside the f-string: no backslash there on 3.11
     text = f"""# Resume brief: {job['company']} | {job['title']}
 
 - job: {key}
@@ -647,7 +648,7 @@ def write_build_brief(run_dir: Path, key: str, job: dict) -> Path:
 - Pages: the tailored resume must have {pages_text(job['pages'])} (the page count of {Path(job['source']).with_suffix('.pdf').name}). Not fewer, not more.
 
 ## Job: Overview
-{(L.md_section_body(md, r"(1\.\s*)?Overview", 2) or '').strip()}
+{overview}
 
 ## Job: Description
 {(L.job_description(md) or '(no Job Description section in job.md)').strip()}
@@ -1226,7 +1227,7 @@ def record(run_dir: Path, ready_only: bool = False) -> str:
 
 def summary(state: dict) -> str:
     jobs = state["jobs"]
-    by = lambda outcome: [j for j in jobs.values() if j.get("outcome") == outcome]  # noqa: E731
+    by = lambda outcome: [j for j in jobs.values() if j.get("outcome") == outcome]  # noqa: E731  (a small local helper, a def would only be longer)
     screened = [j for j in jobs.values() if "score" in j or j.get("outcome") == "Skipped-LowFit"]
     lines = [f"Run {state['run_id']}",
              f"Screened: {len(screened)} | Matched: {len([j for j in jobs.values() if 'score' in j])} | "
