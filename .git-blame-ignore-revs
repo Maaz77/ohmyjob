@@ -1,0 +1,4 @@
+# Revisions that only reformat. Ignore them in blame:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# style: apply ruff format across all tracked Python
+9656c586c8daea7157e2d0bc74cbee59227617c6

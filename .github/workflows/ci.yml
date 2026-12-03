@@ -41,8 +41,6 @@ jobs:
       - uses: actions/setup-node@v4.1.0
         with:
           node-version: "22"
-      - name: Install the locked JavaScript tools
-        run: npm ci --no-audit --no-fund
       # always runs, so the check has a conclusion on every pull request; the script skips languages that did not change
       - name: Analyze the languages this pull request changed
         env:

@@ -37,7 +37,7 @@ def language(path):
 
 
 def select(changed):
-    """Languages to analyze; changed=None (no arguments) means all."""
+    """Languages to analyze; an empty list (no arguments) means all."""
     if not changed or any(p in EVERYTHING for p in changed):
         return set(LANGUAGES)
     return {language(p) for p in changed} - {None}
@@ -48,9 +48,9 @@ def tracked(lang):
     return [p for p in out.splitlines() if language(p) == lang and (ROOT / p).exists()]
 
 
-def run(cmd):
-    print("+", " ".join(cmd[:4]), "...", flush=True)
-    return subprocess.run(cmd, cwd=ROOT).returncode
+def run(cmd, files=()):
+    print("+", " ".join(cmd), flush=True)
+    return subprocess.run([*cmd, *files], cwd=ROOT).returncode
 
 
 def main(argv):
@@ -61,15 +61,14 @@ def main(argv):
     codes = []
     if "python" in langs:
         files = tracked("python")
-        codes.append(run(["uv", "run", "--frozen", "ruff", "check", *files]))
-        codes.append(run(["uv", "run", "--frozen", "ruff", "format", "--check", *files]))
+        codes.append(run(["uv", "run", "--frozen", "ruff", "check"], files))
+        codes.append(run(["uv", "run", "--frozen", "ruff", "format", "--check"], files))
     if "js" in langs:
-        # CI runs `npm ci` before this; a stale local node_modules is the caller's responsibility
-        if not (ROOT / "node_modules" / ".bin" / "eslint").exists():
-            codes.append(run(["npm", "ci", "--no-audit", "--no-fund"]))
-        codes.append(run(["node_modules/.bin/eslint", *tracked("js")]))
+        # unconditional, so the eslint that runs is always the one package-lock.json pins
+        codes.append(run(["npm", "ci", "--no-audit", "--no-fund"]))
+        codes.append(run(["node_modules/.bin/eslint"], tracked("js")))
     if "shell" in langs:
-        codes.append(run(["uv", "run", "--frozen", "shellcheck", *tracked("shell")]))
+        codes.append(run(["uv", "run", "--frozen", "shellcheck"], tracked("shell")))
     return 1 if any(codes) else 0
 
 

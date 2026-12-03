@@ -145,9 +145,9 @@ class Env:
             (root / "Default_Resume_Files" / name).write_bytes(make_pdf("Resume"))
         shutil.rmtree(root / "Applications")
         (root / "Applications").mkdir()
-        import tracker as T
+        from tracker import Tracker
 
-        T.create(root / "Job_Tracker.xlsx")
+        Tracker.create(root / "Job_Tracker.xlsx")
         fake = tmp / "fake_compile.py"
         fake.write_text(FAKE_COMPILE, encoding="utf-8")
         self.fakedir = tmp / "fakebuild"
