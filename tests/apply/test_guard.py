@@ -2795,3 +2795,27 @@ class TestGuardLoosenings(Base):
             self.clear_watchdog()
         self.read('dialog "Cookie settings" [ref_300]\n button "Allow all" [ref_301] type="button"\n')
         self.assertDenied(self.click(101, "ref_301", "A1", "Allows the cookies"), "permission")
+
+
+class TestTheHookContract(Base):
+    """The exit codes themselves, in the subprocess the hook really runs in (issue #80). The rules that lead to each
+    decision are tested in process in test_guard_decision.py; these three prove that a decision still becomes the
+    answer Claude Code reads."""
+
+    def test_an_explicit_allow_is_exit_0_with_the_permission_decision(self):
+        proc = self.guard("Bash", {"command": "ohmyjob apply start"}, M, "M1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(
+            json.loads(proc.stdout)["hookSpecificOutput"],
+            {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
+        )
+
+    def test_a_denial_is_exit_2_with_the_reason_on_stderr(self):
+        proc = self.guard("Edit", {"file_path": str(self.root / "x.txt")}, W, "A1")
+        self.assertEqual((proc.returncode, proc.stderr), (2, "This agent edits no files.\n"))
+        self.assertEqual(proc.stdout, "")
+
+    def test_no_decision_is_a_silent_exit_0(self):
+        # a main-session Chrome call that passes the shared word rules: the candidate's own permission prompt decides
+        proc = self.guard(C + "read_page", {"tabId": 1})
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "", ""))
