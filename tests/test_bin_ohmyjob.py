@@ -86,9 +86,7 @@ def uv(tmp_path):
 
 def run(plugin, *args, cwd, **env_extra):
     env = _env(OHMYJOB_PY=sys.executable, **env_extra)
-    return subprocess.run(
-        [*_launcher(plugin), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60
-    )
+    return subprocess.run([*_launcher(plugin), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
 
 
 def report(proc):
@@ -331,9 +329,7 @@ STALE = "ohmyjob: environment missing or stale, run /ohmyjob:setup\n"
 def run_clean(plugin, *args, cwd, **env_extra):
     """Like run(), but with no OHMYJOB_PY from the caller: only .ohmyjob/env.sh can say where Python is."""
     env = _env(**env_extra)
-    return subprocess.run(
-        [*_launcher(plugin), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60
-    )
+    return subprocess.run([*_launcher(plugin), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
 
 
 def test_without_env_sh_it_prints_the_one_line_and_exits_3(plugin, workspace):
@@ -465,7 +461,7 @@ def test_python_utf8_is_set_by_the_launcher_on_windows_only(plugin, workspace):
 def _msys(path):
     """/c/... form of a drive path (what Git Bash writes for it)."""
     path = Path(path)
-    return f"/{path.drive[0].lower()}{path.as_posix()[len(path.drive):]}"
+    return f"/{path.drive[0].lower()}{path.as_posix()[len(path.drive) :]}"
 
 
 @windows_only
