@@ -598,3 +598,30 @@ def test_hooks_json_runs_hook_sh_for_each_event():
         assert re.search(stop, agent)
     for agent in ("ohmyjob:application-master", "ohmyjob:prep-master", "application-worker", "x-ohmyjob:resume-worker"):
         assert not re.search(stop, agent)
+
+
+@posix_only
+def test_each_hooks_json_command_run_by_sh_behaves_like_bash_hook_sh(plugin, workspace, data, tmp_path):
+    """Claude Code may run a shell-form hook through `/bin/sh -c`; on macOS `$BASH` is then /bin/sh, so hook.sh runs as
+    bash in POSIX mode. It must decide exactly as the plain `bash hook.sh <event>` of the old exec form."""
+    hooks = json.loads((REPO / "hooks" / "hooks.json").read_text())["hooks"]
+    commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    payload = json.dumps(hook_input("ohmyjob:application-worker", tool=CHROME))
+    for command in commands:
+        event = command.split()[-1]
+        for project in (workspace, outside):
+            env = {**base_env(), "CLAUDE_PROJECT_DIR": str(project), "CLAUDE_PLUGIN_DATA": str(data)}
+            env["CLAUDE_PLUGIN_ROOT"] = str(plugin.parent.parent)
+            via_sh = subprocess.run(
+                ["/bin/sh", "-c", command], input=payload, capture_output=True, text=True, env=env, timeout=60
+            )
+            direct = call(plugin, event, payload, project, data)
+            assert (via_sh.returncode, via_sh.stdout, via_sh.stderr) == (
+                direct.returncode,
+                direct.stdout,
+                direct.stderr,
+            ), (command, project)
+            if project == workspace and event in ("guard", "snapshot"):
+                assert json.loads(via_sh.stdout)["script"] == "hooks.py"  # it really ran Python, not just exited
