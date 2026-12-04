@@ -256,6 +256,8 @@ def has_template_marker(path: str | os.PathLike) -> bool:
     except _MISSING:
         return False
     except OSError as exc:
+        if Path(path).is_dir():  # Windows reads a folder as PermissionError, not IsADirectoryError
+            return False
         raise FileReadError(_unreadable(path, exc)) from None
 
 
@@ -279,6 +281,8 @@ def file_prefix(root: Optional[Path] = None) -> str:
     except _MISSING:
         return "Resume"
     except (OSError, UnicodeDecodeError) as exc:
+        if path.is_dir():  # Windows reads a folder as PermissionError, not IsADirectoryError
+            return "Resume"
         raise FileReadError(_unreadable(path, exc)) from None
     section = None
     for line in text.splitlines():
