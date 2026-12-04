@@ -84,6 +84,20 @@ _MISSING = (FileNotFoundError, NotADirectoryError, IsADirectoryError)  # no such
 # --------------------------------------------------------------------------- where things live
 
 
+_MSYS_DRIVE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
+
+
+def native_path(path):
+    """The path as Python on this OS reads it. Windows: an MSYS drive form (/c/Users/x, as Git Bash writes it) becomes a
+    drive path (C:/Users/x); every other form is returned as it is. Elsewhere: the input, unchanged. Call it before every
+    os.path.isabs() and resolve() of a path that came from the CLI, an environment variable or hook input."""
+    if os.name != "nt" or not isinstance(path, (str, os.PathLike)):
+        return path
+    text = os.fspath(path)
+    match = _MSYS_DRIVE.match(text)
+    return f"{match[1].upper()}:/{match[2] or ''}" if match else text
+
+
 def find_workspace(start: str | os.PathLike | None) -> Path | None:
     """The workspace for a start folder, by the one discovery rule (hook.sh, bin/ohmyjob and the hooks use it too).
 
@@ -92,6 +106,7 @@ def find_workspace(start: str | os.PathLike | None) -> Path | None:
     other subfolder of the project all lead to the same workspace. None when nothing is found, and for an empty start or
     one that is not an absolute path.
     """
+    start = native_path(start)
     if not start or not os.path.isabs(start):
         return None
     try:
@@ -114,7 +129,7 @@ def find_root() -> Path:
     """
     forced = os.environ.get("OHMYJOB_WORKSPACE")
     if forced:
-        return Path(forced).resolve()
+        return Path(native_path(forced)).resolve()
     for start in (os.environ.get("CLAUDE_PROJECT_DIR"), Path.cwd()):
         root = find_workspace(start)
         if root is not None:
