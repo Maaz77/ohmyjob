@@ -23,14 +23,16 @@ sed -e "1s/^"$'\xef\xbb\xbf'"//" -e "s/"$'\r'"\$//" "$terms" | grep -v '^[[:spac
 
 command -v rg >/dev/null 2>&1 || { echo "pii_gate.sh: ripgrep (rg) is required, install it first" >&2; exit 2; }
 excludes=(-g '!/.git' -g '!/.venv/' -g '!/tmp/' -g '!__pycache__' -g '!.pytest_cache' -g '!*.pyc' -g '!.DS_Store')
+# The start is "./", not ".": on Windows rg joins "." and a name with a backslash (".\tmp"), which its rooted globs above do not
+# match, so .git and tmp/ were searched. "./tmp" they do match. --path-separator / prints "/" there too, like POSIX.
 
 # File names count too: a file called <Owner>_Resume.yaml is a leak whatever it holds. Same regex dialect (rg's) as the
 # content search; a failure of either step ends the gate with 2, never with a pass.
-files="$(rg --files --hidden --no-ignore "${excludes[@]}" . 2>&1)" || { echo "pii_gate.sh: listing the files failed: $files" >&2; exit 2; }
+files="$(rg --files --hidden --no-ignore --path-separator / "${excludes[@]}" ./ 2>&1)" || { echo "pii_gate.sh: listing the files failed: $files" >&2; exit 2; }
 name_hits="$(printf '%s\n' "$files" | rg -i -f "$patterns" 2>&1)"
 name_status=$?
 [ "$name_status" -le 1 ] || { echo "pii_gate.sh: matching the file names failed: $name_hits" >&2; exit 2; }
-hits="$(rg -a -i -n --hidden --no-ignore "${excludes[@]}" -f "$patterns" . 2>&1)"
+hits="$(rg -a -i -n --hidden --no-ignore --path-separator / "${excludes[@]}" -f "$patterns" ./ 2>&1)"
 status=$?
 
 if [ "$status" -eq 0 ] || [ "$name_status" -eq 0 ]; then
