@@ -162,7 +162,7 @@ def test_find_workspace_starts_from_c_backslash_c_slash_msys_and_unc_forms(tmp_p
     unc = "//localhost/" + drive[0] + "$" + rest  # the admin share of the same drive
     forms = (str(start), start.as_posix(), f"/{drive[0].lower()}{rest}", unc)
     for form in forms:
-        assert W.find_workspace(form) == root.resolve(), form
+        assert W.find_workspace(form).samefile(root), form  # the admin share resolves to a \\localhost\C$ spelling
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
