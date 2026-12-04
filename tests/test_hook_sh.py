@@ -222,7 +222,7 @@ def test_capture_is_routed_exactly_like_handback(plugin, workspace, data, agent)
 
 @pytest.mark.parametrize(
     "project",
-    ["/", "//", "/nonexistent/deep/folder/", "relative", ".", "a/b"],
+    ["/", "//", "/nonexistent/deep/folder/"] + ([] if WIN else ["relative", ".", "a/b"]),
 )
 def test_a_project_dir_outside_any_workspace_ends_quietly(plugin, data, project):
     proc = call(plugin, "guard", hook_input("ohmyjob:prep-master"), project, data)
