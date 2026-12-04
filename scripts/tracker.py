@@ -20,6 +20,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
+import workspace as W
 from job_key import job_key
 
 MAX_CELL_CHARS = 32767  # Excel's limit for one cell
@@ -95,15 +96,22 @@ def _stamp(path: Path) -> Optional[tuple]:
 def _save_atomically(
     workbook: Workbook, path: Path, expect: Optional[tuple] = None, check: bool = False
 ) -> Optional[tuple]:
-    """Write a temp file, then (when `check`) make sure `path` still has the stamp `expect`, then replace it.
+    """Write a temp file, then replace `path`; when `check`, `path` must still have the stamp `expect` before every
+    replace attempt (the Windows retry can wait 30 s for Excel), else TrackerError(_STALE).
     Returns the stamp of the file that now sits at `path` (taken from the temp file, before the replace)."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         workbook.save(tmp)
         stamp = _stamp(tmp)
-        if check and _stamp(path) != expect:
-            raise TrackerError(_STALE.format(name=path.name))
-        os.replace(tmp, path)
+
+        def still_current() -> None:
+            if _stamp(path) != expect:
+                raise TrackerError(_STALE.format(name=path.name))
+
+        try:
+            W.replace_file(tmp, path, wait=30, check=still_current if check else None)
+        except PermissionError as exc:
+            raise TrackerError(f"Close the tracker in Excel first ({path.name} is open). Nothing was saved.") from exc
         return stamp
     finally:
         tmp.unlink(missing_ok=True)

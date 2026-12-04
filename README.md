@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-D97757">
-  <img alt="macOS and Linux" src="https://img.shields.io/badge/macOS%20%7C%20Linux-lightgrey">
+  <img alt="macOS, Linux, Windows (experimental)" src="https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows%20(experimental)-lightgrey">
   <img alt="Python" src="https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white">
 </p>
 
@@ -179,7 +179,7 @@ The full design, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 <details>
 <summary>Requirements</summary>
 
-- macOS or Linux. Windows is not supported.
+- macOS or Linux. Windows 11 (x64, ARM64) is experimental, and needs [Git for Windows](https://git-scm.com/download/win) installed first.
 - Claude Code 2.1.306 or newer.
 - git, to fetch and update the plugin.
 - A direct Anthropic plan (Pro, Max, Team or Enterprise), signed in with `/login`.

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
+# Git's bash. A bare "bash" in a no-shell spawn finds System32's WSL launcher first on Windows; PATH order does not.
+BASH = shutil.which("bash") or "bash"
 
 
 def pytest_configure(config):
@@ -305,7 +308,7 @@ def make_project(jobs: tuple = (LINKEDIN_JOB, INDEED_JOB)) -> Path:
     """A workspace from the fixture: the given jobs at "Resume Built" with a tailored yaml and pdf each, and a tracker."""
     from tracker import Tracker
 
-    root = Path(tempfile.mkdtemp(prefix="aa_test_")) / "workspace"
+    root = Path(tempfile.mkdtemp(prefix="aa_test_")).resolve() / "workspace"  # resolved: Windows temp is an 8.3 name
     shutil.copytree(FIXTURE, root)
     for name in ("Pending-Review", "Needs-Attention", "Submitted"):
         (root / name).mkdir()
@@ -346,7 +349,7 @@ class Base(unittest.TestCase):
             **os.environ,
             "OHMYJOB_WORKSPACE": str(cls.root),
             "AA_STAGGER": "0",
-            "AA_JUDGE_CMD": f"{sys.executable} {FAKE_JUDGE}",
+            "AA_JUDGE_CMD": shlex.join([sys.executable, str(FAKE_JUDGE)]),
             "AA_FAKE_JUDGE": str(cls.judge_log),
         }
         cls.env.pop("CLAUDE_PROJECT_DIR", None)
@@ -562,3 +565,20 @@ def setup(workspace, monkeypatch):
         return workspace_module.load_config(workspace)["search"]
 
     return workspace, boards, calls, configure
+
+
+def make_venv(data: Path) -> Path:
+    """<data>/venv with a python that runs the test interpreter: an sh wrapper on POSIX (bin/python); on Windows a real
+    venv (Scripts/python.exe) that sees this interpreter's packages. Returns the venv's python."""
+    if os.name != "nt":
+        python = data / "venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        python.chmod(python.stat().st_mode | 0o100)
+        return python
+    import sysconfig
+    import venv
+
+    venv.create(data / "venv", with_pip=False)
+    (data / "venv" / "Lib" / "site-packages" / "tests.pth").write_text(sysconfig.get_path("purelib") + "\n")
+    return data / "venv" / "Scripts" / "python.exe"

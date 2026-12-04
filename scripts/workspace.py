@@ -10,16 +10,69 @@ workspace sets OHMYJOB_WORKSPACE and runs in a subprocess (or passes `root` to t
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import errno
 import json
 import os
 import re
+import time
 import unicodedata
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 CONFIG_NAME = "ohmyjob.json"  # config and workspace marker: the hooks do nothing without it
 WORKSPACE_DIR = "ohmyjob"  # the workspace folder setup creates in the project folder (the one Claude starts in)
+
+
+@contextlib.contextmanager
+def file_lock(handle) -> Iterator[None]:
+    """An exclusive lock on an open lock file, waiting its turn. POSIX: flock. Windows: msvcrt.locking on byte 0,
+    retried (non-blocking mode) with a short sleep while another process holds it (EACCES, EDEADLOCK; any other error
+    is raised); the file is opened in append mode, so seek(0) before lock and unlock.
+    The platform modules are imported here so that every module that locks also imports on Windows."""
+    if os.name == "nt":
+        import msvcrt
+
+        while True:
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, getattr(errno, "EDEADLOCK", errno.EDEADLK)):
+                    raise
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def replace_file(src, dst, wait: float = 2.0, check: Optional[Callable[[], None]] = None) -> None:
+    """The one atomic replace. Windows refuses it (PermissionError) while another process has `dst` open, so retry
+    for `wait` seconds, then raise. POSIX replaces over open files: os.replace as is.
+    `check` runs before every attempt, so a retry never overwrites a change made while we waited; it raises to stop."""
+    deadline = time.monotonic() + wait
+    while True:
+        if check is not None:
+            check()
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
 
 
 class WorkspaceError(Exception):
@@ -52,6 +105,20 @@ _MISSING = (FileNotFoundError, NotADirectoryError, IsADirectoryError)  # no such
 # --------------------------------------------------------------------------- where things live
 
 
+_MSYS_DRIVE = re.compile(r"^/([A-Za-z])(?:/(.*))?$")
+
+
+def native_path(path):
+    """The path as Python on this OS reads it. Windows: an MSYS drive form (/c/Users/x, as Git Bash writes it) becomes a
+    drive path (C:/Users/x); every other form is returned as it is. Elsewhere: the input, unchanged. Call it before every
+    os.path.isabs() and resolve() of a path that came from the CLI, an environment variable or hook input."""
+    if os.name != "nt" or not isinstance(path, (str, os.PathLike)):
+        return path
+    text = os.fspath(path)
+    match = _MSYS_DRIVE.match(text)
+    return f"{match[1].upper()}:/{match[2] or ''}" if match else text
+
+
 def find_workspace(start: str | os.PathLike | None) -> Path | None:
     """The workspace for a start folder, by the one discovery rule (hook.sh, bin/ohmyjob and the hooks use it too).
 
@@ -60,6 +127,7 @@ def find_workspace(start: str | os.PathLike | None) -> Path | None:
     other subfolder of the project all lead to the same workspace. None when nothing is found, and for an empty start or
     one that is not an absolute path.
     """
+    start = native_path(start)
     if not start or not os.path.isabs(start):
         return None
     try:
@@ -82,7 +150,7 @@ def find_root() -> Path:
     """
     forced = os.environ.get("OHMYJOB_WORKSPACE")
     if forced:
-        return Path(forced).resolve()
+        return Path(native_path(forced)).resolve()
     for start in (os.environ.get("CLAUDE_PROJECT_DIR"), Path.cwd()):
         root = find_workspace(start)
         if root is not None:
@@ -195,6 +263,8 @@ def has_template_marker(path: str | os.PathLike) -> bool:
     except _MISSING:
         return False
     except OSError as exc:
+        if Path(path).is_dir():  # Windows reads a folder as PermissionError, not IsADirectoryError
+            return False
         raise FileReadError(_unreadable(path, exc)) from None
 
 
@@ -218,6 +288,8 @@ def file_prefix(root: Optional[Path] = None) -> str:
     except _MISSING:
         return "Resume"
     except (OSError, UnicodeDecodeError) as exc:
+        if path.is_dir():  # Windows reads a folder as PermissionError, not IsADirectoryError
+            return "Resume"
         raise FileReadError(_unreadable(path, exc)) from None
     section = None
     for line in text.splitlines():

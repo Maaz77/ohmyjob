@@ -3,6 +3,7 @@ re-syncs dependencies only for `prep start` and `apply start`."""
 
 import hashlib
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import BASH
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT_FILES = {
@@ -29,10 +31,30 @@ SCRIPT_FILES = {
 STUB_SCRIPT = (
     "import json, os, sys\n"
     "print(json.dumps({'script': os.path.basename(__file__), 'argv': sys.argv[1:], 'cwd': os.getcwd(),\n"
-    "                  **{k: os.environ.get(k) for k in ('OHMYJOB_WORKSPACE', 'OHMYJOB_DATA', 'OHMYJOB_UV', 'OHMYJOB_LUALATEX')}}))\n"
+    "                  **{k: os.environ.get(k) for k in ('OHMYJOB_WORKSPACE', 'OHMYJOB_DATA', 'OHMYJOB_UV', 'OHMYJOB_LUALATEX', 'PYTHONUTF8')}}))\n"
     "sys.exit(int(os.environ.get('STUB_EXIT', '0')))\n"
 )
 LOCK = "version = 1\n# the plugin's lock\n"
+
+
+WIN = sys.platform == "win32"
+# Tests that need an sh script run as a program (the uv and python stubs) or chmod: POSIX only.
+posix_only = pytest.mark.skipif(WIN, reason="needs sh stubs run as programs, or chmod")
+windows_only = pytest.mark.skipif(not WIN, reason="Windows branch of the launcher")
+
+
+def _env(**extra):
+    """The launcher's environment: a bare one on POSIX; on Windows Git Bash needs its own variables (SYSTEMROOT, PATH)."""
+    if WIN:
+        base = {k: v for k, v in os.environ.items() if not k.startswith(("OHMYJOB_", "CLAUDE_"))}
+    else:
+        base = {"PATH": "/usr/bin:/bin"}
+    return {**base, **extra}
+
+
+def _launcher(plugin):
+    """bin/ohmyjob is a bash script: Windows cannot run it as a program, so it is started with Git Bash."""
+    return [BASH, str(plugin / "bin" / "ohmyjob")] if WIN else [str(plugin / "bin" / "ohmyjob")]
 
 
 @pytest.fixture
@@ -64,10 +86,8 @@ def uv(tmp_path):
 
 
 def run(plugin, *args, cwd, **env_extra):
-    env = {"PATH": "/usr/bin:/bin", "OHMYJOB_PY": sys.executable, **env_extra}
-    return subprocess.run(
-        [str(plugin / "bin" / "ohmyjob"), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60
-    )
+    env = _env(OHMYJOB_PY=sys.executable, **env_extra)
+    return subprocess.run([*_launcher(plugin), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
 
 
 def report(proc):
@@ -120,9 +140,9 @@ def test_the_environment_beats_the_walk_up_from_the_cwd(plugin, workspace, tmp_p
     other.mkdir()
     (other / "ohmyjob.json").write_text("{}")
     out = report(run(plugin, "prep", "next", cwd=other))
-    assert out["OHMYJOB_WORKSPACE"] == str(other)
+    assert Path(out["OHMYJOB_WORKSPACE"]) == other
     out = report(run(plugin, "prep", "next", cwd=other, OHMYJOB_WORKSPACE=str(workspace)))
-    assert out["OHMYJOB_WORKSPACE"] == str(workspace)
+    assert Path(out["OHMYJOB_WORKSPACE"]) == workspace
 
 
 def test_a_cwd_that_is_not_inside_a_workspace_is_the_one_line_error(plugin, tmp_path):
@@ -214,11 +234,11 @@ def data_dir(tmp_path):
 
 def _run_env_sh(plugin, workspace, text):
     (workspace / ".ohmyjob").mkdir(exist_ok=True)
-    (workspace / ".ohmyjob" / "env.sh").write_text(text)
+    (workspace / ".ohmyjob" / "env.sh").write_text(text, newline="\n")
     return subprocess.run(
-        [str(plugin / "bin" / "ohmyjob"), "scrape"],
+        [*_launcher(plugin), "scrape"],
         cwd=workspace,
-        env={"PATH": "/usr/bin:/bin"},
+        env=_env(),
         capture_output=True,
         text=True,
         timeout=60,
@@ -229,6 +249,7 @@ def _good(data_dir, extra=""):
     return f"OHMYJOB_DATA='{data_dir}'\nOHMYJOB_PY='{data_dir}/venv/bin/python'\n{extra}"
 
 
+@posix_only
 def test_env_sh_gives_the_python_and_its_variables_reach_the_script(plugin, workspace, data_dir):
     out = report(
         _run_env_sh(plugin, workspace, _good(data_dir, "OHMYJOB_UV=/bin/uv\nOHMYJOB_LUALATEX=/tex/lualatex\n"))
@@ -240,6 +261,7 @@ def test_env_sh_gives_the_python_and_its_variables_reach_the_script(plugin, work
     )
 
 
+@posix_only
 def test_env_sh_is_parsed_not_sourced(plugin, workspace, tmp_path, data_dir):
     """The agents can write env.sh and Bash(ohmyjob *) is pre-allowed: nothing in the file may run or expand."""
     marker = tmp_path / "ran"
@@ -262,15 +284,16 @@ def test_env_sh_is_parsed_not_sourced(plugin, workspace, tmp_path, data_dir):
 
 
 @pytest.mark.parametrize("program", ["/usr/bin/find", "/bin/sh", "/usr/bin/env", "python", "/usr/bin/python3"])
+@posix_only
 def test_env_sh_cannot_name_another_program_as_the_interpreter(plugin, workspace, tmp_path, data_dir, program):
     """`ohmyjob prep -exec sh -c '...' \\;` would run a command if OHMYJOB_PY were /usr/bin/find."""
     marker = tmp_path / "ran"
     (workspace / ".ohmyjob").mkdir(exist_ok=True)
-    (workspace / ".ohmyjob" / "env.sh").write_text(f"OHMYJOB_DATA='{data_dir}'\nOHMYJOB_PY='{program}'\n")
+    (workspace / ".ohmyjob" / "env.sh").write_text(f"OHMYJOB_DATA='{data_dir}'\nOHMYJOB_PY='{program}'\n", newline="\n")
     proc = subprocess.run(
-        [str(plugin / "bin" / "ohmyjob"), "prep", "-exec", "touch", str(marker), ";"],
+        [*_launcher(plugin), "prep", "-exec", "touch", str(marker), ";"],
         cwd=workspace,
-        env={"PATH": "/usr/bin:/bin"},
+        env=_env(),
         capture_output=True,
         text=True,
         timeout=60,
@@ -288,11 +311,13 @@ def test_env_sh_cannot_name_another_program_as_the_interpreter(plugin, workspace
         "OHMYJOB_LUALATEX=/usr/bin/xelatex\n",
     ],
 )
+@posix_only
 def test_env_sh_uv_and_lualatex_must_keep_their_names(plugin, workspace, data_dir, extra):
     proc = _run_env_sh(plugin, workspace, _good(data_dir, extra))
     assert proc.returncode == 3 and proc.stdout.startswith("ohmyjob: ") and "env.sh" in proc.stdout
 
 
+@posix_only
 def test_env_sh_takes_quoted_values_literally_and_allows_comments_and_spaces(plugin, workspace, data_dir):
     text = "# written by setup\n\n" + _good(data_dir, "OHMYJOB_UV='/Users/a b/.local/bin/uv'\nOHMYJOB_LUALATEX=''\n")
     out = report(_run_env_sh(plugin, workspace, text))
@@ -304,10 +329,8 @@ STALE = "ohmyjob: environment missing or stale, run /ohmyjob:setup\n"
 
 def run_clean(plugin, *args, cwd, **env_extra):
     """Like run(), but with no OHMYJOB_PY from the caller: only .ohmyjob/env.sh can say where Python is."""
-    env = {"PATH": "/usr/bin:/bin", **env_extra}
-    return subprocess.run(
-        [str(plugin / "bin" / "ohmyjob"), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60
-    )
+    env = _env(**env_extra)
+    return subprocess.run([*_launcher(plugin), *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
 
 
 def test_without_env_sh_it_prints_the_one_line_and_exits_3(plugin, workspace):
@@ -325,11 +348,12 @@ def test_without_env_sh_it_prints_the_one_line_and_exits_3(plugin, workspace):
 )
 def test_a_stale_env_sh_prints_the_one_line_and_exits_3(plugin, workspace, env_sh):
     (workspace / ".ohmyjob").mkdir()
-    (workspace / ".ohmyjob" / "env.sh").write_text(env_sh)
+    (workspace / ".ohmyjob" / "env.sh").write_text(env_sh, newline="\n")
     proc = run_clean(plugin, "apply", "next", cwd=workspace)
     assert (proc.returncode, proc.stdout, proc.stderr) == (3, STALE, "")
 
 
+@posix_only
 def test_a_python_that_is_not_executable_is_stale_too(plugin, workspace, tmp_path):
     python = tmp_path / "python"
     python.write_text("#!/bin/sh\n")
@@ -355,6 +379,7 @@ def stamp(data):
 
 
 @pytest.mark.parametrize("word", ["prep", "apply"])
+@posix_only
 def test_start_syncs_when_the_lock_changed_and_stamps_it(plugin, workspace, synced, word):
     env, data, log = synced
     proc = run(plugin, word, "start", cwd=workspace, **env)
@@ -365,6 +390,7 @@ def test_start_syncs_when_the_lock_changed_and_stamps_it(plugin, workspace, sync
     assert stamp(data) == hashlib.sha256(LOCK.encode()).hexdigest()
 
 
+@posix_only
 def test_a_matching_stamp_means_no_sync(plugin, workspace, synced):
     env, data, log = synced
     report(run(plugin, "prep", "start", cwd=workspace, **env))
@@ -392,6 +418,7 @@ def test_a_matching_stamp_means_no_sync(plugin, workspace, synced):
         ("prep",),
     ],
 )
+@posix_only
 def test_only_prep_start_and_apply_start_sync(plugin, workspace, synced, args):
     env, data, log = synced
     report(run(plugin, *args, cwd=workspace, **env))
@@ -399,6 +426,7 @@ def test_only_prep_start_and_apply_start_sync(plugin, workspace, synced, args):
     assert not (data / "venv" / "uv.lock.sha256").exists()
 
 
+@posix_only
 def test_a_failed_sync_is_fatal_and_leaves_no_stamp(plugin, workspace, synced):
     env, data, log = synced
     proc = run(plugin, "prep", "start", cwd=workspace, STUB_UV_FAIL="1", **env)
@@ -407,6 +435,7 @@ def test_a_failed_sync_is_fatal_and_leaves_no_stamp(plugin, workspace, synced):
     assert not (data / "venv" / "uv.lock.sha256").exists()
 
 
+@posix_only
 def test_a_changed_lock_without_uv_is_fatal(plugin, workspace, synced):
     env, data, log = synced
     env = {k: v for k, v in env.items() if k != "OHMYJOB_UV"}
@@ -415,7 +444,50 @@ def test_a_changed_lock_without_uv_is_fatal(plugin, workspace, synced):
     assert proc.stdout.startswith("ohmyjob: uv.lock changed but uv was not found")
 
 
+@posix_only
 def test_without_a_data_folder_start_does_not_sync(plugin, workspace, uv, tmp_path):
     log = tmp_path / "uv.log"
     report(run(plugin, "prep", "start", cwd=workspace, OHMYJOB_UV=str(uv), OHMYJOB_UV_LOG=str(log)))
     assert not log.exists()
+
+
+# --------------------------------------------------------------------------- Windows (Git Bash)
+
+
+def test_python_utf8_is_set_by_the_launcher_on_windows_only(plugin, workspace):
+    out = report(run(plugin, "prep", "next", cwd=workspace))
+    assert out["PYTHONUTF8"] == ("1" if WIN else None)
+
+
+def _msys(path):
+    """/c/... form of a drive path (what Git Bash writes for it)."""
+    path = Path(path)
+    return f"/{path.drive[0].lower()}{path.as_posix()[len(path.drive) :]}"
+
+
+@windows_only
+@pytest.mark.parametrize("form", [str, lambda p: Path(p).as_posix(), _msys], ids=["backslash", "drive-slash", "msys"])
+def test_a_workspace_in_any_windows_path_form_is_found(plugin, workspace, form):
+    out = report(run(plugin, "prep", "next", cwd=workspace, OHMYJOB_WORKSPACE=form(workspace)))
+    assert Path(out["OHMYJOB_WORKSPACE"]).resolve() == workspace.resolve()
+
+
+@windows_only
+@pytest.mark.parametrize("name", ["uv.exe", "lualatex.exe"])
+def test_env_sh_accepts_the_exe_names_of_uv_and_lualatex(plugin, workspace, name):
+    var = "OHMYJOB_UV" if name.startswith("uv") else "OHMYJOB_LUALATEX"
+    (workspace / ".ohmyjob").mkdir()
+    (workspace / ".ohmyjob" / "env.sh").write_text(f"{var}='/c/tools/{name}'\n", newline="\n")
+    # Git Bash hands a native program the Windows spelling of the /c/... value
+    assert Path(report(run(plugin, "scrape", cwd=workspace))[var]) == Path(f"C:/tools/{name}")
+
+
+@windows_only
+def test_env_sh_on_windows_wants_the_scripts_python_not_the_bin_one(plugin, workspace, tmp_path):
+    (workspace / ".ohmyjob").mkdir()
+    (workspace / ".ohmyjob" / "env.sh").write_text(
+        f"OHMYJOB_DATA='{_msys(tmp_path)}'\nOHMYJOB_PY='{_msys(tmp_path)}/venv/bin/python'\n",
+        newline="\n",
+    )
+    proc = run_clean(plugin, "scrape", cwd=workspace)
+    assert (proc.returncode, proc.stdout) == (3, STALE)

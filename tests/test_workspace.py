@@ -125,6 +125,53 @@ def test_find_workspace_prefers_a_folder_with_its_own_marker_to_its_ohmyjob_subf
     assert W.find_workspace(outer / "ohmyjob" / "deep") == (outer / "ohmyjob").resolve()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the helper is the identity off Windows")
+@pytest.mark.parametrize("path", ["/c/Users/x", "/c", "C:/x", "C:\\x", "//srv/share/x", "/tmp/x", "rel/x", ""])
+def test_native_path_returns_the_input_unchanged_off_windows(path):
+    assert W.native_path(path) == path
+    assert W.native_path(Path("/c/x")) == Path("/c/x")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("/c/Users/x", "C:/Users/x"),
+        ("/C/Users/x", "C:/Users/x"),
+        ("/c", "C:/"),
+        ("/c/", "C:/"),
+        ("C:/Users/x", "C:/Users/x"),
+        ("C:\\Users\\x", "C:\\Users\\x"),
+        ("//srv/share/x", "//srv/share/x"),
+        ("\\\\srv\\share\\x", "\\\\srv\\share\\x"),
+        ("/tmp/x", "/tmp/x"),
+        ("relative", "relative"),
+    ],
+)
+def test_native_path_turns_an_msys_drive_path_into_a_drive_path(path, expected):
+    assert W.native_path(path) == expected
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
+def test_find_workspace_starts_from_c_backslash_c_slash_msys_and_unc_forms(tmp_path):
+    root = tmp_path / "project" / "ohmyjob"
+    (root / "Applications").mkdir(parents=True)
+    (root / "ohmyjob.json").write_text("{}")
+    start = root / "Applications"
+    drive, rest = start.drive, start.as_posix()[len(start.drive) :]
+    unc = "//localhost/" + drive[0] + "$" + rest  # the admin share of the same drive
+    forms = (str(start), start.as_posix(), f"/{drive[0].lower()}{rest}", unc)
+    for form in forms:
+        assert W.find_workspace(form).samefile(root), form  # the admin share resolves to a \\localhost\C$ spelling
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
+def test_find_root_takes_an_msys_form_of_the_forced_workspace(workspace, monkeypatch):
+    drive, rest = workspace.drive, workspace.as_posix()[len(workspace.drive) :]
+    monkeypatch.setenv("OHMYJOB_WORKSPACE", f"/{drive[0].lower()}{rest}")
+    assert W.find_root() == workspace.resolve()
+
+
 def test_find_root_uses_the_same_rule_from_the_claude_project_dir_and_the_cwd(project, tmp_path, monkeypatch):
     monkeypatch.delenv("OHMYJOB_WORKSPACE")
     expected = (project / "ohmyjob").resolve()
@@ -603,6 +650,7 @@ def test_file_read_error_is_a_workspace_error_and_an_os_error():
     assert str(W.FileReadError("x")) == "x"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks and chmod are POSIX-only")
 @pytest.mark.parametrize("make_unreadable", ["permission", "loop"])
 def test_an_unreadable_profile_or_resume_is_one_error_that_names_the_file(workspace, monkeypatch, make_unreadable):
     profile = workspace / "Profile.md"
@@ -625,6 +673,7 @@ def test_an_unreadable_profile_or_resume_is_one_error_that_names_the_file(worksp
         W.has_template_marker(resume)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks and chmod are POSIX-only")
 @pytest.mark.parametrize("make_unreadable", ["permission", "loop"])
 def test_an_unreadable_config_is_one_error_that_names_the_file(workspace, monkeypatch, make_unreadable):
     config = workspace / "ohmyjob.json"

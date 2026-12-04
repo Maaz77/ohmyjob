@@ -10,10 +10,9 @@ from __future__ import annotations
 
 import json
 import shutil
-import stat
 import subprocess
-import sys
-from conftest import Base, C, INDEED_JOB, M, MARKER_ROBOTS, ON, REPO
+
+from conftest import BASH, Base, C, INDEED_JOB, M, MARKER_ROBOTS, ON, REPO, make_venv
 
 
 HOOK_SH = REPO / "scripts" / "hook.sh"
@@ -33,10 +32,7 @@ class TestMasterTabsThroughHookSh(Base):
         cls.project = project
         cls.env = {**cls.env, "OHMYJOB_WORKSPACE": str(moved)}
         data = cls.root.parent.parent / "data"
-        python = data / "venv" / "bin" / "python"
-        python.parent.mkdir(parents=True)
-        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
-        python.chmod(python.stat().st_mode | stat.S_IXUSR)
+        make_venv(data)
         cls.data = data
 
     def hook_sh(self, event: str, payload: dict) -> subprocess.CompletedProcess:
@@ -45,7 +41,7 @@ class TestMasterTabsThroughHookSh(Base):
         env.update(CLAUDE_PROJECT_DIR=str(self.project), CLAUDE_PLUGIN_DATA=str(self.data))
         payload = {"session_id": "s1", "cwd": str(self.project), **payload}
         return subprocess.run(
-            ["bash", str(HOOK_SH), event],
+            [BASH, str(HOOK_SH), event],
             input=json.dumps(payload),
             capture_output=True,
             text=True,

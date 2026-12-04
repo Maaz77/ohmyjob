@@ -5,12 +5,16 @@ runs without a LinkedIn job, the run-folder removal and the tracker stop."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+
+import pytest
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import aa_lib as L
@@ -85,6 +89,13 @@ class TestMasterBash(Base):
         # the main session and other agents: no decision (their own permission flow)
         self.assertNoDecision(self.guard("Bash", {"command": "ls"}))
         self.assertNoDecision(self.guard("Bash", {"command": "ls"}, "Explore", "E1"))
+
+    def test_powershell_is_denied_to_every_application_agent_like_a_shell_it_does_not_use(self):
+        """Windows: Claude Code's PowerShell tool is a second shell; the master's commands go through Bash only."""
+        for agent_type, agent_id in ((M, "M1"), (W, "W1")):
+            self.assertDenied(self.guard("PowerShell", {"command": "ohmyjob apply next"}, agent_type, agent_id))
+        self.assertDenied(self.guard("PowerShell", {"command": "ls"}, DREAM_MASTER, "D1"))
+        self.assertNoDecision(self.guard("PowerShell", {"command": "ls"}))
 
 
 class TestReadsEditsAgents(Base):
@@ -469,6 +480,7 @@ class TestPreflightWithLinkedIn(Base):
 
 
 class TestRunFolders(Base):
+    @pytest.mark.skipif(sys.platform == "win32", reason="creates a symlink")
     def test_only_our_run_folders_are_removed(self):
         base = self.root / ".ohmyjob" / "run" / "apply"
         ours = base / "2026-10-17_abcdef"
@@ -1903,6 +1915,7 @@ class TestSlots(Base):
 
 
 class TestJudgeCommand(unittest.TestCase):
+    @pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
     def test_model_is_an_alias_and_path_is_tried_first(self):
         import judge
 
@@ -1926,6 +1939,44 @@ class TestJudgeCommand(unittest.TestCase):
             finally:
                 os.environ.clear()
                 os.environ.update(old)
+
+    def test_child_env_keeps_the_windows_variables_and_drops_the_session(self):
+        import judge
+
+        windows = (
+            "SYSTEMROOT",
+            "SYSTEMDRIVE",
+            "WINDIR",
+            "COMSPEC",
+            "PATHEXT",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "PROGRAMDATA",
+            "TEMP",
+            "TMP",
+        )
+        session = {"CLAUDECODE": "1", "AA_SESSION": "x", "OHMYJOB_WORKSPACE": "/w"}
+        with unittest.mock.patch.dict(os.environ, {**{k: "v-" + k for k in windows}, **session}):
+            env = judge._env()
+        self.assertEqual({k: env[k] for k in windows}, {k: "v-" + k for k in windows})
+        self.assertFalse(set(session) & set(env))
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="claude.exe only exists on Windows")
+    def test_claude_exe_is_found_in_the_fallback_folder_when_not_on_path(self):
+        import judge
+
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / ".local" / "bin" / "claude.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"MZ")
+            env = {"USERPROFILE": d, "HOME": d, "PATH": str(Path(d) / "empty")}
+            with unittest.mock.patch.dict(os.environ, env):
+                for k in ("AA_JUDGE_CMD", "AA_CLAUDE_BIN"):
+                    os.environ.pop(k, None)
+                self.assertEqual(judge.claude_command(), [str(exe)])
 
 
 TAIL = '\n\nViewport: 1920x825\n\nTab Context:\n- Executed on tabId: 101\n- Available tabs:\n  • tabId 101: "Apply" ("%s")\n'
@@ -2689,6 +2740,7 @@ class TestGuardLoosenings(Base):
 
     # ---- 2. A second upload file
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="creates a symlink")
     def test_upload_takes_the_resume_or_one_file_of_its_folder(self):
         self.start()
         self.read(sample("constructed_form_page.txt"))

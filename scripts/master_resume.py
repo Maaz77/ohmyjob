@@ -16,7 +16,6 @@ old Profile.md as .ohmyjob/backup/Profile-<UTC timestamp>.md) and prints `OK <ba
 from __future__ import annotations
 
 import datetime
-import os
 import re
 import shutil
 import sys
@@ -321,7 +320,7 @@ def write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    W.replace_file(tmp, path)
 
 
 def build_draft() -> list[str]:

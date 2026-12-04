@@ -182,11 +182,11 @@ One complete yaml per resume (no shared base file; `Template.yaml` is the annota
 
 ## Hook routing and the guard model
 
-Hooks are declared in `hooks/hooks.json` and all enter through `scripts/hook.sh <event>`:
+Hooks are declared in `hooks/hooks.json` and all enter through `scripts/hook.sh <event>`. Every hook there is shell-form, `"${BASH:-bash}" "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh" <event>`, because on Windows an exec-form `bash` follows PATH to the WSL launcher or to nothing; do not change it back to exec form.
 
 | Event | Fires on | Does |
 |---|---|---|
-| `guard` | PreToolUse of Chrome tools, Read, Edit, Write, Bash, Agent | Allow, deny or rewrite. |
+| `guard` | PreToolUse of Chrome tools, Read, Edit, Write, Bash, PowerShell, Agent | Allow, deny or rewrite. |
 | `handback` | PreToolUse of `SubagentHandback` | Checks a worker's report; refuses a bad one (twice at most). |
 | `snapshot` | PostToolUse of Chrome tools | Saves each page and its element refs; compacts long pages for the application worker. |
 | `capture` | SubagentStop of an ohmyjob worker | The same report checks on the worker's final text. |
@@ -324,7 +324,7 @@ The workspace is the `ohmyjob/` folder inside the project folder (the folder Cla
 
 In the plugin data folder (`${CLAUDE_PLUGIN_DATA}`, survives updates): the virtualenv, uv's own Python and cache, `uv` if it was missing, TinyTeX if no system LaTeX built the template, the LaTeX font caches (`texmf-var/`) and a stable copy of the extension. Nothing is installed on the user's `PATH`, in `~/.local`, in `~/.cache` or in a system folder; `bin/ohmyjob` and the resume build pass the same scoped `UV_*` and `TEXMF*` settings to every later run. Its path depends on how the plugin is loaded, which is why setup writes it into `env.sh` on every run.
 
-Job id: a LinkedIn `/jobs/view/<id>` keeps its id; any other address gives `9` plus 14 hash digits, with tracking parameters ignored. One rule (`job_key.py`) serves the scraper, the folders and reconcile. The tracker is saved atomically; a save is refused while Excel or LibreOffice has the file open, or when the file changed on disk since the run loaded it.
+Job id: a LinkedIn `/jobs/view/<id>` keeps its id; any other address gives `9` plus 14 hash digits, with tracking parameters ignored. One rule (`job_key.py`) serves the scraper, the folders and reconcile. The tracker is saved atomically (on Windows the replace retries for 30 s, then asks the candidate to close the tracker in Excel); a save is refused while Excel or LibreOffice has the file open, or when the file changed on disk since the run loaded it.
 
 ### Job status life cycle
 

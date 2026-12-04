@@ -15,6 +15,11 @@
 # costs one Python start, never a different decision. The rules come from the parsed top-level JSON in Python.
 set -u
 
+# Windows (Git Bash, ADR 0005): $OSTYPE is a builtin, so no fork on the calls that end here. Elsewhere none of the
+# Windows branches below runs.
+win=0; py_rel="venv/bin/python"
+case "${OSTYPE:-}" in msys*|cygwin*) win=1; py_rel="venv/Scripts/python.exe" ;; esac
+
 event="${1:-}"
 input=$(cat)  # stdin can be read once; the Python script gets it again below
 
@@ -33,10 +38,31 @@ find_all() {  # find_all <key> -> fills the array `found`
 # is D when D/ohmyjob.json exists, else D/ohmyjob when D/ohmyjob/ohmyjob.json exists. Start folders: CLAUDE_PROJECT_DIR
 # (the folder Claude was started in: the project folder, or a folder inside it), else every stdin cwd (Claude may have
 # been started elsewhere and then moved in; CLAUDE_PROJECT_DIR is not set for every caller), up to /. None: not an
-# ohmyjob workspace, do nothing. No forks: this runs on every call. A path that is not absolute is no workspace.
+# ohmyjob workspace, do nothing. No forks for a drive path: this runs on every call. A path that is not absolute is no workspace.
+# Windows: a drive start folder (C:\x, C:/x, c:\x) is made /c/x in bash, with no fork; a UNC share (\\server\share)
+# goes through `cygpath -u` (one fork); one that starts with / stays. Any other non-empty start folder (foo, ., C:foo,
+# \x, ~), and a UNC share that cygpath cannot convert, is unreadable: the guard denies the call (it never fails
+# open), every other event finds no workspace. POSIX: a relative start folder is no workspace.
 find_workspace() {  # find_workspace <dir> -> sets `root`
-  local dir="$1"
+  local dir="$1" d rest
   root=""
+  if [ "$win" = 1 ] && [ -n "$dir" ]; then
+    case "$dir" in
+      /*) ;;
+      [A-Za-z]:|[A-Za-z]:[\\/]*) d=${dir:0:1} rest=${dir:2}; dir="/${d,,}${rest//\\//}" ;;
+      \\\\*) dir=$(cygpath -u "$dir" 2>/dev/null) || dir="" ;;
+      *) dir="" ;;
+    esac
+    case "$dir" in
+      /*) ;;
+      *)
+        if [ "$event" = guard ]; then
+          echo "ohmyjob: the start folder is not an absolute path, the call is blocked" >&2
+          exit 2
+        fi
+        return ;;
+    esac
+  fi
   while [ -n "$dir" ]; do
     case "$dir" in /*) ;; *) return ;; esac
     if [ -f "$dir/ohmyjob.json" ]; then root="$dir"; return; fi
@@ -48,6 +74,7 @@ find_workspace "${CLAUDE_PROJECT_DIR:-}"
 if [ -z "$root" ]; then
   find_all cwd
   for dir in ${found[@]+"${found[@]}"}; do
+    [ "$win" = 1 ] && dir=${dir//\\\\/\\}  # a Windows cwd is JSON-escaped: C:\\proj is C:\proj
     find_workspace "$dir"
     [ -z "$root" ] || break
   done
@@ -87,7 +114,11 @@ case "$event" in
 esac
 [ -n "$script" ] || exit 0
 
-py="${CLAUDE_PLUGIN_DATA:+$CLAUDE_PLUGIN_DATA/venv/bin/python}"  # never `uv run`: this runs on every call
+data="${CLAUDE_PLUGIN_DATA:-}"
+if [ "$win" = 1 ] && [ -n "$data" ]; then
+  case "$data" in /*) ;; *) data=$(cygpath -u "$data" 2>/dev/null) ;; esac
+fi
+py="${data:+$data/$py_rel}"  # never `uv run`: this runs on every call
 if [ -z "$py" ] || [ ! -x "$py" ]; then
   # Keep the main session usable, so that /ohmyjob:setup can run; stop every agent (an agent's Chrome call too).
   message="ohmyjob: environment missing or stale, run /ohmyjob:setup"
@@ -101,6 +132,12 @@ if [ -z "$py" ] || [ ! -x "$py" ]; then
 fi
 
 export OHMYJOB_WORKSPACE="$root"  # a candidate: Python re-derives the workspace from the parsed top-level cwd
-src=$(dirname "${BASH_SOURCE[0]}")
+if [ "$win" = 1 ]; then
+  export PYTHONUTF8=1  # the hook JSON is UTF-8; Windows would decode it with the code page
+  src=${BASH_SOURCE[0]%[/\\]*}  # dirname takes only / as a separator
+  [ "$src" != "${BASH_SOURCE[0]}" ] || src=.
+else
+  src=$(dirname "${BASH_SOURCE[0]}")
+fi
 here=$(cd "$src" && pwd)
-exec "${CLAUDE_PLUGIN_DATA}/venv/bin/python" "$here/$script" "$event" <<<"$input"
+exec "$py" "$here/$script" "$event" <<<"$input"

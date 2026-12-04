@@ -1197,9 +1197,8 @@ def cmd_build(args: argparse.Namespace) -> None:
     with L.locked(run_dir):
         state = L.load_state(run_dir)
         job = state["jobs"][key]
-        job["command"] = (
-            f"ohmyjob resume build '{yaml_path.relative_to(W.ROOT) if yaml_path.is_relative_to(W.ROOT) else yaml_path}'"
-        )
+        shown = yaml_path.relative_to(W.ROOT) if yaml_path.is_relative_to(W.ROOT) else yaml_path
+        job["command"] = f"ohmyjob resume build '{shown.as_posix()}'"  # run in Git Bash on Windows: forward slashes
         if status == "OK" and pdf.exists():
             if pages is not None and pages < job["pages"]:
                 pdf.unlink(missing_ok=True)
@@ -1524,7 +1523,7 @@ def deny(reason: str) -> None:
 
 def resolved(path: Any) -> Optional[Path]:
     try:
-        return Path(str(path or "")).expanduser().resolve()
+        return Path(W.native_path(str(path or ""))).expanduser().resolve()
     except (OSError, RuntimeError):
         return None
 
@@ -1542,7 +1541,7 @@ def time_up(agent: str) -> str:
 
 
 def hook_guard(inp: dict) -> None:
-    """PreToolUse (Read, Edit, Write, Bash, Agent, Chrome) of the prep agents: each one stays inside its own job.
+    """PreToolUse (Read, Edit, Write, Bash, PowerShell, Agent, Chrome) of the prep agents: each one stays inside its own job.
     The agent is the parsed top-level agent_type, never text from tool_input."""
     tool, ti = str(inp.get("tool_name") or ""), inp.get("tool_input") or {}
     agent, agent_id = inp.get("agent_type"), str(inp.get("agent_id") or "")
@@ -1560,7 +1559,7 @@ def hook_guard(inp: dict) -> None:
     run_dir = current_run_dir()
     if run_dir is None:
         deny("No active /ohmyjob:prep-jobs run.")
-    raw_path = str(ti.get("file_path") or "")
+    raw_path = W.native_path(str(ti.get("file_path") or ""))
     if raw_path and not os.path.isabs(os.path.expanduser(raw_path)):
         deny("Use an absolute path.")  # a relative one would resolve against this hook's folder, not the agent's
     target = resolved(raw_path)
