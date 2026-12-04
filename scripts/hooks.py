@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code hooks for the application assistant (hooks/hooks.json -> scripts/hook.sh -> this file).
 
-  hooks.py guard        PreToolUse   Chrome tools, Read, Edit, Write, Bash, Agent   enforces the rules
+  hooks.py guard        PreToolUse   Chrome tools, Read, Edit, Write, Bash, PowerShell, Agent   enforces the rules
   hooks.py snapshot     PostToolUse  Chrome tools                saves page and tab data (every Chrome caller but prep agents)
   hooks.py handback     PreToolUse   SubagentHandback            checks and saves the worker result
   hooks.py capture      SubagentStop application-worker          the same, when the result is final text
@@ -1987,6 +1987,13 @@ def guard(inp: dict) -> Decision:
                 command=str(ti.get("command"))[:200],
             )
         return allow()
+    if tool == "PowerShell":  # Windows' second shell: the master's commands go through Bash only
+        return deny(
+            run_dir,
+            "Use the Bash tool for the 'ohmyjob apply ...' commands of your steps; no other shell.",
+            tool=tool,
+            agent_type=agent_type,
+        )
     if tool in ("Edit", "Write"):
         return deny(run_dir, "This agent edits no files.", tool=tool, agent_type=agent_type)
     if tool == "Agent":
@@ -2012,7 +2019,7 @@ def guard(inp: dict) -> Decision:
         return allow()
     if not tool.startswith(PREFIX):
         # the matcher's backstop, not a live path: hooks.json sends `guard` only the Chrome tools and Read, Edit,
-        # Write, Bash and Agent, and each of those returned above. A no-decision here, never an allow, in case it does
+        # Write, Bash, PowerShell and Agent, and each of those returned above. A no-decision here, never an allow, in case it does
         return NO_DECISION
     short = tool[len(PREFIX) :]
 

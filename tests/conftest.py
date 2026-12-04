@@ -562,3 +562,20 @@ def setup(workspace, monkeypatch):
         return workspace_module.load_config(workspace)["search"]
 
     return workspace, boards, calls, configure
+
+
+def make_venv(data: Path) -> Path:
+    """<data>/venv with a python that runs the test interpreter: an sh wrapper on POSIX (bin/python); on Windows a real
+    venv (Scripts/python.exe) that sees this interpreter's packages. Returns the venv's python."""
+    if os.name != "nt":
+        python = data / "venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        python.chmod(python.stat().st_mode | 0o100)
+        return python
+    import sysconfig
+    import venv
+
+    venv.create(data / "venv", with_pip=False)
+    (data / "venv" / "Lib" / "site-packages" / "tests.pth").write_text(sysconfig.get_path("purelib") + "\n")
+    return data / "venv" / "Scripts" / "python.exe"

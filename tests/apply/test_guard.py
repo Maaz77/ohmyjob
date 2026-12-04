@@ -90,6 +90,13 @@ class TestMasterBash(Base):
         self.assertNoDecision(self.guard("Bash", {"command": "ls"}))
         self.assertNoDecision(self.guard("Bash", {"command": "ls"}, "Explore", "E1"))
 
+    def test_powershell_is_denied_to_every_application_agent_like_a_shell_it_does_not_use(self):
+        """Windows: Claude Code's PowerShell tool is a second shell; the master's commands go through Bash only."""
+        for agent_type, agent_id in ((M, "M1"), (W, "W1")):
+            self.assertDenied(self.guard("PowerShell", {"command": "ohmyjob apply next"}, agent_type, agent_id))
+        self.assertDenied(self.guard("PowerShell", {"command": "ls"}, DREAM_MASTER, "D1"))
+        self.assertNoDecision(self.guard("PowerShell", {"command": "ls"}))
+
 
 class TestReadsEditsAgents(Base):
     def test_reads(self):
@@ -1936,8 +1943,21 @@ class TestJudgeCommand(unittest.TestCase):
     def test_child_env_keeps_the_windows_variables_and_drops_the_session(self):
         import judge
 
-        windows = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "HOMEDRIVE",
-                   "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "TEMP", "TMP")
+        windows = (
+            "SYSTEMROOT",
+            "SYSTEMDRIVE",
+            "WINDIR",
+            "COMSPEC",
+            "PATHEXT",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "PROGRAMDATA",
+            "TEMP",
+            "TMP",
+        )
         session = {"CLAUDECODE": "1", "AA_SESSION": "x", "OHMYJOB_WORKSPACE": "/w"}
         with unittest.mock.patch.dict(os.environ, {**{k: "v-" + k for k in windows}, **session}):
             env = judge._env()
@@ -1959,7 +1979,7 @@ class TestJudgeCommand(unittest.TestCase):
                 self.assertEqual(judge.claude_command(), [str(exe)])
 
 
-TAIL ='\n\nViewport: 1920x825\n\nTab Context:\n- Executed on tabId: 101\n- Available tabs:\n  • tabId 101: "Apply" ("%s")\n'
+TAIL = '\n\nViewport: 1920x825\n\nTab Context:\n- Executed on tabId: 101\n- Available tabs:\n  • tabId 101: "Apply" ("%s")\n'
 PAGE_NAV = (
     'dialog "Step 2" [ref_40]\n button "Back" [ref_71] type="button"\n button "Next" [ref_66] type="button"\n'
     ' button "Help" [ref_72] type="button"\n radio "Yes" [ref_51] type="radio"\n'
