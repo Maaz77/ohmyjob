@@ -605,7 +605,7 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
             )
             excluded_rows += 1
             continue
-        folder = root / "Applications" / C.folder_name(job["key"], job["company"], job["title"])
+        folder = root / "Applications" / C.folder_name(job["key"], job["company"], job["title"], root / "Applications")
         try:
             folder.mkdir(parents=True)  # never into an existing folder
         except FileExistsError:

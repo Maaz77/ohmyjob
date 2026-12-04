@@ -334,7 +334,7 @@ def run(root: Path, postings: list[str], search: dict) -> int:
             )
             kind = "already known" if message else "ready"
         if kind == "ready":
-            folder = root / "Applications" / C.folder_name(job["key"], job["company"], job["title"])
+            folder = root / "Applications" / C.folder_name(job["key"], job["company"], job["title"], root / "Applications")
             try:
                 folder.mkdir(parents=True)  # never into an existing folder
             except FileExistsError:
