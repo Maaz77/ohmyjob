@@ -1197,9 +1197,8 @@ def cmd_build(args: argparse.Namespace) -> None:
     with L.locked(run_dir):
         state = L.load_state(run_dir)
         job = state["jobs"][key]
-        job["command"] = (
-            f"ohmyjob resume build '{yaml_path.relative_to(W.ROOT) if yaml_path.is_relative_to(W.ROOT) else yaml_path}'"
-        )
+        shown = yaml_path.relative_to(W.ROOT) if yaml_path.is_relative_to(W.ROOT) else yaml_path
+        job["command"] = f"ohmyjob resume build '{shown.as_posix()}'"  # run in Git Bash on Windows: forward slashes
         if status == "OK" and pdf.exists():
             if pages is not None and pages < job["pages"]:
                 pdf.unlink(missing_ok=True)
