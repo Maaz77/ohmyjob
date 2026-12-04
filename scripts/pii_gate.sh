@@ -23,18 +23,24 @@ sed -e "1s/^"$'\xef\xbb\xbf'"//" -e "s/"$'\r'"\$//" "$terms" | grep -v '^[[:spac
 
 command -v rg >/dev/null 2>&1 || { echo "pii_gate.sh: ripgrep (rg) is required, install it first" >&2; exit 2; }
 excludes=(-g '!/.git' -g '!/.venv/' -g '!/tmp/' -g '!__pycache__' -g '!.pytest_cache' -g '!*.pyc' -g '!.DS_Store')
-# The start is "./", not ".": on Windows rg joins "." and a name with a backslash (".\tmp"), which its rooted globs above do not
-# match, so .git and tmp/ were searched. "./tmp" they do match. --path-separator=/ prints "/" there too, like POSIX.
+# On Windows rg ignores the rooted globs above (!/.git, !/tmp/, !/.venv/), so the root ones are also dropped from its output.
+# The start is "./" so every path prints as ./name, with --path-separator=/ giving "/" there too, like POSIX.
 # MSYS2_ARG_CONV_EXCL keeps Git Bash from rewriting that "/" into its install path before rg.exe sees it; other args still convert.
 
 # File names count too: a file called <Owner>_Resume.yaml is a leak whatever it holds. Same regex dialect (rg's) as the
 # content search; a failure of either step ends the gate with 2, never with a pass.
+root_skip='^\./(\.git|\.venv|tmp)(/|:|$)'
 files="$(MSYS2_ARG_CONV_EXCL='--path-separator=' rg --files --hidden --no-ignore --path-separator=/ "${excludes[@]}" ./ 2>&1)" || { echo "pii_gate.sh: listing the files failed: $files" >&2; exit 2; }
+files="$(printf '%s\n' "$files" | grep -Ev "$root_skip")" || true
 name_hits="$(printf '%s\n' "$files" | rg -i -f "$patterns" 2>&1)"
 name_status=$?
 [ "$name_status" -le 1 ] || { echo "pii_gate.sh: matching the file names failed: $name_hits" >&2; exit 2; }
 hits="$(MSYS2_ARG_CONV_EXCL='--path-separator=' rg -a -i -n --hidden --no-ignore --path-separator=/ "${excludes[@]}" -f "$patterns" ./ 2>&1)"
 status=$?
+if [ "$status" -le 1 ]; then
+  hits="$(printf '%s\n' "$hits" | grep -Ev "$root_skip")" || true
+  [ -n "$hits" ] && status=0 || status=1
+fi
 
 if [ "$status" -eq 0 ] || [ "$name_status" -eq 0 ]; then
   [ "$name_status" -ne 0 ] || echo "path: ${name_hits//$'\n'/$'\n'path: }"
