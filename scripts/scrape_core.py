@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import unicodedata
 from datetime import date, datetime, timedelta
@@ -473,7 +474,9 @@ _RESERVED_STEMS = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
 }  # Windows device names; os.path.isreserved is 3.13+ and Windows-only
 _MAX_FOLDER_PATH = 247  # Windows: CreateDirectory needs room for an 8.3 name (MAX_PATH 260 - NUL - 12), in UTF-16 units
 _MAX_FILE_PATH = 259  # the longest file inside a job folder, in UTF-16 units
-_LONGEST_FILE_NAME = 56  # "<resume_name>.yaml": pj.MAX_NAME (50) + ".yaml" + the separator; pj is heavy to import here, so a test pins the match
+_LONGEST_FILE_NAME = 58  # "<resume_name>.pdf.tmp", the temp file resume_build copies the PDF to: pj.MAX_NAME (50) + 8; pj is heavy to import here, so a test pins the match
+_LONGEST_STATUS_FOLDER = "Needs-Attention"  # the job folder moves from Applications to a sibling of that name; workspace.py names them, a test pins the match
+_WINDOWS = os.name == "nt"  # the UTF-16 path budget is a Windows limit; elsewhere only the byte limit applies
 
 
 def _utf16_len(text: str) -> int:
@@ -492,16 +495,15 @@ def safe_component(name: str) -> str:
 def folder_name(key: str, company: Any, title: Any, base: Optional[Path] = None) -> str:
     """<job_key>_<Company>_<Title>, like the folders the other tools read ("4399000001_Lumenfield-Logistics_Operations-Analyst").
 
-    Short enough that the folder path (base + name) and the longest file in it fit Windows' limits.
+    On Windows, short enough that the folder path and the longest file in it fit MAX_PATH. That holds in `base` and in
+    every sibling status folder the job moves to later, so both are measured from the longest of them.
     """
     prefix = f"{key}_"
     room = _MAX_FOLDER_NAME_BYTES
     units = _MAX_FOLDER_PATH
-    if base is not None:
-        units = min(
-            _MAX_FOLDER_PATH - _utf16_len(str(base)) - 1,
-            _MAX_FILE_PATH - _utf16_len(str(base)) - 2 - _LONGEST_FILE_NAME,
-        )
+    if _WINDOWS and base is not None:
+        top = _utf16_len(str(base.parent)) + 1 + max(_utf16_len(base.name), len(_LONGEST_STATUS_FOLDER))
+        units = min(_MAX_FOLDER_PATH - top - 1, _MAX_FILE_PATH - top - 2 - _LONGEST_FILE_NAME)
     out = prefix
     room -= len(prefix.encode("utf-8"))
     units -= _utf16_len(prefix)

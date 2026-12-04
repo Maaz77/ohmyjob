@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import errno
 import json
 import os
 import re
@@ -27,7 +28,8 @@ WORKSPACE_DIR = "ohmyjob"  # the workspace folder setup creates in the project f
 @contextlib.contextmanager
 def file_lock(handle) -> Iterator[None]:
     """An exclusive lock on an open lock file, waiting its turn. POSIX: flock. Windows: msvcrt.locking on byte 0,
-    retried (non-blocking mode) with a short sleep; the file is opened in append mode, so seek(0) before lock and unlock.
+    retried (non-blocking mode) with a short sleep while another process holds it (EACCES, EDEADLOCK; any other error
+    is raised); the file is opened in append mode, so seek(0) before lock and unlock.
     The platform modules are imported here so that every module that locks also imports on Windows."""
     if os.name == "nt":
         import msvcrt
@@ -37,7 +39,9 @@ def file_lock(handle) -> Iterator[None]:
             try:
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
                 break
-            except OSError:
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, getattr(errno, "EDEADLOCK", errno.EDEADLK)):
+                    raise
                 time.sleep(0.05)
         try:
             yield
@@ -54,11 +58,14 @@ def file_lock(handle) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def replace_file(src, dst, wait: float = 2.0) -> None:
+def replace_file(src, dst, wait: float = 2.0, check: Optional[Callable[[], None]] = None) -> None:
     """The one atomic replace. Windows refuses it (PermissionError) while another process has `dst` open, so retry
-    for `wait` seconds, then raise. POSIX replaces over open files: os.replace as is."""
+    for `wait` seconds, then raise. POSIX replaces over open files: os.replace as is.
+    `check` runs before every attempt, so a retry never overwrites a change made while we waited; it raises to stop."""
     deadline = time.monotonic() + wait
     while True:
+        if check is not None:
+            check()
         try:
             os.replace(src, dst)
             return
