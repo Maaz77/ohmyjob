@@ -6,7 +6,7 @@ Everything you need before the first round: what to check, how to install, how t
 
 Check all of this **before** you install anything:
 
-- **macOS or Linux.** Windows is not supported.
+- **macOS, Linux or Windows 11 (experimental).** Windows 11 on x64 and ARM64 is checked by research and by CI on Windows runners, not yet on a real PC. It needs **Git for Windows** (https://git-scm.com/download/win), installed **before** the plugin: the hooks and setup run through its bash. Without it, the never-submit guard blocks every guarded tool call in every Claude session, and `/ohmyjob:setup` stops and tells you to install it. After installing it, restart Claude Code. Run every command in this guide from Git Bash or from Claude Code's Bash tool, not from WSL.
 - **Claude Code 2.1.306 or newer.** Check with `claude --version`, update with `claude update`.
 - **git.** The install below fetches this plugin from GitHub with git, and `claude plugin update` uses it too. Check with `git --version`; on macOS that prompts to install the Xcode command line tools, on Debian or Ubuntu use `sudo apt install git`. Nothing in the daily workflow needs git.
 - **A direct Anthropic plan** — Pro, Max, Team or Enterprise — signed in with `/login`. An API key turns Claude in Chrome off, and stage 3 then cannot run.
@@ -167,10 +167,22 @@ Set your boards, your search terms, your location and country, and whichever fil
 Only stage 3 needs this, so you can leave it until you get there — but do all five steps before your first application run, because each one of them blocks the run on its own.
 
 1. **Install the Claude in Chrome extension** in Chrome, Edge or Brave, from the Chrome Web Store, and sign in to it with the same Anthropic account you use in Claude Code. This is the extension that lets Claude see and click pages at all.
-2. **Load the ohmyjob helper extension.** It opens page pop-ups — a sign-in window, for instance — as ordinary tabs, so the application workers can reach them, and it groups finished tabs for you. Setup prints its folder path. In Chrome open `chrome://extensions`, switch on **Developer mode**, click **Load unpacked** and choose that folder. The folder is inside `~/.claude/`, which macOS hides in the file picker: press **Cmd+Shift+.** to show hidden folders, or **Cmd+Shift+G** and paste the path. Keep the folder where it is: it survives plugin updates.
+2. **Load the ohmyjob helper extension.** It opens page pop-ups — a sign-in window, for instance — as ordinary tabs, so the application workers can reach them, and it groups finished tabs for you. Setup prints its folder path. In Chrome open `chrome://extensions`, switch on **Developer mode**, click **Load unpacked** and choose that folder. The folder is inside `~/.claude/`, which macOS hides in the file picker: press **Cmd+Shift+.** to show hidden folders, or **Cmd+Shift+G** and paste the path. On Windows use Chrome or Edge, open `chrome://extensions` (or `edge://extensions`), switch on **Developer mode**, click **Load unpacked** and paste the printed path into the folder box; no macOS shortcut is needed. Keep the folder where it is: it survives plugin updates.
 3. **Allow the Claude extension on the sites you will use** — the job boards and the company career sites. Open the Claude extension's settings in Chrome and grant per-site access there. These permissions live in the extension and nothing in this plugin can set them for you.
 4. **Sign in to the job boards in that Chrome profile** — LinkedIn above all, and any other board you search. The workers use the session that is already in the browser; they never type a password, and a site that asks for one stops the job with a note instead.
 5. **Sign in to Google in that Chrome profile**, with the account whose email is in your `Profile.md`. Many career sites offer "Continue with Google", and that is the one sign-in route the workers can take on their own. Without it, every site that puts a wall in front of its form ends the round at "Needs Attention" for you to handle by hand.
+
+### Windows: checks for the tester
+
+Windows support is experimental until someone confirms these on a real PC. If you have one, please check:
+
+- Your real `PATH` layouts work, including WSL installed with a distribution.
+- `claude --chrome` connects in Chrome, then in Edge and Brave, also with Claude Desktop on the same machine.
+- The helper extension loads, and its `tabGroups` calls work in Edge and Brave.
+- The full TeX package install and a resume build work on ARM64.
+- pyyaml installs on ARM64 without a C compiler.
+
+Once these are confirmed, the "experimental" label will be dropped.
 
 Next: [the four stages](STAGES.md).
 
