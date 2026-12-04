@@ -478,7 +478,8 @@ def test_env_sh_accepts_the_exe_names_of_uv_and_lualatex(plugin, workspace, name
     var = "OHMYJOB_UV" if name.startswith("uv") else "OHMYJOB_LUALATEX"
     (workspace / ".ohmyjob").mkdir()
     (workspace / ".ohmyjob" / "env.sh").write_text(f"{var}='/c/tools/{name}'\n", newline="\n")
-    assert report(run(plugin, "scrape", cwd=workspace))[var] == f"/c/tools/{name}"
+    # Git Bash hands a native program the Windows spelling of the /c/... value
+    assert Path(report(run(plugin, "scrape", cwd=workspace))[var]) == Path(f"C:/tools/{name}")
 
 
 @windows_only
