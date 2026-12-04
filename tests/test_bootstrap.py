@@ -25,6 +25,9 @@ SYSTEM_PATH = ":".join(
 )
 
 
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="sh stubs run as programs; Windows coverage for this module is added by #107")
+
+
 def _texmfhome() -> str:
     """The user TeX tree of the real HOME: the tests use a fake HOME, and the system TeX may keep packages there."""
     try:

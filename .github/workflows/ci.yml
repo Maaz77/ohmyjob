@@ -61,6 +61,27 @@ jobs:
       - name: Run the tests
         run: uv run --frozen --with "pytest-xdist==3.8.0" pytest -q -n auto --dist loadfile tests
 
+  tests-windows:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: astral-sh/setup-uv@v5.4.1
+      - name: Install ripgrep
+        run: choco install ripgrep -y --no-progress
+      - name: Run the tests
+        run: uv run --frozen --with "pytest-xdist==3.8.0" pytest -q -n auto --dist loadfile tests
+
   pii-gate:
     name: PII gate
     runs-on: ubuntu-24.04

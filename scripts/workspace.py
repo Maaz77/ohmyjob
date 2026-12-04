@@ -10,16 +10,48 @@ workspace sets OHMYJOB_WORKSPACE and runs in a subprocess (or passes `root` to t
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
 import re
+import time
 import unicodedata
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 CONFIG_NAME = "ohmyjob.json"  # config and workspace marker: the hooks do nothing without it
 WORKSPACE_DIR = "ohmyjob"  # the workspace folder setup creates in the project folder (the one Claude starts in)
+
+
+@contextlib.contextmanager
+def file_lock(handle) -> Iterator[None]:
+    """An exclusive lock on an open lock file, waiting its turn. POSIX: flock. Windows: msvcrt.locking on byte 0,
+    retried (non-blocking mode) with a short sleep; the file is opened in append mode, so seek(0) before lock and unlock.
+    The platform modules are imported here so that every module that locks also imports on Windows."""
+    if os.name == "nt":
+        import msvcrt
+
+        while True:
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 class WorkspaceError(Exception):

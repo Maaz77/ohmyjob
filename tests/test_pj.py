@@ -910,6 +910,7 @@ def test_the_stale_cutoff_counts_from_the_workers_start(pe):
     assert state["done"] is False and "outcome" not in state
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="creates a symlink")
 def test_paths_must_be_absolute_and_inside_the_job(pe):
     pe.folder("1001", "Acme", "Analyst", score="7", resume=OPS)
     pe.row("1001", "Acme", "Analyst", "Matched")

@@ -18,7 +18,6 @@ from __future__ import annotations
 import collections
 import contextlib
 import datetime as _dt
-import fcntl
 import fnmatch
 import json
 import os
@@ -225,11 +224,8 @@ def current_run_dir() -> Optional[Path]:
 def locked(run_dir: Path) -> Iterator[None]:
     run_dir.mkdir(parents=True, exist_ok=True)
     with open(run_dir / ".lock", "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
+        with W.file_lock(handle):
             yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def load_state(run_dir: Path) -> dict:

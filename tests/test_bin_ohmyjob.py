@@ -35,6 +35,9 @@ STUB_SCRIPT = (
 LOCK = "version = 1\n# the plugin's lock\n"
 
 
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="sh stubs run as programs; Windows coverage for this module is added by #106")
+
+
 @pytest.fixture
 def plugin(tmp_path):
     """<plugin>/bin/ohmyjob (a copy), stub scripts, and a uv.lock."""
