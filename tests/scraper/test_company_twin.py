@@ -271,7 +271,9 @@ def test_the_windows_budget_is_measured_from_the_longest_sibling_status_folder(m
     base = Path("/" + "b" * 100) / "Applications"
     name = C.folder_name("1", "a" * 300, "", base)
     top = 1 + 100 + 1 + len(C._LONGEST_STATUS_FOLDER)  # the base's parent, the separator, Needs-Attention
-    assert top + 2 + len(name) + C._LONGEST_FILE_NAME == 259  # the longest file inside, which is tighter than the folder
+    assert (
+        top + 2 + len(name) + C._LONGEST_FILE_NAME == 259
+    )  # the longest file inside, which is tighter than the folder
 
 
 def test_the_path_budget_is_a_windows_limit_only(monkeypatch):
@@ -284,7 +286,9 @@ def test_the_path_budget_is_a_windows_limit_only(monkeypatch):
 def test_a_name_ending_in_a_dot_or_space_after_shortening_loses_them(monkeypatch):
     monkeypatch.setattr(C, "_WINDOWS", True)
     assert C.safe_component("1_Acme_Inc. ") == "1_Acme_Inc"
-    base = Path("/" + "b" * 191)  # 193 units to the end of the longest status folder leave 6: the cut of "1_Inc._Unknown" is "1_Inc."
+    base = Path(
+        "/" + "b" * 191
+    )  # 193 units to the end of the longest status folder leave 6: the cut of "1_Inc._Unknown" is "1_Inc."
     assert C.folder_name("1", "Inc.", "", base) == "1_Inc"
 
 

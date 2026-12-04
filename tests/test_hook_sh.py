@@ -264,7 +264,12 @@ def test_a_unc_start_folder_that_cygpath_cannot_convert_is_denied_by_the_guard(p
     proc = call(plugin, "guard", payload, "\\\\server\\share", data, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}")
     assert (proc.returncode, proc.stdout) == (2, "")
     assert "start folder" in proc.stderr
-    assert call(plugin, "report", payload, "\\\\server\\share", data, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}").returncode == 0
+    assert (
+        call(
+            plugin, "report", payload, "\\\\server\\share", data, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}"
+        ).returncode
+        == 0
+    )
 
 
 def drive_forms(folder):
