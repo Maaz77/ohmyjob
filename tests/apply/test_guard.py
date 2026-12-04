@@ -8,6 +8,8 @@ import json
 import shutil
 import subprocess
 import sys
+
+import pytest
 import tempfile
 import time
 import unittest
@@ -469,6 +471,7 @@ class TestPreflightWithLinkedIn(Base):
 
 
 class TestRunFolders(Base):
+    @pytest.mark.skipif(sys.platform == "win32", reason="creates a symlink")
     def test_only_our_run_folders_are_removed(self):
         base = self.root / ".ohmyjob" / "run" / "apply"
         ours = base / "2026-10-17_abcdef"
@@ -1903,6 +1906,7 @@ class TestSlots(Base):
 
 
 class TestJudgeCommand(unittest.TestCase):
+    @pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
     def test_model_is_an_alias_and_path_is_tried_first(self):
         import judge
 
@@ -2689,6 +2693,7 @@ class TestGuardLoosenings(Base):
 
     # ---- 2. A second upload file
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="creates a symlink")
     def test_upload_takes_the_resume_or_one_file_of_its_folder(self):
         self.start()
         self.read(sample("constructed_form_page.txt"))

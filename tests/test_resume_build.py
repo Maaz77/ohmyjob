@@ -238,6 +238,7 @@ def test_non_utf8_yaml_is_a_fail(env):
     assert status == "FAIL" and "UTF-8" in detail
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
 def test_ohmyjob_lualatex_beats_path(env, monkeypatch, tmp_path):
     marker = tmp_path / "ran"
     fake = tmp_path / "fakebin" / "lualatex"
@@ -250,6 +251,7 @@ def test_ohmyjob_lualatex_beats_path(env, monkeypatch, tmp_path):
     assert not any((env.parent / "build").iterdir())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
 def test_timeout_is_a_fail(env, monkeypatch, tmp_path):
     slow = tmp_path / "lualatex"
     slow.write_text("#!/bin/sh\nsleep 5\n")
@@ -562,6 +564,7 @@ def test_one_full_yaml_no_merge(env):
     assert not hasattr(W, "BASE_YAML") and not hasattr(rb, "_merge")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
 def test_texmf_variables_follow_ohmyjob_data(env, monkeypatch, tmp_path):
     seen = tmp_path / "seen.txt"
     fake = tmp_path / "lualatex"

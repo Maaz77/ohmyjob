@@ -22,7 +22,6 @@ Environment (tests and special set-ups):
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -303,11 +302,8 @@ def key_for(kind: str, payload: dict) -> str:
 def _cache_lock(run_dir: Path) -> Iterator[None]:
     run_dir.mkdir(parents=True, exist_ok=True)
     with open(run_dir / ".judge.lock", "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
+        with W.file_lock(handle):
             yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _read(run_dir: Path) -> dict:
@@ -355,8 +351,7 @@ def store_persistent(key: str, entry: dict) -> None:
         return
     W.STATE_DIR.mkdir(parents=True, exist_ok=True)
     with open(W.STATE_DIR / ".judge_cache.lock", "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
+        with W.file_lock(handle):
             entries = _persistent_entries()
             entries[key] = entry
             tmp = W.STATE_DIR / "judge_cache.json.tmp"
@@ -366,8 +361,6 @@ def store_persistent(key: str, entry: dict) -> None:
                 json.dumps({"stamp": _stamp(), "entries": entries}, ensure_ascii=False, indent=1), encoding="utf-8"
             )
             os.replace(tmp, W.STATE_DIR / "judge_cache.json")
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def store(run_dir: Path, key: str, entry: dict) -> None:

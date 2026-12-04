@@ -603,6 +603,7 @@ def test_file_read_error_is_a_workspace_error_and_an_os_error():
     assert str(W.FileReadError("x")) == "x"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks and chmod are POSIX-only")
 @pytest.mark.parametrize("make_unreadable", ["permission", "loop"])
 def test_an_unreadable_profile_or_resume_is_one_error_that_names_the_file(workspace, monkeypatch, make_unreadable):
     profile = workspace / "Profile.md"
@@ -625,6 +626,7 @@ def test_an_unreadable_profile_or_resume_is_one_error_that_names_the_file(worksp
         W.has_template_marker(resume)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks and chmod are POSIX-only")
 @pytest.mark.parametrize("make_unreadable", ["permission", "loop"])
 def test_an_unreadable_config_is_one_error_that_names_the_file(workspace, monkeypatch, make_unreadable):
     config = workspace / "ohmyjob.json"

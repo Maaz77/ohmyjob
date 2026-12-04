@@ -25,6 +25,9 @@ STUB_SCRIPT = (
 )
 
 
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="sh stubs run as programs; Windows coverage for this module is added by #105")
+
+
 @pytest.fixture
 def plugin(tmp_path):
     """A copy of hook.sh with stub scripts next to it, like <plugin>/scripts/."""

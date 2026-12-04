@@ -3,6 +3,7 @@ refuses to run without ripgrep."""
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -67,6 +68,7 @@ def test_only_the_root_tmp_is_skipped(repo):
     assert proc.returncode == 1 and "docs/tmp/leak.md" in proc.stdout
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks the tools into a folder")
 def test_without_ripgrep_it_exits_2_and_names_it(repo, tmp_path):
     bash = shutil.which("bash")
     empty = tmp_path / "nobin"

@@ -13,10 +13,15 @@ import shutil
 import stat
 import subprocess
 import sys
+
+import pytest
 from conftest import Base, C, INDEED_JOB, M, MARKER_ROBOTS, ON, REPO
 
 
 HOOK_SH = REPO / "scripts" / "hook.sh"
+
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="sh stubs run as programs; Windows coverage for this module is added by #105")
 
 
 class TestMasterTabsThroughHookSh(Base):
