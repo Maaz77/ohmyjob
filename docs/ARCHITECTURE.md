@@ -182,11 +182,11 @@ One complete yaml per resume (no shared base file; `Template.yaml` is the annota
 
 ## Hook routing and the guard model
 
-Hooks are declared in `hooks/hooks.json` and all enter through `scripts/hook.sh <event>`:
+Hooks are declared in `hooks/hooks.json` and all enter through `scripts/hook.sh <event>`. Every hook there is shell-form, `"${BASH:-bash}" "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh" <event>`, because on Windows an exec-form `bash` follows PATH to the WSL launcher or to nothing; do not change it back to exec form.
 
 | Event | Fires on | Does |
 |---|---|---|
-| `guard` | PreToolUse of Chrome tools, Read, Edit, Write, Bash, Agent | Allow, deny or rewrite. |
+| `guard` | PreToolUse of Chrome tools, Read, Edit, Write, Bash, PowerShell, Agent | Allow, deny or rewrite. |
 | `handback` | PreToolUse of `SubagentHandback` | Checks a worker's report; refuses a bad one (twice at most). |
 | `snapshot` | PostToolUse of Chrome tools | Saves each page and its element refs; compacts long pages for the application worker. |
 | `capture` | SubagentStop of an ohmyjob worker | The same report checks on the worker's final text. |
