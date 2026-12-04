@@ -1524,7 +1524,7 @@ def deny(reason: str) -> None:
 
 def resolved(path: Any) -> Optional[Path]:
     try:
-        return Path(str(path or "")).expanduser().resolve()
+        return Path(W.native_path(str(path or ""))).expanduser().resolve()
     except (OSError, RuntimeError):
         return None
 
@@ -1560,7 +1560,7 @@ def hook_guard(inp: dict) -> None:
     run_dir = current_run_dir()
     if run_dir is None:
         deny("No active /ohmyjob:prep-jobs run.")
-    raw_path = str(ti.get("file_path") or "")
+    raw_path = W.native_path(str(ti.get("file_path") or ""))
     if raw_path and not os.path.isabs(os.path.expanduser(raw_path)):
         deny("Use an absolute path.")  # a relative one would resolve against this hook's folder, not the agent's
     target = resolved(raw_path)

@@ -1057,7 +1057,7 @@ def check_worker_action(ctx: Ctx, short: str, ti: dict, in_batch: bool = False) 
         # One path: the job's resume, or another file that already sits in the same folder (a cover letter the job's
         # folder holds). The candidate is resolved first (symlinks, "..", "~"), then its parent must be the resume's
         # parent, so no other directory is reachable and a link out of the folder does not count.
-        upload = Path(str(paths[0])).expanduser().resolve() if len(paths) == 1 else None
+        upload = Path(W.native_path(str(paths[0]))).expanduser().resolve() if len(paths) == 1 else None
         folder = Path(expected).resolve().parent
         if upload is None or (str(upload) != expected and not (upload.is_file() and upload.parent == folder)):
             # The worker reaches here for a second required document as often as for a wrong path, and uploading the
@@ -1484,7 +1484,10 @@ def read_allowed(run_dir: Optional[Path], file_path: Any, agent_id: Optional[str
 
     The brief is claimed by the first worker that reads it (a worker has no tab bound yet: it reads the brief first);
     'next' clears the claim when it hands the job to a new worker. One brief per agent. Other briefs and every result.json are refused."""
-    if run_dir is None or not isinstance(file_path, str) or not os.path.isabs(file_path):
+    if run_dir is None or not isinstance(file_path, str):
+        return False
+    file_path = W.native_path(file_path)
+    if not os.path.isabs(file_path):
         return False
     try:
         target = Path(file_path).resolve()
@@ -1815,7 +1818,7 @@ def dream_group(agent_id: Optional[str], *, bundle: Optional[Path] = None) -> Op
 def dream_read_allowed(file_path: Any, agent_id: Optional[str]) -> bool:
     """A dream worker reads: its bundle (which claims its group), any ATS note, and the worker's own rules."""
     try:
-        target = Path(str(file_path)).expanduser().resolve()
+        target = Path(W.native_path(str(file_path))).expanduser().resolve()
     except (OSError, RuntimeError):
         return False
     if target.suffix == ".md" and target.parent in (W.ATS_DIR.resolve(), W.USER_ATS_DIR.resolve()):
@@ -1837,7 +1840,7 @@ def dream_write_allowed(file_path: Any, agent_id: Optional[str]) -> bool:
     if claimed is None:
         return False
     try:
-        return Path(str(file_path)).expanduser().resolve() == Path(claimed[2]["note"]).resolve()
+        return Path(W.native_path(str(file_path))).expanduser().resolve() == Path(claimed[2]["note"]).resolve()
     except (OSError, RuntimeError):
         return False
 
@@ -2486,6 +2489,7 @@ def find_workspace(inp: dict) -> Optional[Path]:
 
     cwd = inp.get("cwd")
     for start in (cwd if isinstance(cwd, str) else None, os.environ.get("CLAUDE_PROJECT_DIR")):
+        start = workspace.native_path(start)
         if start and os.path.isabs(start):
             root = workspace.find_workspace(start)
             if root is not None:
