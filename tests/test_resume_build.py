@@ -895,14 +895,14 @@ def test_projects_section_prints_in_both_documents(env):
         rb.render(path, paper="a4")
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: MSYS path forms")
 def test_a_cli_path_in_msys_form_is_the_same_file_as_its_drive_form(tmp_path):
     path = tmp_path / "role.yaml"
     msys = f"/{path.drive[0].lower()}{path.as_posix()[len(path.drive) :]}"
     assert rb._path(msys).resolve() == rb._path(str(path)).resolve() == path.resolve()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: MSYS path forms")
 def test_msys_form_env_paths_resolve_to_the_drive_path(tmp_path, monkeypatch):
     msys = lambda p: f"/{p.drive[0].lower()}{p.as_posix()[len(p.drive) :]}"  # noqa: E731
     exe = tmp_path / "lualatex.exe"
