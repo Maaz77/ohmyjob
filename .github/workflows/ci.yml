@@ -139,8 +139,8 @@ jobs:
           export OHMYJOB_LUALATEX="$(command -v lualatex)"
           test -x "$OHMYJOB_LUALATEX"
           uv run --frozen pytest -q -rs tests/test_resume_build.py tests/test_bootstrap.py | tee pytest.out
-          # a skipped test would leave this job green with nothing run
-          if grep -q SKIPPED pytest.out; then echo "a test was skipped"; exit 1; fi
+          # a skipped test would leave this job green with nothing run; Windows-only tests skip on Linux by design
+          if grep SKIPPED pytest.out | grep -qv 'Windows only:'; then echo "a test was skipped"; exit 1; fi
 
   extension:
     name: Extension tests

@@ -735,7 +735,9 @@ def test_windows_branch_uses_scripts_python_and_asks_uv_for_312(tmp_path, shared
     assert f"OHMYJOB_PY='{e.data}/venv/Scripts/python.exe'" in env_sh
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="runs the real installers: uv, TinyTeX, tlmgr, lualatex on Windows")
+@pytest.mark.skipif(
+    sys.platform != "win32", reason="Windows only: runs the real installers (uv, TinyTeX, tlmgr, lualatex)"
+)
 def test_windows_real_setup(tmp_path):
     """Acceptance of #107 on the Windows runners: uv, venv, TinyTeX unpacked (not installed), lualatex.exe builds."""
     data = tmp_path / "data"
