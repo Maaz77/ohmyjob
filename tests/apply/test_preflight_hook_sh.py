@@ -10,18 +10,12 @@ from __future__ import annotations
 
 import json
 import shutil
-import stat
 import subprocess
-import sys
 
-import pytest
-from conftest import Base, C, INDEED_JOB, M, MARKER_ROBOTS, ON, REPO
+from conftest import Base, C, INDEED_JOB, M, MARKER_ROBOTS, ON, REPO, make_venv
 
 
 HOOK_SH = REPO / "scripts" / "hook.sh"
-
-
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="sh stubs run as programs; Windows coverage for this module is added by #105")
 
 
 class TestMasterTabsThroughHookSh(Base):
@@ -38,10 +32,7 @@ class TestMasterTabsThroughHookSh(Base):
         cls.project = project
         cls.env = {**cls.env, "OHMYJOB_WORKSPACE": str(moved)}
         data = cls.root.parent.parent / "data"
-        python = data / "venv" / "bin" / "python"
-        python.parent.mkdir(parents=True)
-        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
-        python.chmod(python.stat().st_mode | stat.S_IXUSR)
+        make_venv(data)
         cls.data = data
 
     def hook_sh(self, event: str, payload: dict) -> subprocess.CompletedProcess:

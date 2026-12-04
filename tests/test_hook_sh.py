@@ -5,12 +5,12 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from conftest import make_venv
 
 REPO = Path(__file__).resolve().parents[1]
 CHROME = "mcp__claude-in-chrome__computer"
@@ -25,7 +25,15 @@ STUB_SCRIPT = (
 )
 
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="sh stubs run as programs; Windows coverage for this module is added by #105")
+WIN = sys.platform == "win32"
+posix_only = pytest.mark.skipif(WIN, reason="needs chmod or a non-absolute start that Windows denies")
+
+
+def same_path(found, expected):
+    """Windows hands Python C:\\x, C:/x or /c/x; compare the folder, not the spelling."""
+    import workspace
+
+    return Path(workspace.native_path(found)) == Path(expected)
 
 
 @pytest.fixture
@@ -42,15 +50,19 @@ def plugin(tmp_path):
 @pytest.fixture
 def data(tmp_path):
     """A CLAUDE_PLUGIN_DATA whose venv python is the test interpreter."""
-    python = tmp_path / "data" / "venv" / "bin" / "python"
-    python.parent.mkdir(parents=True)
-    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
-    python.chmod(python.stat().st_mode | stat.S_IXUSR)
+    make_venv(tmp_path / "data")
     return tmp_path / "data"
 
 
+def base_env():
+    """POSIX: nothing but PATH. Windows: the whole environment (bash and python need SYSTEMROOT and friends)."""
+    if not WIN:
+        return {"PATH": "/usr/bin:/bin"}
+    return {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "OHMYJOB_"))}
+
+
 def call(hook, event, payload, project, data=None, **env_extra):
-    env = {"PATH": "/usr/bin:/bin", **env_extra}
+    env = {**base_env(), **env_extra}
     if project is not None:
         env["CLAUDE_PROJECT_DIR"] = str(project)
     if data is not None:
@@ -208,10 +220,61 @@ def test_capture_is_routed_exactly_like_handback(plugin, workspace, data, agent)
     assert (capture is None) == (agent not in ALL_AGENTS[1:6])
 
 
-@pytest.mark.parametrize("project", ["/", "//", "relative", ".", "a/b", "/nonexistent/deep/folder/"])
+@pytest.mark.parametrize(
+    "project",
+    ["/", "//", "/nonexistent/deep/folder/"] + ([] if WIN else ["relative", ".", "a/b"]),
+)
 def test_a_project_dir_outside_any_workspace_ends_quietly(plugin, data, project):
     proc = call(plugin, "guard", hook_input("ohmyjob:prep-master"), project, data)
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize("start", ["relative", ".", "a/b"])
+def test_a_start_folder_that_is_not_absolute_is_denied_on_windows_and_no_workspace_elsewhere(plugin, data, start):
+    """Windows: a start folder that is still not absolute after conversion cannot be searched, so the call is denied
+    (the guard never fails open). macOS and Linux: it is no workspace, as before."""
+    payload = hook_input("ohmyjob:prep-master")
+    for project, cwd in ((start, "/w"), (None, start)):
+        payload["cwd"] = cwd
+        proc = call(plugin, "guard", payload, project, data)
+        if WIN:
+            assert (proc.returncode, proc.stdout) == (2, ""), (project, cwd)
+            assert "start folder" in proc.stderr
+        else:
+            assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", ""), (project, cwd)
+
+
+def drive_forms(folder):
+    """The same folder as Claude Code on Windows may write it: C:\\x, C:/x, /c/x, lower-case drive, UNC share."""
+    text = str(folder)
+    drive, rest = text[0], text[2:].replace("\\", "/")
+    return [
+        text,
+        f"{drive}:{rest}",
+        f"/{drive.lower()}{rest}",
+        f"{drive.lower()}:{rest.replace('/', chr(92))}",
+        f"{chr(92) * 2}localhost{chr(92)}{drive}${rest.replace('/', chr(92))}",
+    ]
+
+
+@pytest.mark.skipif(not WIN, reason="drive-letter and UNC start folders only exist on Windows")
+def test_every_windows_path_form_finds_the_workspace_and_routes_a_chrome_call(plugin, workspace, data):
+    inner = workspace / "Applications"
+    inner.mkdir()
+    for form in drive_forms(inner):
+        # as CLAUDE_PROJECT_DIR (raw) and as the stdin cwd (json.dumps escapes every backslash)
+        for project, cwd in ((form, "/w"), (None, form)):
+            payload = hook_input("ohmyjob:application-worker", tool=CHROME)
+            payload["cwd"] = cwd
+            report = routed(call(plugin, "guard", payload, project, data))
+            assert report["script"] == "hooks.py" and same_path(report["workspace"], workspace), (project, cwd)
+
+
+@pytest.mark.parametrize("agent", [None, "Explore", "ohmyjob:application-worker"])
+def test_a_powershell_call_that_no_rule_covers_does_not_start_python(plugin, workspace, data, agent):
+    """bash sends PowerShell exactly as Bash: only Chrome tools and the ohmyjob agents reach Python."""
+    report = routed(call(plugin, "guard", hook_input(agent, tool="PowerShell", command="dir"), workspace, data))
+    assert (report is None) == (agent != "ohmyjob:application-worker")
 
 
 def test_report_starts_python_only_when_a_report_is_waiting(plugin, workspace, data):
@@ -225,7 +288,7 @@ def test_report_starts_python_only_when_a_report_is_waiting(plugin, workspace, d
 def test_claude_started_in_a_subfolder_of_the_workspace_still_finds_it(plugin, workspace, data):
     inner = workspace / "Applications" / "4399000001_Lumenfield-Logistics_Operations-Analyst"
     report = routed(call(plugin, "guard", hook_input("ohmyjob:application-worker", tool=CHROME), inner, data))
-    assert (report["script"], report["workspace"]) == ("hooks.py", str(workspace))
+    assert report["script"] == "hooks.py" and same_path(report["workspace"], str(workspace))
     (workspace / ".ohmyjob").mkdir()
     (workspace / ".ohmyjob" / "last_report.txt").write_text("table")
     assert routed(call(plugin, "report", {"hook_event_name": "Stop"}, inner, data))["script"] == "hooks.py"
@@ -237,7 +300,7 @@ def test_the_workspace_found_by_bash_is_the_one_python_gets(plugin, workspace, d
     report = routed(
         call(plugin, "guard", hook_input("ohmyjob:prep-master"), workspace, data, OHMYJOB_WORKSPACE="/stale")
     )
-    assert report["workspace"] == str(workspace)
+    assert same_path(report["workspace"], workspace)
 
 
 def test_the_exit_code_of_python_is_the_exit_code_of_the_hook(plugin, workspace, data):
@@ -321,7 +384,7 @@ def test_claude_started_outside_the_workspace_is_found_by_the_stdin_cwd(plugin, 
     for project in (elsewhere, None):
         payload["cwd"] = str(inner)
         report = routed(call(plugin, "guard", payload, project, data))
-        assert (report["script"], report["workspace"]) == ("hooks.py", str(workspace))
+        assert report["script"] == "hooks.py" and same_path(report["workspace"], str(workspace))
     payload["cwd"] = str(elsewhere)  # and a cwd outside any workspace still ends quietly
     proc = call(plugin, "guard", payload, elsewhere, data)
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
@@ -347,14 +410,14 @@ def test_the_workspace_is_the_ohmyjob_folder_of_the_project(plugin, project, dat
     payload["cwd"] = str(project / start)
     for project_dir in (project / start, None, project.parent):  # from CLAUDE_PROJECT_DIR, else from the stdin cwd
         report = routed(call(plugin, "guard", payload, project_dir, data))
-        assert (report["script"], report["workspace"]) == ("hooks.py", str(project / "ohmyjob")), project_dir
+        assert report["script"] == "hooks.py" and same_path(report["workspace"], str(project / "ohmyjob")), project_dir
 
 
 def test_a_report_waiting_in_the_ohmyjob_folder_is_shown_from_the_project_folder(plugin, project, data):
     (project / "ohmyjob" / ".ohmyjob").mkdir()
     (project / "ohmyjob" / ".ohmyjob" / "last_report.txt").write_text("table")
     report = routed(call(plugin, "report", {"hook_event_name": "Stop", "cwd": str(project)}, project, data))
-    assert (report["script"], report["workspace"]) == ("hooks.py", str(project / "ohmyjob"))
+    assert report["script"] == "hooks.py" and same_path(report["workspace"], str(project / "ohmyjob"))
 
 
 def test_a_project_folder_without_the_workspace_marker_is_no_workspace(plugin, data, tmp_path):
@@ -378,7 +441,7 @@ def test_a_folder_with_its_own_marker_wins_over_its_ohmyjob_subfolder(plugin, da
     (outer / "ohmyjob" / "ohmyjob.json").write_text("{}")
     for start, expected in ((outer, outer), (outer / "ohmyjob", outer / "ohmyjob")):
         report = routed(call(plugin, "guard", hook_input("ohmyjob:prep-master"), start, data))
-        assert report["workspace"] == str(expected)
+        assert same_path(report["workspace"], expected)
 
 
 def test_the_python_hooks_find_the_workspace_by_the_same_rule(project, tmp_path, monkeypatch):
@@ -416,7 +479,7 @@ def test_hooks_py_loads_its_modules_for_the_workspace_it_found(project, tmp_path
         "hooks.load_modules()\n"
         "print(json.dumps([str(root), str(hooks.W.ROOT), str(hooks.L.PROFILE)]))\n"
     )
-    env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(REPO / "scripts"), "OHMYJOB_WORKSPACE": str(candidate)}
+    env = {**base_env(), "PYTHONPATH": str(REPO / "scripts"), "OHMYJOB_WORKSPACE": str(candidate)}
     proc = subprocess.run(
         [sys.executable, "-c", code, str(project / "notes")], capture_output=True, text=True, env=env, timeout=60
     )
@@ -465,7 +528,7 @@ def test_without_a_venv_any_agent_is_denied_its_chrome_calls_but_not_its_other_c
 def test_an_unset_or_empty_plugin_data_is_no_venv(plugin, workspace):
     """An unset CLAUDE_PLUGIN_DATA must not turn the venv into /venv/bin/python."""
     for kwargs in ({}, {"CLAUDE_PLUGIN_DATA": ""}):
-        env = {"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(workspace), **kwargs}
+        env = {**base_env(), "CLAUDE_PROJECT_DIR": str(workspace), **kwargs}
         proc = subprocess.run(
             ["bash", str(plugin), "guard"],
             input=json.dumps(hook_input("ohmyjob:prep-master")),
@@ -492,6 +555,7 @@ def test_without_a_venv_the_other_events_only_warn(plugin, workspace, event, age
     assert json.loads(proc.stdout) == {"systemMessage": NOT_SET_UP}
 
 
+@posix_only
 def test_a_venv_python_that_is_not_executable_counts_as_missing(plugin, workspace, data):
     (data / "venv" / "bin" / "python").chmod(0o644)
     assert call(plugin, "guard", hook_input("ohmyjob:prep-master"), workspace, data).returncode == 2
@@ -500,6 +564,7 @@ def test_a_venv_python_that_is_not_executable_counts_as_missing(plugin, workspac
 # --------------------------------------------------------------------------- the shipped files
 
 
+@posix_only
 @pytest.mark.parametrize("path", ["bin/ohmyjob", "scripts/hook.sh", "scripts/pii_gate.sh"])
 def test_entry_points_are_executable(path):
     assert os.access(REPO / path, os.X_OK)
@@ -512,11 +577,17 @@ def test_hooks_json_runs_hook_sh_for_each_event():
     for groups in hooks.values():
         for group in groups:
             for hook in group["hooks"]:
-                assert hook["command"] == "bash"
-                assert hook["args"][0] == "${CLAUDE_PLUGIN_ROOT}/scripts/hook.sh"
-                events.append(hook["args"][1])
+                # shell form (ADR 0005): no args; on Windows Claude Code runs it in Git Bash, where a bare `bash` could
+                # be the WSL launcher
+                assert "args" not in hook
+                match = re.fullmatch(
+                    r'"\$\{BASH:-bash\}" "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/hook\.sh" (\w+)', hook["command"]
+                )
+                assert match, hook["command"]
+                events.append(match[1])
     assert sorted(events) == ["capture", "guard", "handback", "report", "snapshot"]
     guard = hooks["PreToolUse"][0]
+    assert re.search(guard["matcher"], "PowerShell")
     assert guard["hooks"][0]["onFailure"] == "block"
     for tool in (CHROME, "Read", "Edit", "Write", "Bash", "Agent"):
         assert re.search(guard["matcher"], tool), tool
@@ -527,3 +598,30 @@ def test_hooks_json_runs_hook_sh_for_each_event():
         assert re.search(stop, agent)
     for agent in ("ohmyjob:application-master", "ohmyjob:prep-master", "application-worker", "x-ohmyjob:resume-worker"):
         assert not re.search(stop, agent)
+
+
+@posix_only
+def test_each_hooks_json_command_run_by_sh_behaves_like_bash_hook_sh(plugin, workspace, data, tmp_path):
+    """Claude Code may run a shell-form hook through `/bin/sh -c`; on macOS `$BASH` is then /bin/sh, so hook.sh runs as
+    bash in POSIX mode. It must decide exactly as the plain `bash hook.sh <event>` of the old exec form."""
+    hooks = json.loads((REPO / "hooks" / "hooks.json").read_text())["hooks"]
+    commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    payload = json.dumps(hook_input("ohmyjob:application-worker", tool=CHROME))
+    for command in commands:
+        event = command.split()[-1]
+        for project in (workspace, outside):
+            env = {**base_env(), "CLAUDE_PROJECT_DIR": str(project), "CLAUDE_PLUGIN_DATA": str(data)}
+            env["CLAUDE_PLUGIN_ROOT"] = str(plugin.parent.parent)
+            via_sh = subprocess.run(
+                ["/bin/sh", "-c", command], input=payload, capture_output=True, text=True, env=env, timeout=60
+            )
+            direct = call(plugin, event, payload, project, data)
+            assert (via_sh.returncode, via_sh.stdout, via_sh.stderr) == (
+                direct.returncode,
+                direct.stdout,
+                direct.stderr,
+            ), (command, project)
+            if project == workspace and event in ("guard", "snapshot"):
+                assert json.loads(via_sh.stdout)["script"] == "hooks.py"  # it really ran Python, not just exited

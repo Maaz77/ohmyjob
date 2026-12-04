@@ -90,6 +90,13 @@ class TestMasterBash(Base):
         self.assertNoDecision(self.guard("Bash", {"command": "ls"}))
         self.assertNoDecision(self.guard("Bash", {"command": "ls"}, "Explore", "E1"))
 
+    def test_powershell_is_denied_to_every_application_agent_like_a_shell_it_does_not_use(self):
+        """Windows: Claude Code's PowerShell tool is a second shell; the master's commands go through Bash only."""
+        for agent_type, agent_id in ((M, "M1"), (W, "W1")):
+            self.assertDenied(self.guard("PowerShell", {"command": "ohmyjob apply next"}, agent_type, agent_id))
+        self.assertDenied(self.guard("PowerShell", {"command": "ls"}, DREAM_MASTER, "D1"))
+        self.assertNoDecision(self.guard("PowerShell", {"command": "ls"}))
+
 
 class TestReadsEditsAgents(Base):
     def test_reads(self):
