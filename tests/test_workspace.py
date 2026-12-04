@@ -158,7 +158,7 @@ def test_find_workspace_starts_from_c_backslash_c_slash_msys_and_unc_forms(tmp_p
     (root / "Applications").mkdir(parents=True)
     (root / "ohmyjob.json").write_text("{}")
     start = root / "Applications"
-    drive, rest = start.drive, start.as_posix()[len(start.drive):]
+    drive, rest = start.drive, start.as_posix()[len(start.drive) :]
     unc = "//localhost/" + drive[0] + "$" + rest  # the admin share of the same drive
     forms = (str(start), start.as_posix(), f"/{drive[0].lower()}{rest}", unc)
     for form in forms:
@@ -167,7 +167,7 @@ def test_find_workspace_starts_from_c_backslash_c_slash_msys_and_unc_forms(tmp_p
 
 @pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
 def test_find_root_takes_an_msys_form_of_the_forced_workspace(workspace, monkeypatch):
-    drive, rest = workspace.drive, workspace.as_posix()[len(workspace.drive):]
+    drive, rest = workspace.drive, workspace.as_posix()[len(workspace.drive) :]
     monkeypatch.setenv("OHMYJOB_WORKSPACE", f"/{drive[0].lower()}{rest}")
     assert W.find_root() == workspace.resolve()
 

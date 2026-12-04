@@ -25,7 +25,6 @@ SYSTEM_PATH = ":".join(
 )
 
 
-
 def _texmfhome() -> str:
     """The user TeX tree of the real HOME: the tests use a fake HOME, and the system TeX may keep packages there."""
     try:
@@ -727,7 +726,7 @@ chmod +x "$UV_PROJECT_ENVIRONMENT/Scripts/python.exe"
 def test_windows_branch_uses_scripts_python_and_asks_uv_for_312(tmp_path, shared_home):
     """`uname -s` says MINGW (a stub) and cygpath exists: the Windows branch picks Scripts/python.exe and >=3.12."""
     e = Env(tmp_path, shared_home)
-    write_exe(e.fake / "uname", '#!/bin/sh\necho MINGW64_NT-10.0-26100\n')
+    write_exe(e.fake / "uname", "#!/bin/sh\necho MINGW64_NT-10.0-26100\n")
     write_exe(e.fake / "cygpath", '#!/bin/sh\nshift\necho "$1"\n')  # the paths are POSIX already
     write_exe(e.fake / "uv", FAKE_WIN_UV)
     ok(e.run())
@@ -755,4 +754,6 @@ def test_windows_real_setup(tmp_path):
     assert "unpacking TinyTeX" in result.stdout and "installing TinyTeX" not in result.stdout
     assert os.environ["PATH"] == path_before
     assert re.search(r"^lualatex: .*lualatex\.exe$", result.stdout, re.M)
-    assert (proj / "ohmyjob" / "Default_Resume_Files" / "Template.pdf").read_bytes().startswith(b"%PDF")  # lualatex.exe built it
+    assert (
+        (proj / "ohmyjob" / "Default_Resume_Files" / "Template.pdf").read_bytes().startswith(b"%PDF")
+    )  # lualatex.exe built it
