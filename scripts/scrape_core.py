@@ -473,7 +473,7 @@ _RESERVED_STEMS = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
 }  # Windows device names; os.path.isreserved is 3.13+ and Windows-only
 _MAX_FOLDER_PATH = 247  # Windows: CreateDirectory needs room for an 8.3 name (MAX_PATH 260 - NUL - 12), in UTF-16 units
 _MAX_FILE_PATH = 259  # the longest file inside a job folder, in UTF-16 units
-_LONGEST_FILE_NAME = 56  # "<resume_name>.yaml": pj.MAX_NAME (50) + ".yaml" + the separator
+_LONGEST_FILE_NAME = 56  # "<resume_name>.yaml": pj.MAX_NAME (50) + ".yaml" + the separator; pj is heavy to import here, so a test pins the match
 
 
 def _utf16_len(text: str) -> int:
