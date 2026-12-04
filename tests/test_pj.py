@@ -22,6 +22,9 @@ from conftest import COORD, FAKE_RESUME_BUILD, MASTER, MATCH, OPS, QUILLON_KEY, 
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
+NUL_PATH = (
+    f"{Path.cwd().anchor}a\x00b"  # absolute on every OS (Python 3.13 on Windows: "/a" is not), and it crashes resolve()
+)
 
 
 BUILDER = "ohmyjob:resume-worker"
@@ -246,8 +249,8 @@ def test_non_prep_agent_runs_the_hooks_py_rules(pe, tmp_path):
         "null",
         "[" * 100_000,
         {"agent_type": MASTER, "tool_name": "Agent", "tool_input": {"subagent_type": [1]}},
-        {"agent_type": SCREEN, "tool_name": "Read", "tool_input": {"file_path": "/a\x00b"}},
-        {"agent_type": SCREEN, "tool_name": "Read", "cwd": "/a\x00b"},
+        {"agent_type": SCREEN, "tool_name": "Read", "tool_input": {"file_path": NUL_PATH}},
+        {"agent_type": SCREEN, "tool_name": "Read", "cwd": NUL_PATH},
     ],
 )
 def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
@@ -271,7 +274,7 @@ def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
 
 @pytest.mark.parametrize("command", ["handback", "capture"])
 def test_only_the_guard_turns_a_crash_into_a_block(pe, command):
-    proc = pe.hook(command, {"cwd": "/a\x00b", "agent_type": SCREEN})
+    proc = pe.hook(command, {"cwd": NUL_PATH, "agent_type": SCREEN})
     assert proc.returncode == 1 and "Traceback" in proc.stderr
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS / "pj_hooks.py"), command],
