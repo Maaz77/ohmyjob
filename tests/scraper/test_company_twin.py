@@ -296,3 +296,9 @@ def test_a_valid_folder_name_is_unchanged_under_a_normal_base(tmp_path):
         C.folder_name("4399000001", "Lumenfield Logistics", "Operations Analyst", tmp_path / "Applications")
         == "4399000001_Lumenfield-Logistics_Operations-Analyst"
     )
+
+
+def test_longest_file_name_matches_pj_name_limit():
+    import pj
+
+    assert C._LONGEST_FILE_NAME == pj.MAX_NAME + len(".yaml") + 1
