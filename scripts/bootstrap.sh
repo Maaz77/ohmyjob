@@ -220,7 +220,11 @@ else
     # tlmgr is a .bat on Windows: run it through cmd by its full path (bash does not start a .bat by bare name)
     TLMGR=("$bin/tlmgr")
     [ "$WINDOWS" = 1 ] && TLMGR=(cmd //c "$(cygpath -w "$bin/tlmgr.bat")")
-    [ "$WINDOWS" = 1 ] && [ -f "$bin/tlmgr.bat" ] || [ -x "$bin/tlmgr" ] || fatal "no tlmgr in $bin"
+    if [ "$WINDOWS" = 1 ]; then
+      [ -f "$bin/tlmgr.bat" ] || fatal "no tlmgr in $bin"
+    else
+      [ -x "$bin/tlmgr" ] || fatal "no tlmgr in $bin"
+    fi
     # a fresh TinyTeX's tlmgr can be older than its repository, and install then stops with exit 255
     say "tlmgr update --self"
     PATH="$bin:$PATH" "${TLMGR[@]}" update --self >&2 || fatal "tlmgr update --self failed"
