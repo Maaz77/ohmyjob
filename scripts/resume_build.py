@@ -470,17 +470,17 @@ def render(resume_yaml, *, paper=None, photo: str = "") -> str:
 
 
 def _lualatex():
-    exe = os.environ.get("OHMYJOB_LUALATEX") or shutil.which("lualatex")
+    exe = W.native_path(os.environ.get("OHMYJOB_LUALATEX")) or shutil.which("lualatex")
     if not exe:
         raise BuildError("lualatex not found (run /ohmyjob:setup)")
-    return exe
+    return str(exe)
 
 
 def _latex_env() -> dict:
     """The environment of a lualatex run. With $OHMYJOB_DATA set, the font and format caches (TEXMFVAR, TEXMFCACHE)
     live in $OHMYJOB_DATA/texmf-var, so nothing is written to the user's home."""
     env = dict(os.environ)
-    data = os.environ.get("OHMYJOB_DATA")
+    data = W.native_path(os.environ.get("OHMYJOB_DATA"))
     if data:
         cache = Path(data) / "texmf-var"
         cache.mkdir(parents=True, exist_ok=True)
