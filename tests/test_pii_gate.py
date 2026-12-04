@@ -102,3 +102,10 @@ def test_a_broken_term_ends_with_2_not_a_pass(repo):
 def test_a_git_file_of_a_worktree_is_skipped(repo):
     (repo / ".git").write_text(f"gitdir: /x/{TERM}/.git/worktrees/a\n")
     assert gate(repo).returncode == 0
+
+
+def test_a_terms_file_with_a_bom_and_crlf_still_hits(repo):
+    (repo / "notes.md").write_text(f"hello {TERM}\n")
+    (repo.parent / "terms.txt").write_bytes(b"\xef\xbb\xbf" + TERM.encode() + b"\r\n\r\n")
+    proc = gate(repo)
+    assert proc.returncode == 1 and "notes.md" in proc.stdout

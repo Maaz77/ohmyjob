@@ -27,6 +27,7 @@ def workspace_for(inp: dict) -> Optional[Path]:
     import workspace  # light (standard library only); main() reloads it for the workspace found here
 
     for start in (inp.get("cwd"), os.environ.get("CLAUDE_PROJECT_DIR")):
+        start = workspace.native_path(start)
         if isinstance(start, str) and os.path.isabs(start):
             root = workspace.find_workspace(start)
             if root is not None:

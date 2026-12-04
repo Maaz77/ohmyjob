@@ -726,15 +726,19 @@ def _record_built(built: list[tuple[str, Path]]) -> list[str]:
     return failures
 
 
+def _path(text: str) -> Path:
+    return Path(W.native_path(text))  # a /c/... argument from Git Bash
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ohmyjob resume")
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="build a PDF from a role yaml")
-    b.add_argument("yaml", type=Path)
-    b.add_argument("--out", type=Path, default=None, help="PDF path (default: the yaml path with .pdf)")
+    b.add_argument("yaml", type=_path)
+    b.add_argument("--out", type=_path, default=None, help="PDF path (default: the yaml path with .pdf)")
     a = sub.add_parser("build-all", help="build every *.yaml of a folder into a PDF next to it")
     a.add_argument("name", nargs="?", default=None, help="build only this yaml file name (default: every file)")
-    a.add_argument("--dir", type=Path, default=None, help="folder (default: Default_Resume_Files)")
+    a.add_argument("--dir", type=_path, default=None, help="folder (default: Default_Resume_Files)")
     j = sub.add_parser("build-jobs", help="build the resume of each named job folder and set its tracker row")
     j.add_argument("names", help='job folder names, comma separated: "Acme, Lumenfield"')
     m = sub.add_parser("master", help="draft the # Resume section of Profile.md from the resume files (no model)")

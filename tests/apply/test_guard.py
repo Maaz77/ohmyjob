@@ -5,6 +5,7 @@ runs without a LinkedIn job, the run-folder removal and the tracker stop."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import pytest
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import aa_lib as L
@@ -1931,8 +1933,33 @@ class TestJudgeCommand(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(old)
 
+    def test_child_env_keeps_the_windows_variables_and_drops_the_session(self):
+        import judge
 
-TAIL = '\n\nViewport: 1920x825\n\nTab Context:\n- Executed on tabId: 101\n- Available tabs:\n  • tabId 101: "Apply" ("%s")\n'
+        windows = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "HOMEDRIVE",
+                   "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "TEMP", "TMP")
+        session = {"CLAUDECODE": "1", "AA_SESSION": "x", "OHMYJOB_WORKSPACE": "/w"}
+        with unittest.mock.patch.dict(os.environ, {**{k: "v-" + k for k in windows}, **session}):
+            env = judge._env()
+        self.assertEqual({k: env[k] for k in windows}, {k: "v-" + k for k in windows})
+        self.assertFalse(set(session) & set(env))
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="claude.exe only exists on Windows")
+    def test_claude_exe_is_found_in_the_fallback_folder_when_not_on_path(self):
+        import judge
+
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / ".local" / "bin" / "claude.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"MZ")
+            env = {"USERPROFILE": d, "HOME": d, "PATH": str(Path(d) / "empty")}
+            with unittest.mock.patch.dict(os.environ, env):
+                for k in ("AA_JUDGE_CMD", "AA_CLAUDE_BIN"):
+                    os.environ.pop(k, None)
+                self.assertEqual(judge.claude_command(), [str(exe)])
+
+
+TAIL ='\n\nViewport: 1920x825\n\nTab Context:\n- Executed on tabId: 101\n- Available tabs:\n  • tabId 101: "Apply" ("%s")\n'
 PAGE_NAV = (
     'dialog "Step 2" [ref_40]\n button "Back" [ref_71] type="button"\n button "Next" [ref_66] type="button"\n'
     ' button "Help" [ref_72] type="button"\n radio "Yes" [ref_51] type="radio"\n'

@@ -893,3 +893,10 @@ def test_projects_section_prints_in_both_documents(env):
     path.write_text(yaml.safe_dump(data))
     with pytest.raises(rb.BuildError, match=r"projects\[0\].title is missing"):
         rb.render(path, paper="a4")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="MSYS forms exist on Windows only")
+def test_a_cli_path_in_msys_form_is_the_same_file_as_its_drive_form(tmp_path):
+    path = tmp_path / "role.yaml"
+    msys = f"/{path.drive[0].lower()}{path.as_posix()[len(path.drive):]}"
+    assert rb._path(msys).resolve() == rb._path(str(path)).resolve() == path.resolve()

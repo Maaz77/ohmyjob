@@ -16,7 +16,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
 patterns="$(mktemp)"
 trap 'rm -f "$patterns"' EXIT
-grep -v '^[[:space:]]*$' "$terms" > "$patterns"  # a blank line would match every line
+# Drop a leading UTF-8 BOM and each line's trailing CR (Windows editors), then blank lines: a blank line would match every
+# line. $'..' keeps the bytes literal, so the same sed script runs on GNU and BSD sed.
+sed -e "1s/^"$'\xef\xbb\xbf'"//" -e "s/"$'\r'"\$//" "$terms" | grep -v '^[[:space:]]*$' > "$patterns"
 [ -s "$patterns" ] || { echo "pii_gate.sh: $terms holds no terms" >&2; exit 2; }
 
 command -v rg >/dev/null 2>&1 || { echo "pii_gate.sh: ripgrep (rg) is required, install it first" >&2; exit 2; }

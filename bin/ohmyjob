@@ -11,6 +11,12 @@ SCRIPTS="$PLUGIN_ROOT/scripts"
 
 fatal() { echo "ohmyjob: $*"; exit 3; }
 
+# Windows (Git Bash): the venv's Python is Scripts/python.exe, programs end in .exe, an incoming drive path (C:\x, C:/x)
+# becomes /c/x, and Python reads and writes UTF-8. Elsewhere none of this applies.
+win=0; py_rel="venv/bin/python"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) win=1; py_rel="venv/Scripts/python.exe"; export PYTHONUTF8=1 ;; esac
+posix() { if [ "$win" = 1 ]; then case "$1" in [A-Za-z]:[\\/]*) cygpath -u "$1"; return ;; esac; fi; printf '%s\n' "$1"; }
+
 case "${1:-}" in
   prep) script="pj.py" ;;
   apply) script="aa.py" ;;
@@ -28,7 +34,7 @@ esac
 # The workspace: $OHMYJOB_WORKSPACE, else the one discovery rule (workspace.find_workspace) from the current folder (the
 # Bash tool's cwd; it has no CLAUDE_PROJECT_DIR): walk up, and at each folder D it is D when D/ohmyjob.json exists, else
 # D/ohmyjob when D/ohmyjob/ohmyjob.json exists. So the project folder and any folder inside ohmyjob/ both work.
-root="${OHMYJOB_WORKSPACE:-}"
+root="$(posix "${OHMYJOB_WORKSPACE:-}")"
 if [ -z "$root" ]; then
   dir="$PWD"
   while [ -n "$dir" ]; do
@@ -58,20 +64,20 @@ if [ -f "$env_file" ]; then
       *[\'\"\$\`\\[:space:]]*) fatal "$env_file has a value that is not plain text, run /ohmyjob:setup" ;;
     esac
     case "$name" in
-      OHMYJOB_PY) OHMYJOB_PY="$value"; py_from_file=1 ;;
-      OHMYJOB_UV) OHMYJOB_UV="$value" ;;
-      OHMYJOB_DATA) OHMYJOB_DATA="$value" ;;
-      OHMYJOB_LUALATEX) OHMYJOB_LUALATEX="$value" ;;
+      OHMYJOB_PY) OHMYJOB_PY="$(posix "$value")"; py_from_file=1 ;;
+      OHMYJOB_UV) OHMYJOB_UV="$(posix "$value")" ;;
+      OHMYJOB_DATA) OHMYJOB_DATA="$(posix "$value")" ;;
+      OHMYJOB_LUALATEX) OHMYJOB_LUALATEX="$(posix "$value")" ;;
       *) fatal "$env_file sets $name, which is not one of the four known names, run /ohmyjob:setup" ;;
     esac
   done < "$env_file"
   # Parsing is not enough: env.sh must not name a program that the allowed `ohmyjob *` could be turned into a shell with
   # (OHMYJOB_PY=/usr/bin/find). The interpreter is exactly the plugin's venv; uv and lualatex keep their names.
-  if [ "$py_from_file" = 1 ] && [ "${OHMYJOB_PY:-}" != "${OHMYJOB_DATA:-}/venv/bin/python" ]; then
+  if [ "$py_from_file" = 1 ] && [ "${OHMYJOB_PY:-}" != "${OHMYJOB_DATA:-}/$py_rel" ]; then
     fatal "environment missing or stale, run /ohmyjob:setup"
   fi
-  [ -z "${OHMYJOB_UV:-}" ] || [ "${OHMYJOB_UV##*/}" = "uv" ] || fatal "$env_file has an OHMYJOB_UV that is not uv, run /ohmyjob:setup"
-  [ -z "${OHMYJOB_LUALATEX:-}" ] || [ "${OHMYJOB_LUALATEX##*/}" = "lualatex" ] || fatal "$env_file has an OHMYJOB_LUALATEX that is not lualatex, run /ohmyjob:setup"
+  [ -z "${OHMYJOB_UV:-}" ] || [ "${OHMYJOB_UV##*/}" = "uv" ] || [ "${OHMYJOB_UV##*/}" = "uv.exe" ] || fatal "$env_file has an OHMYJOB_UV that is not uv, run /ohmyjob:setup"
+  [ -z "${OHMYJOB_LUALATEX:-}" ] || [ "${OHMYJOB_LUALATEX##*/}" = "lualatex" ] || [ "${OHMYJOB_LUALATEX##*/}" = "lualatex.exe" ] || fatal "$env_file has an OHMYJOB_LUALATEX that is not lualatex, run /ohmyjob:setup"
 fi
 if [ -z "${OHMYJOB_PY:-}" ] || [ ! -x "$OHMYJOB_PY" ]; then fatal "environment missing or stale, run /ohmyjob:setup"; fi
 [ -f "$SCRIPTS/$script" ] || fatal "$SCRIPTS/$script is missing from the plugin, reinstall it"

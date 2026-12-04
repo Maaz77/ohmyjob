@@ -19,6 +19,7 @@ TEMPLATES="$PLUGIN_ROOT/templates"
 MIN_CLAUDE="2.1.306"
 # What the Awesome-CV class needs on top of a bare TinyTeX-1: one package per line (the CI job installs the same list)
 TEX_PACKAGES_FILE="$SCRIPTS/tex-packages.txt"
+TINYTEX_WIN="v2026.12" # the TinyTeX-1 Windows release the setup was tested with
 
 fatal() { echo "ohmyjob: $*"; exit 3; }
 say() { echo "bootstrap: $*"; }
@@ -38,6 +39,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$DATA" ] || fatal "--data <dir> is required (setup passes \${CLAUDE_PLUGIN_DATA})"
+# Windows (Git Bash): the skill passes C:/... paths; every path below is the POSIX form (/c/...). Python writes UTF-8.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) WINDOWS=1; export PYTHONUTF8=1; DATA="$(cygpath -u "$DATA")"; PROJECT="$(cygpath -u "$PROJECT")" ;;
+  *) WINDOWS=0 ;;
+esac
 case "$DATA" in /*) ;; *) fatal "--data must be an absolute path" ;; esac
 mkdir -p "$DATA" "$PROJECT"
 DATA="$(cd "$DATA" && pwd)"
@@ -87,8 +93,13 @@ if [ -z "$UV" ]; then
   [ "$INSTALL_UV" = 1 ] || fatal "uv is not installed. Ask the user, then run bootstrap again with --install-uv"
   say "installing uv into $DATA/bin"
   mkdir -p "$DATA/bin"
-  curl -LsSf https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL="$DATA/bin" sh >&2 \
-    || fatal "the uv installer failed"
+  if [ "$WINDOWS" = 1 ]; then
+    UV_UNMANAGED_INSTALL="$(cygpath -w "$DATA/bin")" powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex" >&2 \
+      || fatal "the uv installer failed"
+  else
+    curl -LsSf https://astral.sh/uv/install.sh | UV_UNMANAGED_INSTALL="$DATA/bin" sh >&2 \
+      || fatal "the uv installer failed"
+  fi
   UV="$DATA/bin/uv"
   [ -x "$UV" ] || fatal "the uv installer did not create $UV"
 fi
@@ -99,6 +110,10 @@ say "uv: $UV"
 # --- 3. venv ----------------------------------------------------------------------------------------------------------
 VENV="$DATA/venv"
 PY="$VENV/bin/python"
+if [ "$WINDOWS" = 1 ]; then
+  PY="$VENV/Scripts/python.exe"
+  export UV_PYTHON=">=3.12" # the project allows >=3.11; Windows ARM64 has wheels from 3.12 on
+fi
 want="$(sha256_of "$PLUGIN_ROOT/uv.lock")"
 if [ -x "$PY" ] && [ "$(cat "$VENV/uv.lock.sha256" 2>/dev/null || true)" = "$want" ]; then
   say "venv is current"
@@ -142,7 +157,7 @@ warmup() {
   cp "$TEMPLATES/ohmyjob.json" "$tmp/ohmyjob.json"
   for name in Template Template-CV; do
     cp "$TEMPLATES/$name.yaml" "$tmp/Default_Resume_Files/$name.yaml"
-    out="$(OHMYJOB_WORKSPACE="$tmp" OHMYJOB_DATA="$DATA" OHMYJOB_LUALATEX="$lua" "$DATA/venv/bin/python" "$SCRIPTS/resume_build.py" build \
+    out="$(OHMYJOB_WORKSPACE="$tmp" OHMYJOB_DATA="$DATA" OHMYJOB_LUALATEX="$lua" "$PY" "$SCRIPTS/resume_build.py" build \
            "$tmp/Default_Resume_Files/$name.yaml" --out "$tmp/$name.pdf" 2>&1)" || true
     case "$out" in
       "OK "*) ;;
@@ -154,17 +169,19 @@ warmup() {
   return 0
 }
 
-# the lualatex inside <data>/tinytex (macOS: TinyTeX/, Linux: .TinyTeX/), if installed
+# the lualatex inside <data>/tinytex (macOS and Windows: TinyTeX/, Linux: .TinyTeX/), if installed
 tinytex_bin() {
   local d f
   for d in "$DATA/tinytex/.TinyTeX/bin" "$DATA/tinytex/TinyTeX/bin"; do
-    for f in "$d"/*/lualatex; do
+    for f in "$d"/*/lualatex "$d"/*/lualatex.exe; do
       if [ -x "$f" ]; then dirname "$f"; return 0; fi
     done
   done
   return 1
 }
 
+LUA_EXE=lualatex
+[ "$WINDOWS" = 1 ] && LUA_EXE=lualatex.exe
 LUALATEX=""
 system_lua="$(command -v lualatex 2>/dev/null || true)"
 if [ -n "$system_lua" ] && warmup ""; then
@@ -173,34 +190,47 @@ if [ -n "$system_lua" ] && warmup ""; then
 else
   bin=""
   bin="$(tinytex_bin || true)"
-  if [ -n "$bin" ] && warmup "$bin/lualatex"; then
-    LUALATEX="$bin/lualatex"
+  if [ -n "$bin" ] && warmup "$bin/$LUA_EXE"; then
+    LUALATEX="$bin/$LUA_EXE"
     say "LaTeX: TinyTeX in $DATA/tinytex works"
   else
     [ "$INSTALL_TINYTEX" = 1 ] || fatal "no working lualatex for the resume. Ask the user, then run bootstrap again with --install-tinytex (installs TinyTeX into $DATA/tinytex, no admin rights)"
     if [ -z "$bin" ]; then
-      # the installer uses $TINYTEX_DIR unquoted (rm -rf $TEXDIR)
-      case "$DATA" in *[[:space:]\'\"\\\$\`]*) fatal "the TinyTeX installer cannot use a data folder whose path has a space or quote ($DATA); install TeX Live with lualatex yourself, or use a plugin data folder without spaces" ;; esac
-      say "installing TinyTeX into $DATA/tinytex"
-      mkdir -p "$DATA/tinytex"
-      curl -fsSL https://yihui.org/tinytex/install-bin-unix.sh \
-        | TINYTEX_DIR="$DATA/tinytex" sh -s - "" --no-path >&2 || fatal "the TinyTeX installer failed"
+      if [ "$WINDOWS" = 1 ]; then
+        mkdir -p "$DATA/tinytex"
+        # the release is a 7-Zip self-extractor: unpack it, never run its installer (no PATH or registry edits)
+        say "unpacking TinyTeX into $DATA/tinytex"
+        sfx="$DATA/tinytex-sfx.exe"
+        curl -fsSL -o "$sfx" "https://github.com/rstudio/tinytex-releases/releases/download/$TINYTEX_WIN/TinyTeX-1-windows-$TINYTEX_WIN.exe" \
+          && "$sfx" -y -o"$(cygpath -w "$DATA/tinytex")" >&2 || fatal "unpacking TinyTeX failed"
+        rm -f "$sfx"
+      else
+        # the installer uses $TINYTEX_DIR unquoted (rm -rf $TEXDIR)
+        case "$DATA" in *[[:space:]\'\"\\\$\`]*) fatal "the TinyTeX installer cannot use a data folder whose path has a space or quote ($DATA); install TeX Live with lualatex yourself, or use a plugin data folder without spaces" ;; esac
+        say "installing TinyTeX into $DATA/tinytex"
+        mkdir -p "$DATA/tinytex"
+        curl -fsSL https://yihui.org/tinytex/install-bin-unix.sh \
+          | TINYTEX_DIR="$DATA/tinytex" sh -s - "" --no-path >&2 || fatal "the TinyTeX installer failed"
+      fi
       bin="$(tinytex_bin || true)"
       [ -n "$bin" ] || fatal "TinyTeX was installed but no lualatex was found under $DATA/tinytex"
     fi
     # tlmgr of OUR TinyTeX only (never a system tree)
     case "$bin" in "$DATA"/tinytex/*) ;; *) fatal "refusing to run tlmgr outside $DATA/tinytex" ;; esac
-    [ -x "$bin/tlmgr" ] || fatal "no tlmgr in $bin"
+    # tlmgr is a .bat on Windows: run it through cmd by its full path (bash does not start a .bat by bare name)
+    TLMGR=("$bin/tlmgr")
+    [ "$WINDOWS" = 1 ] && TLMGR=(cmd //c "$(cygpath -w "$bin/tlmgr.bat")")
+    [ "$WINDOWS" = 1 ] && [ -f "$bin/tlmgr.bat" ] || [ -x "$bin/tlmgr" ] || fatal "no tlmgr in $bin"
     # a fresh TinyTeX's tlmgr can be older than its repository, and install then stops with exit 255
     say "tlmgr update --self"
-    PATH="$bin:$PATH" tlmgr update --self >&2 || fatal "tlmgr update --self failed"
+    PATH="$bin:$PATH" "${TLMGR[@]}" update --self >&2 || fatal "tlmgr update --self failed"
     pkgs="$(grep -v '^[[:space:]]*\(#\|$\)' "$TEX_PACKAGES_FILE" | tr -d '\r' | tr '\n' ' ')"
     [ -n "$pkgs" ] || fatal "$TEX_PACKAGES_FILE is empty"
     say "tlmgr install $pkgs"
     # shellcheck disable=SC2086
-    PATH="$bin:$PATH" tlmgr install $pkgs >&2 || fatal "tlmgr install failed"
-    warmup "$bin/lualatex" || fatal "the sample resume does not build with TinyTeX either; see the warm-up line above"
-    LUALATEX="$bin/lualatex"
+    PATH="$bin:$PATH" "${TLMGR[@]}" install $pkgs >&2 || fatal "tlmgr install failed"
+    warmup "$bin/$LUA_EXE" || fatal "the sample resume does not build with TinyTeX either; see the warm-up line above"
+    LUALATEX="$bin/$LUA_EXE"
     say "LaTeX: TinyTeX ready ($LUALATEX)"
   fi
 fi
@@ -236,7 +266,7 @@ say "wrote $ENV_FILE"
 
 # --- 7. workspace .claude/settings.json (merge) -----------------------------------------------------------------------
 mkdir -p "$PROJECT/.claude"
-if ! "$DATA/venv/bin/python" -I "$SCRIPTS/merge_settings.py" "$TEMPLATES/workspace-settings.json" "$PROJECT/.claude/settings.json"
+if ! "$PY" -I "$SCRIPTS/merge_settings.py" "$TEMPLATES/workspace-settings.json" "$PROJECT/.claude/settings.json"
 then
   fatal "could not merge .claude/settings.json (the file is left as it was)"
 fi
@@ -246,7 +276,7 @@ for d in Default_Resume_Files Applications Pending-Review Needs-Attention Submit
   mkdir -p "$WORKSPACE/$d"
 done
 if [ ! -e "$WORKSPACE/Job_Tracker.xlsx" ]; then
-  OHMYJOB_WORKSPACE="$WORKSPACE" "$DATA/venv/bin/python" -I -c '
+  OHMYJOB_WORKSPACE="$WORKSPACE" "$PY" -I -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 import tracker
