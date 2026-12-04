@@ -468,11 +468,50 @@ def _path_part(text: Any) -> str:
     return re.sub(r"\s+", "-", text) or "Unknown"
 
 
-def folder_name(key: str, company: Any, title: Any) -> str:
-    """<job_key>_<Company>_<Title>, like the folders the other tools read ("4399000001_Lumenfield-Logistics_Operations-Analyst")."""
+_RESERVED_STEMS = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
+    f"{dev}{d}" for dev in ("COM", "LPT") for d in "0123456789¹²³"
+}  # Windows device names; os.path.isreserved is 3.13+ and Windows-only
+_MAX_FOLDER_PATH = 247  # Windows: CreateDirectory needs room for an 8.3 name (MAX_PATH 260 - NUL - 12), in UTF-16 units
+_MAX_FILE_PATH = 259  # the longest file inside a job folder, in UTF-16 units
+_LONGEST_FILE_NAME = 56  # "<resume_name>.yaml": pj.MAX_NAME (50) + ".yaml" + the separator
+
+
+def _utf16_len(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def safe_component(name: str) -> str:
+    """name without trailing dots and spaces, with `_` after a Windows device-name stem (CON, NUL.txt -> NUL_.txt)."""
+    name = name.rstrip(". ")
+    stem, dot, ext = name.partition(".")
+    if stem.rstrip(" ").upper() in _RESERVED_STEMS:
+        return f"{stem}_{dot}{ext}"
+    return name
+
+
+def folder_name(key: str, company: Any, title: Any, base: Optional[Path] = None) -> str:
+    """<job_key>_<Company>_<Title>, like the folders the other tools read ("4399000001_Lumenfield-Logistics_Operations-Analyst").
+
+    Short enough that the folder path (base + name) and the longest file in it fit Windows' limits.
+    """
     prefix = f"{key}_"
-    rest = f"{_path_part(company)}_{_path_part(title)}".encode("utf-8")[: _MAX_FOLDER_NAME_BYTES - len(prefix)]
-    return prefix + rest.decode("utf-8", errors="ignore")
+    room = _MAX_FOLDER_NAME_BYTES
+    units = _MAX_FOLDER_PATH
+    if base is not None:
+        units = min(
+            _MAX_FOLDER_PATH - _utf16_len(str(base)) - 1,
+            _MAX_FILE_PATH - _utf16_len(str(base)) - 2 - _LONGEST_FILE_NAME,
+        )
+    out = prefix
+    room -= len(prefix.encode("utf-8"))
+    units -= _utf16_len(prefix)
+    for ch in f"{_path_part(company)}_{_path_part(title)}":
+        room -= len(ch.encode("utf-8"))
+        units -= _utf16_len(ch)
+        if room < 0 or units < 0:
+            break
+        out += ch
+    return safe_component(out)
 
 
 _HEADING_RE = re.compile(r"(?m)^(#{1,4})(?=\s)")

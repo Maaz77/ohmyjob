@@ -174,6 +174,7 @@ def claude_command() -> Optional[list[str]]:
         shutil.which("claude"),
         os.environ.get("AA_CLAUDE_BIN"),
         str(home / ".local/bin/claude"),
+        str(home / ".local/bin/claude.exe"),
         str(home / ".claude/local/claude"),
         "/opt/homebrew/bin/claude",
         "/usr/local/bin/claude",
@@ -206,6 +207,20 @@ def _env() -> dict:
         "NODE_EXTRA_CA_CERTS",
         "AA_FAKE_JUDGE",
         "CLAUDE_CODE_OAUTH_TOKEN",
+        # Windows system variables; absent on macOS and Linux, so nothing changes there
+        "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "USERPROFILE",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMDATA",
+        "TEMP",
+        "TMP",
     )
     env = {k: os.environ[k] for k in keep if k in os.environ}
     env["NO_COLOR"] = "1"
