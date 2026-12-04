@@ -25,8 +25,6 @@ SYSTEM_PATH = ":".join(
 )
 
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="sh stubs run as programs; Windows coverage for this module is added by #107")
-
 
 def _texmfhome() -> str:
     """The user TeX tree of the real HOME: the tests use a fake HOME, and the system TeX may keep packages there."""
@@ -87,6 +85,8 @@ class Env:
     """A temp workspace + data dir + fake tool dir, and a way to run bootstrap in them."""
 
     def __init__(self, tmp: Path, home: Path | None = None, data_name: str = "data dir"):
+        if sys.platform == "win32":
+            pytest.skip("sh stubs run as programs and need chmod; Windows is covered by test_windows_real_setup")
         self.tmp = tmp
         self.proj = tmp / "proj"  # the project folder: --workspace
         self.ws = self.proj / "ohmyjob"  # the workspace bootstrap creates
@@ -709,3 +709,50 @@ def test_a_v1_flat_workspace_is_refused(env):
     )
     assert str(flat) in error_line(result)
     assert not (flat / "ohmyjob").exists()
+
+
+# --------------------------------------------------------------------------- the Windows branch
+
+
+FAKE_WIN_UV = """#!/bin/sh
+# fake uv for the Windows branch: the venv python is Scripts/python.exe, and UV_PYTHON is logged
+echo "uvenv python-request=$UV_PYTHON utf8=$PYTHONUTF8" >> "$FAKE_LOG"
+[ "$1" = sync ] || exit 0
+mkdir -p "$UV_PROJECT_ENVIRONMENT/Scripts"
+printf '#!/bin/sh\\nexec %s "$@"\\n' "$FAKE_PYTHON" > "$UV_PROJECT_ENVIRONMENT/Scripts/python.exe"
+chmod +x "$UV_PROJECT_ENVIRONMENT/Scripts/python.exe"
+"""
+
+
+def test_windows_branch_uses_scripts_python_and_asks_uv_for_312(tmp_path, shared_home):
+    """`uname -s` says MINGW (a stub) and cygpath exists: the Windows branch picks Scripts/python.exe and >=3.12."""
+    e = Env(tmp_path, shared_home)
+    write_exe(e.fake / "uname", '#!/bin/sh\necho MINGW64_NT-10.0-26100\n')
+    write_exe(e.fake / "cygpath", '#!/bin/sh\nshift\necho "$1"\n')  # the paths are POSIX already
+    write_exe(e.fake / "uv", FAKE_WIN_UV)
+    ok(e.run())
+    assert e.calls("uvenv") == ["uvenv python-request=>=3.12 utf8=1"]
+    env_sh = (e.ws / ".ohmyjob" / "env.sh").read_text()
+    assert f"OHMYJOB_PY='{e.data}/venv/Scripts/python.exe'" in env_sh
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs the real installers: uv, TinyTeX, tlmgr, lualatex on Windows")
+def test_windows_real_setup(tmp_path):
+    """Acceptance of #107 on the Windows runners: uv, venv, TinyTeX unpacked (not installed), lualatex.exe builds."""
+    data = tmp_path / "data"
+    proj = tmp_path / "proj"
+    path_before = os.environ["PATH"]
+    result = subprocess.run(
+        ["bash", str(BOOTSTRAP), "--data", str(data), "--workspace", str(proj), "--install-uv", "--install-tinytex"],
+        capture_output=True,
+        text=True,
+        timeout=1500,
+    )
+    ok(result)
+    assert (data / "bin" / "uv.exe").is_file()
+    assert (data / "venv" / "Scripts" / "python.exe").is_file()
+    assert (data / "tinytex" / "TinyTeX" / "bin" / "windows" / "lualatex.exe").is_file()
+    assert "unpacking TinyTeX" in result.stdout and "installing TinyTeX" not in result.stdout
+    assert os.environ["PATH"] == path_before
+    assert re.search(r"^lualatex: .*lualatex\.exe$", result.stdout, re.M)
+    assert (proj / "ohmyjob" / "Default_Resume_Files" / "Template.pdf").read_bytes().startswith(b"%PDF")  # lualatex.exe built it
