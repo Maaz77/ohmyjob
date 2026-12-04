@@ -1,5 +1,7 @@
 """Tracker: the xlsx job tracker every script reads and writes."""
 
+import os
+
 import pytest
 from openpyxl import Workbook, load_workbook
 
@@ -403,3 +405,12 @@ def test_a_status_that_is_not_in_the_list_accepts_any_valid_status(tr, typed):
     tr.set_cell(index, "Status", typed)  # add_row and set_status refuse it, but a user can type it in Excel
     tr.set_status(index, "Pending Review", None)
     assert tr.rows()[0]["Status"] == "Pending Review"
+
+
+def test_a_tracker_held_open_by_excel_gives_the_close_it_message_not_a_traceback(path, tr, monkeypatch):
+    def locked(src, dst):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(TrackerError, match="Close the tracker in Excel"):
+        tr.save()
