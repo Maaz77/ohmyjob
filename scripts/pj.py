@@ -1542,7 +1542,7 @@ def time_up(agent: str) -> str:
 
 
 def hook_guard(inp: dict) -> None:
-    """PreToolUse (Read, Edit, Write, Bash, Agent, Chrome) of the prep agents: each one stays inside its own job.
+    """PreToolUse (Read, Edit, Write, Bash, PowerShell, Agent, Chrome) of the prep agents: each one stays inside its own job.
     The agent is the parsed top-level agent_type, never text from tool_input."""
     tool, ti = str(inp.get("tool_name") or ""), inp.get("tool_input") or {}
     agent, agent_id = inp.get("agent_type"), str(inp.get("agent_id") or "")
