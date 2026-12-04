@@ -20,7 +20,6 @@ import contextlib
 import datetime as _dt
 import fnmatch
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Iterator, Optional
@@ -196,14 +195,14 @@ def write_json(path: Path, data: Any) -> None:
     tmp = path.with_name(path.name + ".tmp")
     # errors="replace": a lone surrogate in scraped page text must not make the write (and every later one) fail
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8", errors="replace")
-    os.replace(tmp, path)
+    W.replace_file(tmp, path)
 
 
 def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8", errors="replace")  # surrogate-safe, see write_json
-    os.replace(tmp, path)
+    W.replace_file(tmp, path)
 
 
 # --------------------------------------------------------------------------- run state
