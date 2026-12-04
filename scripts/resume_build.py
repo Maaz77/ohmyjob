@@ -565,7 +565,7 @@ def build(
         out_pdf.parent.mkdir(parents=True, exist_ok=True)
         tmp = out_pdf.with_name(out_pdf.name + ".tmp")
         shutil.copyfile(pdf, tmp)
-        os.replace(tmp, out_pdf)
+        W.replace_file(tmp, out_pdf)
         return "OK", pages, str(out_pdf)
     except (BuildError, W.WorkspaceError, jinja2.TemplateError) as exc:  # ConfigError is a WorkspaceError
         return "FAIL", None, str(exc)

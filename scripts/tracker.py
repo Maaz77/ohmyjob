@@ -20,6 +20,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
+import workspace as W
 from job_key import job_key
 
 MAX_CELL_CHARS = 32767  # Excel's limit for one cell
@@ -103,7 +104,10 @@ def _save_atomically(
         stamp = _stamp(tmp)
         if check and _stamp(path) != expect:
             raise TrackerError(_STALE.format(name=path.name))
-        os.replace(tmp, path)
+        try:
+            W.replace_file(tmp, path, wait=30)
+        except PermissionError as exc:
+            raise TrackerError(f"Close the tracker in Excel first ({path.name} is open). Nothing was saved.") from exc
         return stamp
     finally:
         tmp.unlink(missing_ok=True)

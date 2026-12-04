@@ -201,8 +201,8 @@ else
         # the release is a 7-Zip self-extractor: unpack it, never run its installer (no PATH or registry edits)
         say "unpacking TinyTeX into $DATA/tinytex"
         sfx="$DATA/tinytex-sfx.exe"
-        curl -fsSL -o "$sfx" "https://github.com/rstudio/tinytex-releases/releases/download/$TINYTEX_WIN/TinyTeX-1-windows-$TINYTEX_WIN.exe" \
-          && "$sfx" -y -o"$(cygpath -w "$DATA/tinytex")" >&2 || fatal "unpacking TinyTeX failed"
+        if ! { curl -fsSL -o "$sfx" "https://github.com/rstudio/tinytex-releases/releases/download/$TINYTEX_WIN/TinyTeX-1-windows-$TINYTEX_WIN.exe" \
+          && "$sfx" -y -o"$(cygpath -w "$DATA/tinytex")" >&2; }; then fatal "unpacking TinyTeX failed"; fi
         rm -f "$sfx"
       else
         # the installer uses $TINYTEX_DIR unquoted (rm -rf $TEXDIR)
