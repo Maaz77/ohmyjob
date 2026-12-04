@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
+# Git's bash. A bare "bash" in a no-shell spawn finds System32's WSL launcher first on Windows; PATH order does not.
+BASH = shutil.which("bash") or "bash"
 
 
 def pytest_configure(config):
@@ -305,7 +308,7 @@ def make_project(jobs: tuple = (LINKEDIN_JOB, INDEED_JOB)) -> Path:
     """A workspace from the fixture: the given jobs at "Resume Built" with a tailored yaml and pdf each, and a tracker."""
     from tracker import Tracker
 
-    root = Path(tempfile.mkdtemp(prefix="aa_test_")) / "workspace"
+    root = Path(tempfile.mkdtemp(prefix="aa_test_")).resolve() / "workspace"  # resolved: Windows temp is an 8.3 name
     shutil.copytree(FIXTURE, root)
     for name in ("Pending-Review", "Needs-Attention", "Submitted"):
         (root / name).mkdir()
@@ -346,7 +349,7 @@ class Base(unittest.TestCase):
             **os.environ,
             "OHMYJOB_WORKSPACE": str(cls.root),
             "AA_STAGGER": "0",
-            "AA_JUDGE_CMD": f"{sys.executable} {FAKE_JUDGE}",
+            "AA_JUDGE_CMD": shlex.join([sys.executable, str(FAKE_JUDGE)]),
             "AA_FAKE_JUDGE": str(cls.judge_log),
         }
         cls.env.pop("CLAUDE_PROJECT_DIR", None)

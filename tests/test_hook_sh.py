@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import make_venv
+from conftest import BASH, make_venv
 
 REPO = Path(__file__).resolve().parents[1]
 CHROME = "mcp__claude-in-chrome__computer"
@@ -68,7 +68,7 @@ def call(hook, event, payload, project, data=None, **env_extra):
     if data is not None:
         env["CLAUDE_PLUGIN_DATA"] = str(data)
     stdin = payload if isinstance(payload, str) else json.dumps(payload)
-    return subprocess.run(["bash", str(hook), event], input=stdin, capture_output=True, text=True, env=env, timeout=60)
+    return subprocess.run([BASH, str(hook), event], input=stdin, capture_output=True, text=True, env=env, timeout=60)
 
 
 def hook_input(agent=None, tool="Bash", **tool_input):
@@ -260,7 +260,7 @@ def drive_forms(folder):
 @pytest.mark.skipif(not WIN, reason="drive-letter and UNC start folders only exist on Windows")
 def test_every_windows_path_form_finds_the_workspace_and_routes_a_chrome_call(plugin, workspace, data):
     inner = workspace / "Applications"
-    inner.mkdir()
+    inner.mkdir(exist_ok=True)
     for form in drive_forms(inner):
         # as CLAUDE_PROJECT_DIR (raw) and as the stdin cwd (json.dumps escapes every backslash)
         for project, cwd in ((form, "/w"), (None, form)):
@@ -530,7 +530,7 @@ def test_an_unset_or_empty_plugin_data_is_no_venv(plugin, workspace):
     for kwargs in ({}, {"CLAUDE_PLUGIN_DATA": ""}):
         env = {**base_env(), "CLAUDE_PROJECT_DIR": str(workspace), **kwargs}
         proc = subprocess.run(
-            ["bash", str(plugin), "guard"],
+            [BASH, str(plugin), "guard"],
             input=json.dumps(hook_input("ohmyjob:prep-master")),
             capture_output=True,
             text=True,

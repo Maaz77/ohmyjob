@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import BASH
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT_FILES = {
@@ -53,7 +54,7 @@ def _env(**extra):
 
 def _launcher(plugin):
     """bin/ohmyjob is a bash script: Windows cannot run it as a program, so it is started with Git Bash."""
-    return [shutil.which("bash"), str(plugin / "bin" / "ohmyjob")] if WIN else [str(plugin / "bin" / "ohmyjob")]
+    return [BASH, str(plugin / "bin" / "ohmyjob")] if WIN else [str(plugin / "bin" / "ohmyjob")]
 
 
 @pytest.fixture
@@ -139,9 +140,9 @@ def test_the_environment_beats_the_walk_up_from_the_cwd(plugin, workspace, tmp_p
     other.mkdir()
     (other / "ohmyjob.json").write_text("{}")
     out = report(run(plugin, "prep", "next", cwd=other))
-    assert out["OHMYJOB_WORKSPACE"] == str(other)
+    assert Path(out["OHMYJOB_WORKSPACE"]) == other
     out = report(run(plugin, "prep", "next", cwd=other, OHMYJOB_WORKSPACE=str(workspace)))
-    assert out["OHMYJOB_WORKSPACE"] == str(workspace)
+    assert Path(out["OHMYJOB_WORKSPACE"]) == workspace
 
 
 def test_a_cwd_that_is_not_inside_a_workspace_is_the_one_line_error(plugin, tmp_path):
@@ -233,7 +234,7 @@ def data_dir(tmp_path):
 
 def _run_env_sh(plugin, workspace, text):
     (workspace / ".ohmyjob").mkdir(exist_ok=True)
-    (workspace / ".ohmyjob" / "env.sh").write_text(text)
+    (workspace / ".ohmyjob" / "env.sh").write_text(text, newline="\n")
     return subprocess.run(
         [*_launcher(plugin), "scrape"],
         cwd=workspace,
@@ -288,7 +289,7 @@ def test_env_sh_cannot_name_another_program_as_the_interpreter(plugin, workspace
     """`ohmyjob prep -exec sh -c '...' \\;` would run a command if OHMYJOB_PY were /usr/bin/find."""
     marker = tmp_path / "ran"
     (workspace / ".ohmyjob").mkdir(exist_ok=True)
-    (workspace / ".ohmyjob" / "env.sh").write_text(f"OHMYJOB_DATA='{data_dir}'\nOHMYJOB_PY='{program}'\n")
+    (workspace / ".ohmyjob" / "env.sh").write_text(f"OHMYJOB_DATA='{data_dir}'\nOHMYJOB_PY='{program}'\n", newline="\n")
     proc = subprocess.run(
         [*_launcher(plugin), "prep", "-exec", "touch", str(marker), ";"],
         cwd=workspace,
@@ -347,7 +348,7 @@ def test_without_env_sh_it_prints_the_one_line_and_exits_3(plugin, workspace):
 )
 def test_a_stale_env_sh_prints_the_one_line_and_exits_3(plugin, workspace, env_sh):
     (workspace / ".ohmyjob").mkdir()
-    (workspace / ".ohmyjob" / "env.sh").write_text(env_sh)
+    (workspace / ".ohmyjob" / "env.sh").write_text(env_sh, newline="\n")
     proc = run_clean(plugin, "apply", "next", cwd=workspace)
     assert (proc.returncode, proc.stdout, proc.stderr) == (3, STALE, "")
 
@@ -476,7 +477,7 @@ def test_a_workspace_in_any_windows_path_form_is_found(plugin, workspace, form):
 def test_env_sh_accepts_the_exe_names_of_uv_and_lualatex(plugin, workspace, name):
     var = "OHMYJOB_UV" if name.startswith("uv") else "OHMYJOB_LUALATEX"
     (workspace / ".ohmyjob").mkdir()
-    (workspace / ".ohmyjob" / "env.sh").write_text(f"{var}='/c/tools/{name}'\n")
+    (workspace / ".ohmyjob" / "env.sh").write_text(f"{var}='/c/tools/{name}'\n", newline="\n")
     assert report(run(plugin, "scrape", cwd=workspace))[var] == f"/c/tools/{name}"
 
 
@@ -484,7 +485,8 @@ def test_env_sh_accepts_the_exe_names_of_uv_and_lualatex(plugin, workspace, name
 def test_env_sh_on_windows_wants_the_scripts_python_not_the_bin_one(plugin, workspace, tmp_path):
     (workspace / ".ohmyjob").mkdir()
     (workspace / ".ohmyjob" / "env.sh").write_text(
-        f"OHMYJOB_DATA='{_msys(tmp_path)}'\nOHMYJOB_PY='{_msys(tmp_path)}/venv/bin/python'\n"
+        f"OHMYJOB_DATA='{_msys(tmp_path)}'\nOHMYJOB_PY='{_msys(tmp_path)}/venv/bin/python'\n",
+        newline="\n",
     )
     proc = run_clean(plugin, "scrape", cwd=workspace)
     assert (proc.returncode, proc.stdout) == (3, STALE)

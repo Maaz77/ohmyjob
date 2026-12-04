@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import BASH
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.sh"
@@ -116,7 +117,7 @@ class Env:
         return self
 
     def run(self, *args: str, data: bool = True, extra_env: dict | None = None) -> subprocess.CompletedProcess:
-        cmd = ["bash", str(BOOTSTRAP)]
+        cmd = [BASH, str(BOOTSTRAP)]
         if data:
             cmd += ["--data", str(self.data)]
         cmd += ["--workspace", str(self.proj), *args]
@@ -410,7 +411,7 @@ def test_arguments(env):
     assert "--data" in error_line(env.run(data=False))
     assert "absolute" in error_line(
         subprocess.run(
-            ["bash", str(BOOTSTRAP), "--data", "rel", "--workspace", str(env.proj)],
+            [BASH, str(BOOTSTRAP), "--data", "rel", "--workspace", str(env.proj)],
             capture_output=True,
             text=True,
             env=env.env,
@@ -533,7 +534,7 @@ def test_env_sh_is_rewritten_every_run(env):
 
 def test_workspace_cannot_be_the_plugin_folder(env):
     result = subprocess.run(
-        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(ROOT)],
+        [BASH, str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(ROOT)],
         capture_output=True,
         text=True,
         env=env.env,
@@ -609,7 +610,7 @@ def test_template_files_are_never_overwritten(env):
 def test_running_inside_the_workspace_is_refused(env):
     ok(env.run())
     result = subprocess.run(
-        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(env.ws)],
+        [BASH, str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(env.ws)],
         capture_output=True,
         text=True,
         env=env.env,
@@ -674,7 +675,7 @@ def test_nested_workspaces_are_refused(env):
     for start in (env.ws / "Applications", env.proj / "sub"):
         start.mkdir(exist_ok=True)
         result = subprocess.run(
-            ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(start)],
+            [BASH, str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(start)],
             capture_output=True,
             text=True,
             env=env.env,
@@ -687,7 +688,7 @@ def test_a_folder_named_ohmyjob_without_json_is_refused(env):
     bare = env.tmp / "elsewhere" / "ohmyjob"
     bare.mkdir(parents=True)
     result = subprocess.run(
-        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(bare)],
+        [BASH, str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(bare)],
         capture_output=True,
         text=True,
         env=env.env,
@@ -701,7 +702,7 @@ def test_a_v1_flat_workspace_is_refused(env):
     flat.mkdir()
     (flat / "ohmyjob.json").write_text("{}")
     result = subprocess.run(
-        ["bash", str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(flat)],
+        [BASH, str(BOOTSTRAP), "--data", str(env.data), "--workspace", str(flat)],
         capture_output=True,
         text=True,
         env=env.env,
@@ -744,7 +745,7 @@ def test_windows_real_setup(tmp_path):
     proj = tmp_path / "proj"
     path_before = os.environ["PATH"]
     result = subprocess.run(
-        ["bash", str(BOOTSTRAP), "--data", str(data), "--workspace", str(proj), "--install-uv", "--install-tinytex"],
+        [BASH, str(BOOTSTRAP), "--data", str(data), "--workspace", str(proj), "--install-uv", "--install-tinytex"],
         capture_output=True,
         text=True,
         timeout=1500,
