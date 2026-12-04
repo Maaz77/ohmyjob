@@ -414,3 +414,23 @@ def test_a_tracker_held_open_by_excel_gives_the_close_it_message_not_a_traceback
     monkeypatch.setattr(os, "replace", locked)
     with pytest.raises(TrackerError, match="Close the tracker in Excel"):
         tr.save()
+
+
+def test_a_change_made_while_the_replace_waits_is_not_overwritten(path, tr, monkeypatch):
+    """Windows retries the replace for up to 30 s while Excel holds the file; an Excel save in that window wins."""
+    tr.add_row({"Job URL": LINKEDIN})
+    tr.save()
+    stale = Tracker(path)
+    stale.add_row({"Job URL": INDEED})
+    theirs = []
+
+    def refused_once_then_changed(src, dst, wait=2.0, check=None):
+        check()  # first attempt: the file is unchanged
+        path.write_bytes(b"saved in Excel")
+        theirs.append(path.read_bytes())
+        check()  # the retry
+
+    monkeypatch.setattr(T.W, "replace_file", refused_once_then_changed)
+    with pytest.raises(TrackerError, match="changed on disk since this run loaded it"):
+        stale.save()
+    assert path.read_bytes() == theirs[0]

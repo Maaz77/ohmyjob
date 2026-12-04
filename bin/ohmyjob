@@ -11,11 +11,18 @@ SCRIPTS="$PLUGIN_ROOT/scripts"
 
 fatal() { echo "ohmyjob: $*"; exit 3; }
 
-# Windows (Git Bash): the venv's Python is Scripts/python.exe, programs end in .exe, an incoming drive path (C:\x, C:/x)
-# becomes /c/x, and Python reads and writes UTF-8. Elsewhere none of this applies.
+# Windows (Git Bash, OSTYPE msys or cygwin, as in hook.sh): the venv's Python is Scripts/python.exe, programs end in
+# .exe, an incoming drive path (C:\x, C:/x) becomes /c/x, and Python reads and writes UTF-8. Elsewhere none of this
+# applies. No forks: posix sets REPLY (a drive path is converted in bash) instead of printing.
 win=0; py_rel="venv/bin/python"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) win=1; py_rel="venv/Scripts/python.exe"; export PYTHONUTF8=1 ;; esac
-posix() { if [ "$win" = 1 ]; then case "$1" in [A-Za-z]:[\\/]*) cygpath -u "$1"; return ;; esac; fi; printf '%s\n' "$1"; }
+case "${OSTYPE:-}" in msys*|cygwin*) win=1; py_rel="venv/Scripts/python.exe"; export PYTHONUTF8=1 ;; esac
+posix() {  # posix <path> -> sets REPLY
+  local d
+  REPLY="$1"
+  if [ "$win" = 1 ]; then
+    case "$1" in [A-Za-z]:[\\/]*) d=${1:0:1}; REPLY="/${d,,}${1:2}"; REPLY=${REPLY//\\//} ;; esac
+  fi
+}
 
 case "${1:-}" in
   prep) script="pj.py" ;;
@@ -34,7 +41,7 @@ esac
 # The workspace: $OHMYJOB_WORKSPACE, else the one discovery rule (workspace.find_workspace) from the current folder (the
 # Bash tool's cwd; it has no CLAUDE_PROJECT_DIR): walk up, and at each folder D it is D when D/ohmyjob.json exists, else
 # D/ohmyjob when D/ohmyjob/ohmyjob.json exists. So the project folder and any folder inside ohmyjob/ both work.
-root="$(posix "${OHMYJOB_WORKSPACE:-}")"
+posix "${OHMYJOB_WORKSPACE:-}"; root=$REPLY
 if [ -z "$root" ]; then
   dir="$PWD"
   while [ -n "$dir" ]; do
@@ -64,10 +71,10 @@ if [ -f "$env_file" ]; then
       *[\'\"\$\`\\[:space:]]*) fatal "$env_file has a value that is not plain text, run /ohmyjob:setup" ;;
     esac
     case "$name" in
-      OHMYJOB_PY) OHMYJOB_PY="$(posix "$value")"; py_from_file=1 ;;
-      OHMYJOB_UV) OHMYJOB_UV="$(posix "$value")" ;;
-      OHMYJOB_DATA) OHMYJOB_DATA="$(posix "$value")" ;;
-      OHMYJOB_LUALATEX) OHMYJOB_LUALATEX="$(posix "$value")" ;;
+      OHMYJOB_PY) posix "$value"; OHMYJOB_PY=$REPLY; py_from_file=1 ;;
+      OHMYJOB_UV) posix "$value"; OHMYJOB_UV=$REPLY ;;
+      OHMYJOB_DATA) posix "$value"; OHMYJOB_DATA=$REPLY ;;
+      OHMYJOB_LUALATEX) posix "$value"; OHMYJOB_LUALATEX=$REPLY ;;
       *) fatal "$env_file sets $name, which is not one of the four known names, run /ohmyjob:setup" ;;
     esac
   done < "$env_file"

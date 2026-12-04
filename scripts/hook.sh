@@ -38,18 +38,29 @@ find_all() {  # find_all <key> -> fills the array `found`
 # is D when D/ohmyjob.json exists, else D/ohmyjob when D/ohmyjob/ohmyjob.json exists. Start folders: CLAUDE_PROJECT_DIR
 # (the folder Claude was started in: the project folder, or a folder inside it), else every stdin cwd (Claude may have
 # been started elsewhere and then moved in; CLAUDE_PROJECT_DIR is not set for every caller), up to /. None: not an
-# ohmyjob workspace, do nothing. No forks: this runs on every call. A path that is not absolute is no workspace.
-# Windows: a start folder (C:\x, C:/x, c:\x, \\server\share) is first made /c/x by `cygpath -u` (one fork, only for a
-# folder that is not already /...); one that is still not absolute cannot be searched, so the call is denied: the guard
-# never fails open.
+# ohmyjob workspace, do nothing. No forks for a drive path: this runs on every call. A path that is not absolute is no workspace.
+# Windows: a drive start folder (C:\x, C:/x, c:\x) is made /c/x in bash, with no fork; a UNC share (\\server\share)
+# goes through `cygpath -u` (one fork); one that starts with / stays. Any other non-empty start folder (foo, ., C:foo,
+# \x, ~), and a UNC share that cygpath cannot convert, is unreadable: the guard denies the call (it never fails
+# open), every other event finds no workspace. POSIX: a relative start folder is no workspace.
 find_workspace() {  # find_workspace <dir> -> sets `root`
-  local dir="$1"
+  local dir="$1" d rest
   root=""
   if [ "$win" = 1 ] && [ -n "$dir" ]; then
-    case "$dir" in /*) ;; *) dir=$(cygpath -u "$dir" 2>/dev/null) ;; esac
     case "$dir" in
       /*) ;;
-      *) echo "ohmyjob: the start folder is not an absolute path, the call is blocked" >&2; exit 2 ;;
+      [A-Za-z]:|[A-Za-z]:[\\/]*) d=${dir:0:1} rest=${dir:2}; dir="/${d,,}${rest//\\//}" ;;
+      \\\\*) dir=$(cygpath -u "$dir" 2>/dev/null) || dir="" ;;
+      *) dir="" ;;
+    esac
+    case "$dir" in
+      /*) ;;
+      *)
+        if [ "$event" = guard ]; then
+          echo "ohmyjob: the start folder is not an absolute path, the call is blocked" >&2
+          exit 2
+        fi
+        return ;;
     esac
   fi
   while [ -n "$dir" ]; do

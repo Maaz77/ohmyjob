@@ -26,7 +26,7 @@ STUB_SCRIPT = (
 
 
 WIN = sys.platform == "win32"
-posix_only = pytest.mark.skipif(WIN, reason="needs chmod or a non-absolute start that Windows denies")
+posix_only = pytest.mark.skipif(WIN, reason="needs chmod")
 
 
 def same_path(found, expected):
@@ -222,7 +222,7 @@ def test_capture_is_routed_exactly_like_handback(plugin, workspace, data, agent)
 
 @pytest.mark.parametrize(
     "project",
-    ["/", "//", "/nonexistent/deep/folder/"] + ([] if WIN else ["relative", ".", "a/b"]),
+    ["/", "//", "/nonexistent/deep/folder/", "relative", ".", "a/b"],
 )
 def test_a_project_dir_outside_any_workspace_ends_quietly(plugin, data, project):
     proc = call(plugin, "guard", hook_input("ohmyjob:prep-master"), project, data)
@@ -230,9 +230,9 @@ def test_a_project_dir_outside_any_workspace_ends_quietly(plugin, data, project)
 
 
 @pytest.mark.parametrize("start", ["relative", ".", "a/b"])
-def test_a_start_folder_that_is_not_absolute_is_denied_on_windows_and_no_workspace_elsewhere(plugin, data, start):
-    """Windows: a start folder that is still not absolute after conversion cannot be searched, so the call is denied
-    (the guard never fails open). macOS and Linux: it is no workspace, as before."""
+def test_a_relative_start_folder_is_denied_by_the_guard_on_windows_and_no_workspace_elsewhere(plugin, data, start):
+    """Windows: a start folder that cannot be searched denies the call (the guard never fails open). macOS and Linux:
+    it is no workspace."""
     payload = hook_input("ohmyjob:prep-master")
     for project, cwd in ((start, "/w"), (None, start)):
         payload["cwd"] = cwd
@@ -242,6 +242,29 @@ def test_a_start_folder_that_is_not_absolute_is_denied_on_windows_and_no_workspa
             assert "start folder" in proc.stderr
         else:
             assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", ""), (project, cwd)
+
+
+@pytest.mark.parametrize("event", ["report", "capture", "snapshot", "handback"])
+@pytest.mark.parametrize("start", ["relative", ".", "a/b"])
+def test_a_relative_start_folder_is_no_workspace_for_every_other_event(plugin, data, start, event):
+    """Only the guard blocks: exit 2 on Stop-type events would mean "keep going"."""
+    payload = hook_input("ohmyjob:prep-master")
+    for project, cwd in ((start, "/w"), (None, start)):
+        payload["cwd"] = cwd
+        proc = call(plugin, event, payload, project, data)
+        assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", ""), (project, cwd)
+
+
+@pytest.mark.skipif(not WIN, reason="UNC start folders only exist on Windows")
+def test_a_unc_start_folder_that_cygpath_cannot_convert_is_denied_by_the_guard(plugin, data, tmp_path):
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "cygpath").write_text("#!/bin/sh\nexit 1\n")
+    payload = hook_input("ohmyjob:prep-master")
+    proc = call(plugin, "guard", payload, "\\\\server\\share", data, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}")
+    assert (proc.returncode, proc.stdout) == (2, "")
+    assert "start folder" in proc.stderr
+    assert call(plugin, "report", payload, "\\\\server\\share", data, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}").returncode == 0
 
 
 def drive_forms(folder):

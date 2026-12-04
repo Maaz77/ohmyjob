@@ -3,6 +3,7 @@ POSIX replaces at once, as os.replace does."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -64,3 +65,35 @@ def test_windows_replace_gives_up_after_the_wait(tmp_path):
     finally:
         holder.kill()
         holder.stdout.close()
+
+
+class _WindowsOS:
+    """workspace.os as on Windows: name "nt", everything else the real os (os.name itself is not patched: pathlib reads it)."""
+
+    name = "nt"
+
+    def __getattr__(self, attr):
+        return getattr(os, attr)
+
+
+def test_check_runs_before_every_attempt_and_stops_a_retry(tmp_path, monkeypatch):
+    src, dst = tmp_path / "a.tmp", tmp_path / "a"
+    src.write_text("mine")
+    dst.write_text("old")
+    monkeypatch.setattr(W, "os", _WindowsOS())
+    calls = []
+
+    def locked_replace(a, b):
+        calls.append(1)
+        raise PermissionError("held by Excel")
+
+    def check():
+        if len(calls) == 1:  # the user saved in Excel while the first attempt was refused
+            dst.write_text("theirs")
+        if dst.read_text() != "old":
+            raise RuntimeError("stale")
+
+    monkeypatch.setattr(os, "replace", locked_replace)
+    with pytest.raises(RuntimeError, match="stale"):
+        W.replace_file(src, dst, wait=5, check=check)
+    assert len(calls) == 1 and dst.read_text() == "theirs"
