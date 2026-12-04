@@ -172,7 +172,7 @@ def claude_command() -> Optional[list[str]]:
     home = Path.home()
     for candidate in (
         shutil.which("claude"),
-        os.environ.get("AA_CLAUDE_BIN"),
+        W.native_path(os.environ.get("AA_CLAUDE_BIN")),
         str(home / ".local/bin/claude"),
         str(home / ".local/bin/claude.exe"),
         str(home / ".claude/local/claude"),
