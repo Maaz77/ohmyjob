@@ -54,6 +54,20 @@ def file_lock(handle) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def replace_file(src, dst, wait: float = 2.0) -> None:
+    """The one atomic replace. Windows refuses it (PermissionError) while another process has `dst` open, so retry
+    for `wait` seconds, then raise. POSIX replaces over open files: os.replace as is."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 class WorkspaceError(Exception):
     """There is no workspace here."""
 

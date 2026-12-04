@@ -316,7 +316,7 @@ def _read(run_dir: Path) -> dict:
 def _write(run_dir: Path, cache: dict) -> None:
     tmp = run_dir / "judge.json.tmp"
     tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, run_dir / "judge.json")
+    W.replace_file(tmp, run_dir / "judge.json")
 
 
 def _stamp() -> str:
@@ -360,7 +360,7 @@ def store_persistent(key: str, entry: dict) -> None:
             tmp.write_text(
                 json.dumps({"stamp": _stamp(), "entries": entries}, ensure_ascii=False, indent=1), encoding="utf-8"
             )
-            os.replace(tmp, W.STATE_DIR / "judge_cache.json")
+            W.replace_file(tmp, W.STATE_DIR / "judge_cache.json")
 
 
 def store(run_dir: Path, key: str, entry: dict) -> None:
