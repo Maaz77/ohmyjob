@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1441,7 +1442,7 @@ class TestJudgeCacheAcrossRuns(Base):
     """A context-free Haiku verdict is kept in the workspace (.ohmyjob/judge_cache.json) and read by the next run."""
 
     NAME = "Trasmetti la domanda"  # ref_155 of the Italian form page: no word list knows it, the fake judge blocks it
-    DOWN = {"AA_JUDGE_CMD": f'{sys.executable} -c "import sys; sys.exit(1)"'}
+    DOWN = {"AA_JUDGE_CMD": shlex.join([sys.executable, "-c", "import sys; sys.exit(1)"])}
 
     def setUp(self):
         (self.root / ".ohmyjob" / "judge_cache.json").unlink(missing_ok=True)
@@ -2577,7 +2578,7 @@ class TestPreflight(Base):
             "M1",
         )
         env = dict(self.env)
-        env["AA_JUDGE_CMD"] = f'{sys.executable} -c "import sys; sys.exit(1)"'
+        env["AA_JUDGE_CMD"] = shlex.join([sys.executable, "-c", "import sys; sys.exit(1)"])
         proc = subprocess.run(
             [sys.executable, str(AA), "preflight", "--tab", "49"],
             capture_output=True,
@@ -2969,7 +2970,7 @@ class TestFillsJudge(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.dict(os.environ, {"AA_JUDGE_CMD": f"{sys.executable} {FAKE_JUDGE}"}),
+            mock.patch.dict(os.environ, {"AA_JUDGE_CMD": shlex.join([sys.executable, str(FAKE_JUDGE)])}),
         ):
             run_dir = Path(tmp)
             ok = aa.fills_check(run_dir, "Name: Alex", [("First name", "Alex")])

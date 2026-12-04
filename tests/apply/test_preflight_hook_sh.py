@@ -12,7 +12,7 @@ import json
 import shutil
 import subprocess
 
-from conftest import Base, C, INDEED_JOB, M, MARKER_ROBOTS, ON, REPO, make_venv
+from conftest import BASH, Base, C, INDEED_JOB, M, MARKER_ROBOTS, ON, REPO, make_venv
 
 
 HOOK_SH = REPO / "scripts" / "hook.sh"
@@ -41,7 +41,7 @@ class TestMasterTabsThroughHookSh(Base):
         env.update(CLAUDE_PROJECT_DIR=str(self.project), CLAUDE_PLUGIN_DATA=str(self.data))
         payload = {"session_id": "s1", "cwd": str(self.project), **payload}
         return subprocess.run(
-            ["bash", str(HOOK_SH), event],
+            [BASH, str(HOOK_SH), event],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
