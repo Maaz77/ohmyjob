@@ -30,10 +30,10 @@ posix_only = pytest.mark.skipif(WIN, reason="needs chmod or a non-absolute start
 
 
 def same_path(found, expected):
-    """Windows hands Python C:\\x, C:/x or /c/x; compare the folder, not the spelling."""
+    """Windows hands Python C:\\x, C:/x, /c/x or a \\\\localhost\\C$ share; compare the folder, not the spelling."""
     import workspace
 
-    return Path(workspace.native_path(found)) == Path(expected)
+    return Path(workspace.native_path(found)).samefile(expected)
 
 
 @pytest.fixture

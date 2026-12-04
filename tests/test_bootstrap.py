@@ -744,11 +744,15 @@ def test_windows_real_setup(tmp_path):
     data = tmp_path / "data"
     proj = tmp_path / "proj"
     path_before = os.environ["PATH"]
+    # the runner has uv on PATH and bootstrap prefers it: hide it so the real installer runs
+    uv_dir = Path(shutil.which("uv")).parent
+    path = os.pathsep.join(d for d in path_before.split(os.pathsep) if d and Path(d) != uv_dir)
     result = subprocess.run(
         [BASH, str(BOOTSTRAP), "--data", str(data), "--workspace", str(proj), "--install-uv", "--install-tinytex"],
         capture_output=True,
         text=True,
         timeout=1500,
+        env={**os.environ, "PATH": path},
     )
     ok(result)
     assert (data / "bin" / "uv.exe").is_file()
