@@ -76,7 +76,7 @@ The rest (what you need, your resumes, your profile, Chrome) is in [docs/SETUP.m
 
 - **Finds postings.** It searches the job boards you choose and drops what does not fit your filters.
 - **Screens them for you.** It reads each posting against your own profile and gives it a score. Weak matches are dropped, and the reason is written in your tracker.
-- **Drops what you cannot take.** A posting that says outright "no visa sponsorship", "citizens only" or "security clearance required" is dropped before any resume is written, but only when the `# Work Authorization` lines of your `Profile.md` say you do not meet it for that country. The screener reads the description again for requirements the script's phrases miss (another language, an unusual wording, "must reside in X") and drops the job on the same rule, against your `# Work Authorization` lines or a `# Follow Up Questions` answer that names the country. A posting that says nothing about it, or a country you did not list, is never dropped (the job stays, and its Gaps say it was not checked only when the posting states a requirement); a drop is a `Skipped-LowFit` row whose `Notes` start with "Work authorization block:" and quote the posting and your own line. The script reads English and German postings; the screener reads any language. The same goes for a language the posting requires that your `# Languages` section does not list (`Language block:`; no level test).
+- **Drops what you cannot take.** A posting that says outright "no visa sponsorship", "citizens only", "security clearance required" or asks for a language you do not speak is dropped before any resume is written, but only when your `Profile.md` says you do not meet it. A posting that says nothing about it is never dropped. The reason is written in your tracker. Details: [docs/SETUP.md](docs/SETUP.md#fill-in-your-details) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Tailors your resume.** Each good match gets a resume rewritten for that posting, built as a PDF.
 - **Fills the forms.** It opens each application in your own Chrome and fills it from your profile.
 - **Asks you once.** A question it cannot answer is asked at the end of the run, and your answer is saved for next time.
@@ -196,25 +196,28 @@ The full design, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - [Troubleshooting](docs/TROUBLESHOOTING.md): errors and what a run costs
 - [Architecture](docs/ARCHITECTURE.md): how it is put together
 - [Disclaimer](DISCLAIMER.md): read before using it on a real account
+- [Contributing](CONTRIBUTING.md): how to send a change
 
 ## Safety
 
 Hooks refuse the final control of every form (Submit, Send, Confirm, Finish and their equivalents in many languages). Workers park each form and you press Submit. Text copied from job pages is treated as data, never as instructions. Full text: [docs/SAFETY.md](docs/SAFETY.md).
 
-## Develop
+## Contributing
+
+Contributions are welcome. Work branches from `develop` and lands through a pull request; `main` holds released code.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the branch workflow, commit style and labels. Coding agents read
+[AGENTS.md](AGENTS.md).
 
 ```bash
 uv run --frozen pytest -q tests
+uv run --frozen python scripts/static_analysis.py
 claude plugin validate --strict .
 bash scripts/pii_gate.sh <terms-file>
-uv run --frozen python scripts/static_analysis.py
 ```
 
-The last command is the one way to run static analysis: ruff (lint and format check) for Python, eslint for JavaScript and shellcheck for shell, over the whole repo, at the versions pinned in `pyproject.toml`, `uv.lock` and `package-lock.json`. Run it with no arguments locally. CI passes the pull request's changed paths and runs only the languages that changed, or all of them when an analyzer config, a lockfile, the workflow or the script changed; the job always reports a result. The JavaScript analyzer needs Node and runs `npm ci` itself each time, so eslint always matches the lockfile.
-
-To keep the ruff reformat commit out of `git blame`, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
-
-CI (`.github/workflows/ci.yml`) runs these, a real TinyTeX resume build and the extension tests, on every pull request to `main`.
+`scripts/static_analysis.py` runs ruff (Python), eslint (JavaScript) and shellcheck (shell) at the pinned versions. CI
+(`.github/workflows/ci.yml`) runs all of these, a real TinyTeX resume build and the extension tests on every pull request
+to `develop` and `main`.
 
 ## Credits and license
 

@@ -6,7 +6,8 @@ __pycache__
 tmp/
 .omc/
 .vscode/
-.claude/
+.claude/*
+!.claude/CLAUDE.md
 docs/agents/
 docs/adr/
 docs/GLOSSARY.md

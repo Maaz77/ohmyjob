@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as described.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste personal data (your name, email, resume, profile) into this issue. Replace it with placeholders.
+        A way around the never-submit guard is a security issue: report it privately under Security, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      placeholder: /ohmyjob:prep-jobs
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output
+      description: The relevant lines only, with personal data removed.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: ohmyjob version
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: claude
+    attributes:
+      label: Claude Code version
+      description: Output of `claude --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Linux, Windows, Other]
+    validations:
+      required: true
