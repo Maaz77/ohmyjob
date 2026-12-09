@@ -170,6 +170,8 @@ Open the address it prints. It listens on `127.0.0.1` only and the address carri
 
 The page runs every command except `/ohmyjob:setup`, `/ohmyjob:apply-jobs` and `/ohmyjob:continue-applying`. Those three still run in Claude Code. It shows what the model says, asks the model's questions as cards, lists the workers, shows the run cost and the job tracker. It runs one command at a time. Every run costs real API money.
 
+To run the page in Docker instead, with your own API key and no local install, see [Run the web UI in Docker](docs/SETUP.md#run-the-web-ui-in-docker-preview).
+
 ## Architecture
 
 <p align="center">

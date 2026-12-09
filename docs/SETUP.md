@@ -188,6 +188,40 @@ Add `--port 8766` to change the port (default 8765). Open the address it prints;
 
 The server uses the same settings as the Claude line above (`claude-haiku-5-5`, project and local settings, no other MCP servers) and has no browser. Stop it with Ctrl-C.
 
+## Run the web UI in Docker (preview)
+
+The image runs the same server with the plugin inside, so the page works on any OS without installing Claude Code, uv or TeX. Stage 3 stays in Claude Code: it needs a browser.
+
+You need Docker and an Anthropic API key. Every run is billed to that key. A claude.ai login is not supported in the container.
+
+Build the image from a checkout of this repo:
+
+```bash
+docker build -t ohmyjob .
+```
+
+Run it with your job-search folder mounted:
+
+```bash
+docker run --rm -p 127.0.0.1:8765:8765 -v /path/to/job-search:/job-search -e ANTHROPIC_API_KEY ohmyjob
+```
+
+`-e ANTHROPIC_API_KEY` passes the key from your shell's environment, so it is never written on the command line. Open the address the container prints. The container refuses to start when nothing is mounted at `/job-search`.
+
+Publish the port on `127.0.0.1` only, and keep both port numbers equal. To change the port, pass `--port N` after the image name and publish `127.0.0.1:N:N`. The server accepts only a `Host` of `127.0.0.1:<port>` or `localhost:<port>`.
+
+At every start the container runs setup's bootstrap on the mounted folder. A fresh folder gets a workspace with the mock persona. An existing folder keeps its files, but `ohmyjob/.ohmyjob/env.sh` is rewritten with the container's paths. If you also use the folder in Claude Code on the host, run `/ohmyjob:setup` there again before your next command there.
+
+There is no `/ohmyjob:setup` in Docker and no browser. The container keeps nothing: an `/ohmyjob:edit-template` change lasts only until the container is removed. On Linux, the container user is uid 1000, so the mounted folder must be writable by it.
+
+On Windows (PowerShell), mount a folder like this:
+
+```powershell
+docker run --rm -p 127.0.0.1:8765:8765 -v C:\Users\you\job-search:/job-search -e ANTHROPIC_API_KEY ohmyjob
+```
+
+Stop it with Ctrl-C.
+
 Next: [the four stages](STAGES.md).
 
 [Back to the README](../README.md)

@@ -489,6 +489,7 @@ def main():
     ap = argparse.ArgumentParser(description="ohmyjob web UI server")
     ap.add_argument("folder", help="the job-search folder (holds ohmyjob/ohmyjob.json)")
     ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--host", default="127.0.0.1", help="the address to listen on (the Docker image uses 0.0.0.0)")
     args = ap.parse_args()
     FOLDER = Path(args.folder).expanduser().resolve()
     WORKSPACE = workspace.find_workspace(FOLDER)
@@ -498,7 +499,7 @@ def main():
         )
     PORT = args.port
     print(f"ohmyjob UI: http://127.0.0.1:{PORT}/?token={TOKEN}", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=PORT, access_log=False, log_level="warning", timeout_graceful_shutdown=2)
+    uvicorn.run(app, host=args.host, port=PORT, access_log=False, log_level="warning", timeout_graceful_shutdown=2)
 
 
 if __name__ == "__main__":

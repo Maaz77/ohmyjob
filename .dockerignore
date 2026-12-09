@@ -1,0 +1,15 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+*.pyc
+.DS_Store
+tmp/
+.omc/
+.vscode/
+.claude/
+docs/agents/
+docs/adr/
+docs/GLOSSARY.md
+node_modules/
+.ruff_cache/
