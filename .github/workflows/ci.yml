@@ -59,7 +59,7 @@ jobs:
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Run the tests
-        run: uv run --frozen --with "pytest-xdist==3.8.0" pytest -q -n auto --dist loadfile tests
+        run: uv run --frozen --group server --with "pytest-xdist==3.8.0" pytest -q -n auto --dist loadfile tests
 
   pii-gate:
     name: PII gate

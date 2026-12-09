@@ -16,7 +16,7 @@ export default [
   },
   {
     // run in a page
-    files: ["chrome-extension/bridge.js", "chrome-extension/page.js", "tests/apply/probe_site/common.js"],
+    files: ["chrome-extension/bridge.js", "chrome-extension/page.js", "tests/apply/probe_site/common.js", "server/app.js"],
     languageOptions: { globals: { ...globals.browser, ...chrome } },
   },
 ];

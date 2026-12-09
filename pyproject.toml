@@ -20,12 +20,13 @@ dev = [
     "ruff==0.14.0",
     "shellcheck-py==0.10.0.1",
 ]
+server = ["claude-agent-sdk==0.2.190", "starlette>=1.10,<2", "uvicorn>=0.56,<1"]  # the web UI server only (server/app.py); not part of the plugin runtime
 
 [tool.uv]
 package = false  # not installable: the scripts are run as files
 
 [tool.pytest.ini_options]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "server"]
 testpaths = ["tests"]
 markers = ["live: asks a real job board (run with `pytest -m live`; skipped otherwise)"]
 addopts = "-m 'not live'"

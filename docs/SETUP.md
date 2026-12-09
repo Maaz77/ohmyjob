@@ -172,6 +172,22 @@ Only stage 3 needs this, so you can leave it until you get there — but do all 
 4. **Sign in to the job boards in that Chrome profile** — LinkedIn above all, and any other board you search. The workers use the session that is already in the browser; they never type a password, and a site that asks for one stops the job with a note instead.
 5. **Sign in to Google in that Chrome profile**, with the account whose email is in your `Profile.md`. Many career sites offer "Continue with Google", and that is the one sign-in route the workers can take on their own. Without it, every site that puts a wall in front of its form ends the round at "Needs Attention" for you to handle by hand.
 
+## Start the web UI (preview)
+
+The page runs the commands that stages 1, 2 and 4 and the helpers use. Stage 3 and `/ohmyjob:setup` stay in Claude Code.
+
+Prerequisite: the folder was set up in Claude Code with `/ohmyjob:setup`, with the plugin installed at project scope as above. The server does not install the plugin and starts no command in a folder without it.
+
+From a checkout of this repo:
+
+```bash
+uv run --group server python server/app.py /path/to/job-search
+```
+
+Add `--port 8766` to change the port (default 8765). Open the address it prints; it holds a token that is new at every start and is stored in a cookie. Pass the job-search folder itself, not `ohmyjob/` below it.
+
+The server uses the same settings as the Claude line above (`claude-haiku-5-5`, project and local settings, no other MCP servers) and has no browser. Stop it with Ctrl-C.
+
 Next: [the four stages](STAGES.md).
 
 [Back to the README](../README.md)

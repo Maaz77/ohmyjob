@@ -158,6 +158,18 @@ You can drop a job at any time, at any stage, by deleting its folder.
 
 </details>
 
+## Web UI (preview)
+
+A local page can run the commands instead of the Claude Code chat. Set the folder up first (see [Setup](docs/SETUP.md)), then start the server from a checkout of this repo:
+
+```bash
+uv run --group server python server/app.py /path/to/job-search
+```
+
+Open the address it prints. It listens on `127.0.0.1` only and the address carries a token that changes at every start.
+
+The page runs every command except `/ohmyjob:setup`, `/ohmyjob:apply-jobs` and `/ohmyjob:continue-applying`. Those three still run in Claude Code. It shows what the model says, asks the model's questions as cards, lists the workers, shows the run cost and the job tracker. It runs one command at a time. Every run costs real API money.
+
 ## Architecture
 
 <p align="center">

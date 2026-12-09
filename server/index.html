@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ohmyjob</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <strong>ohmyjob</strong>
+  <span class="ws" id="workspace"></span>
+  <span class="pill" id="status" data-s="idle" role="status">idle</span>
+  <span id="cost">cost: -</span>
+</header>
+<main>
+  <section aria-label="Commands">
+    <h2>Commands</h2>
+    <div id="commands"></div>
+  </section>
+  <section>
+    <nav>
+      <button type="button" id="tab-run" aria-pressed="true">Run</button>
+      <button type="button" id="tab-jobs" aria-pressed="false">Jobs</button>
+    </nav>
+    <div id="run">
+      <p id="progress"></p>
+      <div id="banner"></div>
+      <div id="feed" aria-live="polite"></div>
+      <div id="controls">
+        <label for="reply">Reply</label>
+        <input type="text" id="reply" autocomplete="off">
+        <button type="button" id="send" disabled>Send</button>
+        <button type="button" id="finish" disabled>Finish</button>
+        <button type="button" id="stop" disabled>Stop</button>
+        <label><input type="checkbox" id="details"> Show details</label>
+      </div>
+    </div>
+    <div id="jobs" hidden>
+      <table><thead id="jobs-head"></thead><tbody id="jobs-body"></tbody></table>
+      <p id="jobs-note"></p>
+    </div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
