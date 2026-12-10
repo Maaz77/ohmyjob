@@ -402,3 +402,13 @@ def test_the_allow_rules_cover_every_tool_the_v1_masters_and_workers_use():
             for tool in (t.strip() for t in allowed.replace("Bash(ohmyjob *)", "Bash").split(",") if t.strip()):
                 assert covered(tool, rules), f"{skill}: {tool}"
     assert "mcp__claude-in-chrome__javascript_tool" in json.loads(runner.TEMPLATE.read_text())["permissions"]["deny"]
+
+
+def test_the_app_matches_only_events_the_runner_pins():
+    """app/app.js switches on the runner's event types: every `case` is a pinned name, and its protocol is the runner's."""
+    js = (REPO / "app" / "app.js").read_text(encoding="utf-8")
+    assert set(re.findall(r"case '([a-z]+)':", js)) <= runner.EVENTS
+    assert f"const PROTOCOL = {runner.PROTOCOL};" in js
+    sent = set(re.findall(r"send\(\w+, \{ type: '([a-z]+)'", js))
+    assert sent and sent <= runner.INPUTS
+    assert set(re.findall(r"const COMMANDS = \[(.*?)\]", js)[0].replace("'", "").split(", ")) == set(runner.COMMANDS)

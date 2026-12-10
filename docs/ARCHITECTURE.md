@@ -19,7 +19,7 @@ flowchart TB
         WORKER["Workers: one job or one ATS key each"]
     end
     subgraph SC["Scripts keep the books"]
-        OHMYJOB["bin/ohmyjob: scrape, add-job, undo-find-jobs, prep, apply, reconcile, retro, resume, dream, usage"]
+        OHMYJOB["bin/ohmyjob: scrape, add-job, undo-find-jobs, prep, apply, reconcile, retro, resume, dream, usage, tracker"]
     end
     subgraph HO["Hooks enforce"]
         HOOK["hook.sh: guard, handback, snapshot, capture, report"]
@@ -134,6 +134,7 @@ Plugin agents ignore `permissionMode`, so a hook returns an explicit allow for e
 | `ohmyjob resume build`, `build-all`, `build-jobs` | `resume_build.py` | Render one yaml (or every yaml of a folder except `Template*.yaml`, or the one named) to LaTeX, run `lualatex`, count pages. `build-jobs "<names>"` builds the single yaml of each named job folder and sets its row to `Resume Built`. The template is always the plugin's `resume/resume.tex.j2`; it also gets the raw yaml as `data`. |
 | `ohmyjob resume template` | `resume_build.py` | Print `TEMPLATE <path>` (the plugin's `resume.tex.j2`) and `WORKSPACE <path>`; creates nothing. |
 | `ohmyjob dream <cmd>` | `dream.py` (with `ledger.py`) | Group the new traces by ATS key, hand out one worker per key, check the notes, write `Dream_Report.md`, move the watermark; `reject` restores the last backup. |
+| `ohmyjob tracker` | `tracker_json.py` | Prints the tracker's rows as one JSON list (columns by header name plus `_key`, no sheet index); read-only. The ohmyjob app reads the tracker through it, never the spreadsheet; the app runs the script directly with the plugin's Python. Errors are one `ohmyjob: ` line, exit 3. |
 | `ohmyjob usage` | `usage_log.py` | Prints `.ohmyjob/usage.jsonl`, the cost log that `prep end` and `apply end` append to (one line per run: total and the cost per kind of work, with the cost per unit of work derived when printed; written by the same `run_costs` that prints the end report). |
 | `ohmyjob retro <cmd>` | `retro.py` | `start`, `list`, `mark`, `feedback`, `propose`, `accept`, `refuse`, `end`, `reject`: the review state, the watermark (reviewed job ids), refused proposals, the structure guard and the single-field write of `Profile.md`; also the one-line hint at the end of `prep end`. Reads the tracker, never writes it. |
 | (internal) | `ledger.py` | Blocker codes, outcomes, the ledger lines and the redacted traces that `ohmyjob apply end` writes. |
@@ -180,6 +181,12 @@ A small MV3 extension. In a run's tab group it opens page pop-ups (sign-in windo
 ### Resume build (`resume/`, `resume_build.py`)
 
 One complete yaml per resume (no shared base file; `Template.yaml` is the annotated starting point) is rendered through `resume.tex.j2` and compiled with LuaLaTeX using the vendored Awesome-CV class, in its own directory per build (in the system temp folder, removed afterwards) so parallel builds do not collide. The result is `OK`, `OVERFLOW` (a tailored resume with more pages than its source resume's PDF; a build with fewer pages is a check failure asking to keep the original length) or `FAIL`; character budgets for bullets and skill rows are checked before compiling. Every build uses `texmf-var/` in the plugin data folder for the LaTeX font caches.
+
+## The ohmyjob app (`app/`)
+
+`app/index.html` and `app/app.js` are a Claude desktop artifact app (capability `desktop`, manifest permissions `full-access` and `notifications`). The plugin only carries the files: `/ohmyjob:publish-app`, run in a Claude desktop session, publishes them into the candidate's own account with a one-line `app-version.js` (the plugin version) written next to them. It stores the artifact slug in `ohmyjob/.ohmyjob/app-artifact.json`; a rerun passes that slug and the live version as the base version, so the same artifact is updated.
+
+The page finds the plugin through Claude Code's `installed_plugins.json` (the project-scope entry for `~/JobSearch`), the venv Python through `.ohmyjob/env.sh`, and the host as `~/.local/bin/claude` (`claude.exe` on Windows; executables only, never `.cmd` or `.bat`). Pages: Overview (the transit line with counts and the five v1 commands under their stations), Activity (live runs, workers, the report, a feed), Jobs (tracker rows, notes and the job folder's files). One run is one `scripts/runner.py` process over JSON lines; the page answers its `question` and `approval` events with cards, shows `limits` as one strip (no dollar cost), `blocked` as the blocked card, and notifies and sets the dock badge when something needs the candidate. On start it compares its stamped version with the plugin's version and shows the republish card on a mismatch; it stops a run only when the runner's `hello` protocol differs from its own. `tests/test_runner.py` pins the event, input and command names the page matches on. Guided setup (the Setup page and the command gate) is a later ticket.
 
 ## Hook routing and the guard model
 

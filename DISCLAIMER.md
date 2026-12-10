@@ -19,6 +19,12 @@ ohmyjob is a personal automation tool. Read this before you use it.
 
 The workspace holds personal data (name, contact details, work history, application answers). **Never commit it to a public repository.** Setup writes a `.gitignore` for the workspace; check it before you put the folder under version control, and keep the repository private. The `--git-snapshot` option of `/ohmyjob:find-jobs` commits only what that `.gitignore` allows; if you remove the personal files from it, never use the repository with a public remote.
 
+## Running ohmyjob from the app on your Claude plan
+
+This section covers the ohmyjob app only. The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one. Today, plan-signed-in use like this draws from your plan's limits, but Anthropic says that holds "for now". Anthropic may limit or block it. See [Claude Code's legal page](https://code.claude.com/docs/en/legal-and-compliance) and the Claude [Help Center](https://support.claude.com/) article on using Claude Code with your plan.
+
+A round uses your plan's limits, and a Pro plan can run out partway through a round (apply-jobs with many workers uses the most). The limits strip in the app shows each plan-limit window.
+
 ## No warranty
 
 The software is provided "as is", without warranty of any kind, as stated in the [MIT license](LICENSE). The authors are not liable for rejected or missed applications, wrong or incomplete form entries, account actions taken by a site, costs of your Claude plan, or any other loss. Software and sites change: always check the result yourself.
