@@ -20,6 +20,7 @@ dev = [
     "ruff==0.14.0",
     "shellcheck-py==0.10.0.1",
 ]
+app = ["claude-agent-sdk==0.2.190"]  # scripts/runner.py only; the app's guided setup syncs it, chat users never do
 
 [tool.uv]
 package = false  # not installable: the scripts are run as files

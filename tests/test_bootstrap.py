@@ -427,6 +427,10 @@ def read_settings(env: Env) -> dict:
     return json.loads((env.proj / ".claude" / "settings.json").read_text())
 
 
+def template_allow() -> list:
+    return json.loads((ROOT / "templates" / "workspace-settings.json").read_text())["permissions"]["allow"]
+
+
 def test_settings_created_from_template(env):
     ok(env.run())
     settings = read_settings(env)
@@ -456,7 +460,7 @@ def test_settings_merge_keeps_user_keys(env):
     assert merged["env"]["MAX_MCP_OUTPUT_TOKENS"] == "90000"  # higher than the 60000 the pipeline needs: kept
     assert merged["env"]["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"] == "50"  # too low: raised to the floor
     assert merged["enabledPlugins"] == {"other@market": True, "ohmyjob@ohmyjob": False}
-    assert merged["permissions"]["allow"] == ["Bash(git status)", "Bash(ohmyjob *)"]
+    assert merged["permissions"]["allow"] == ["Bash(git status)", *template_allow()]
     assert merged["permissions"]["deny"] == ["Read(./secrets/**)", "mcp__claude-in-chrome__javascript_tool"]
     assert merged["permissions"]["defaultMode"] == "plan"
     assert "ohmyjob" in merged["extraKnownMarketplaces"]
@@ -624,7 +628,7 @@ def test_settings_are_merged_in_the_project_folder_only(env):
     (env.proj / ".claude" / "settings.json").write_text(json.dumps({"model": "opus"}))
     ok(env.run())
     assert read_settings(env)["model"] == "opus"
-    assert read_settings(env)["permissions"]["allow"] == ["Bash(ohmyjob *)"]
+    assert read_settings(env)["permissions"]["allow"] == template_allow()
     assert not (env.ws / ".claude").exists()
 
 
