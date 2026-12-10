@@ -40,7 +40,7 @@ const PAGE = 100;
 
 let D = null, home = '', ROOT = '', WS = '', WIN = false;
 let plugin = null, py = '', cli = '', bash = '', installs = [];
-let S = { steps: [], loaded: false, busy: '', ask: '', flags: [], msg: '', chromeMsg: '', ticks: {}, chrome: '', cfg: null };
+let S = { steps: [], loaded: false, busy: '', ask: '', msg: '', chromeMsg: '', ticks: {}, chrome: '', cfg: null };
 let rows = [], folders = new Map(), readAt = '';
 let runs = [], live = null, sel = null;
 let limits = {}, blocked = false, clash = false, notifOk = true;
@@ -121,8 +121,8 @@ const ingest = (r, e) => {
     case 'report': r.report = e.text; break;
     case 'error': feed(r, 'error', e.text); break;
     case 'limits': limits[e.window] = e; break;
-    case 'question': r.cards.push({ kind: 'question', id: e.id, questions: e.questions || [] }); notify(`${r.title} has a question for you`); break;
-    case 'approval': r.cards.push({ kind: 'approval', id: e.id, tool: e.tool, input: e.input }); notify(`${r.title} needs your approval`); break;
+    case 'question': r.cards.push({ kind: 'question', id: e.id, questions: e.questions || [] }); notify(`${r.title} has a question for you`); if (r.cmd === 'check-chrome') location.hash = 'activity'; break;
+    case 'approval': r.cards.push({ kind: 'approval', id: e.id, tool: e.tool, input: e.input }); notify(`${r.title} needs your approval`); if (r.cmd === 'check-chrome') location.hash = 'activity'; break;
     case 'resolved': r.cards = r.cards.filter(c => c.id !== e.id); break;
     case 'blocked': blocked = true; break;
     case 'result': r.status = e.stopped ? 'stopped' : e.ok ? 'done' : 'failed'; break;
@@ -144,7 +144,7 @@ const startRun = (command, args = '') => {
     paint();
   });
   const f2 = spawnLines({ stdout: p.stderr, }, l => { feed(r, 'detail', l); });
-  p.on('error', e => { feed(r, 'error', e.message); Object.assign(r, { status: 'failed', ended: Date.now(), proc: null, cards: [] }); live = null; paint(); });
+  p.on('error', e => { feed(r, 'error', e.message); Object.assign(r, { status: 'failed', ended: Date.now(), proc: null, cards: [] }); live = null; if (check) afterChromeCheck(r); else paint(); });
   p.on('close', code => {
     f1(); f2();
     if (r.status === 'running') r.status = code === 0 ? 'done' : 'failed';
@@ -353,10 +353,10 @@ const refreshSetup = async () => {
 };
 const lockReason = cmd => !S.loaded ? 'Checking the setup.' : !S.base ? 'Finish the setup first.' : NEEDS_CHROME.includes(cmd) && !S.chromeOk ? 'Run Check Chrome on the Setup page first.' : '';
 
-const runBoot = async () => {
+const runBoot = async (flags = []) => { // flags last for this one run: each install has its own consent card
   S.busy = 'Installing. The first run downloads packages and can take several minutes.'; S.msg = ''; renderSetup();
   const env = await readEnv();
-  const r = await exec(bash, [`${plugin.dir}/scripts/bootstrap.sh`, '--data', env.data || plugin.data, '--workspace', ROOT, ...S.flags]);
+  const r = await exec(bash, [`${plugin.dir}/scripts/bootstrap.sh`, '--data', env.data || plugin.data, '--workspace', ROOT, ...flags]);
   const lines = r.out.split(/\r?\n/).map(l => l.trim()).filter(Boolean), err = [...lines].reverse().find(l => l.startsWith('ohmyjob: ')) || '';
   if (lines.at(-1) === 'bootstrap: OK') {
     const e2 = await readEnv();
@@ -384,15 +384,16 @@ const act = {
 const writeAck = async () => {
   const path = `${WS}/ohmyjob.json`, raw = await readText(path);
   let base;
-  if (raw.trim()) { try { base = JSON.parse(raw); } catch { toast('ohmyjob.json is not valid JSON. Fix it first.'); return; } } else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
+  if (raw.trim()) { try { base = JSON.parse(raw); } catch (e) { S.acked = ''; S.ackErr = `ohmyjob.json is not valid JSON, fix it first: ${e.message}`; return; } } else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
+  S.ackErr = '';
   await writeText(path, `${JSON.stringify({ ...base, plan_use_acknowledged: S.acked }, null, 2)}\n`);
 };
 Object.assign(act, {
   async login() { S.busy = 'Finish the sign-in in your browser.'; renderSetup(); await exec(cli, ['auth', 'login', '--claudeai']); },
   async recheck() { /* the refresh after every action is the check */ },
   boot() { S.ask = ''; return runBoot(); },
-  uv() { S.flags.push('--install-uv'); S.ask = ''; return runBoot(); },
-  tex() { S.flags.push('--install-tinytex'); S.ask = ''; return runBoot(); },
+  uv() { S.ask = ''; return runBoot(['--install-uv']); },
+  tex() { S.ask = ''; return runBoot(['--install-tinytex']); },
   async no() { S.ask = ''; S.msg = 'Not installed. The setup cannot go on without it.'; },
   async save() {
     const f = $('form[data-form=settings]'), next = { ...S.cfg, search: { ...S.cfg?.search } };
@@ -455,7 +456,7 @@ const renderSetup = () => {
   const askTex = yn('No working LaTeX was found. Install TinyTeX (about 250 MB, into the plugin\'s data folder, no admin rights) so resume PDFs can be built?', 'tex');
   const consent = '<p>This installs a Python environment, the app\'s Python package, a LaTeX check for resume PDFs and a copy of the helper extension, all into the plugin\'s data folder. Nothing goes to your PATH.</p><div class="btns"><button class="go" data-act="boot">OK to install</button></div>';
   setIf($('#setup'), [
-    stepCard(0, 'Using your Claude plan', ack, `<p>The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one, so Anthropic may limit or block it. A round uses your plan's limits, and a Pro plan can run out partway through one.</p><div class="btns"><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a><button class="go" data-act="ack">I understand</button></div>`),
+    stepCard(0, 'Using your Claude plan', ack, `<p>The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one, so Anthropic may limit or block it. A round uses your plan's limits, and a Pro plan can run out partway through one.</p>${S.ackErr ? `<p class="bad">${esc(S.ackErr)}</p>` : ''}<div class="btns"><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a><button class="go" data-act="ack">I understand</button></div>`),
     stepCard(1, 'Job-search folder', folder, installCard(folder.msg || '')),
     stepCard(2, 'Claude Code and Git', host, installCard(host.msg || '')),
     stepCard(3, 'Sign in', auth, auth.signedIn
