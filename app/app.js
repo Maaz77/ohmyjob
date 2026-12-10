@@ -300,10 +300,10 @@ const checkFolder = () => {
 };
 const checkHost = async () => {
   const r = await exec(cli, ['--version']), m = /(\d+)\.(\d+)\.(\d+)/.exec(r.out);
-  if (r.code !== 0 || !m) return { ok: false, msg: `Claude Code was not found at ${cli}.` };
-  if (older(m.slice(1, 4).map(Number), MIN_CLI)) return { ok: false, msg: `Claude Code ${m[0]} is too old: the app needs ${MIN_CLI.join('.')} or later. Run ${cli} update.` };
+  if (r.code !== 0 || !m) return { ok: false, msg: /ENOENT/.test(r.out) ? `Claude Code was not found at ${cli}.` : `${cli} is there but did not run. Delete it: the first install leaves an existing file alone.` };
+  if (older(m.slice(1, 4).map(Number), MIN_CLI)) return { ok: false, old: true, msg: `Claude Code ${m[0]} is too old: the app needs ${MIN_CLI.join('.')} or later. Run ${cli} update in a terminal, then check again.` };
   bash = WIN ? await gitBashPath() : '/bin/bash';
-  if (!bash) return { ok: false, msg: 'Git for Windows (Git Bash) was not found. ohmyjob\'s safety hooks need it.' };
+  if (!bash) return { ok: false, msg: 'Git for Windows (Git Bash) was not found in C:\\Program Files\\Git, C:\\Program Files (x86)\\Git or %LOCALAPPDATA%\\Programs\\Git. ohmyjob\'s safety hooks need it. If Git is installed somewhere else, install it again into one of these folders.' };
   return { ok: true, msg: `Claude Code ${m[0]}${WIN ? ', Git Bash found' : ''}.` };
 };
 const checkAuth = async () => {
@@ -431,7 +431,7 @@ const settingsForm = () => {
   }).join('')}${S.formErr ? `<p class="bad">${esc(S.formErr)}</p>` : ''}<div class="btns"><button type="button" class="go" data-act="save">Save settings</button></div></form>`;
 };
 const copyBtn = text => `<button data-copy="${esc(text)}">Copy</button>`;
-const installCard = msg => `<p class="bad">${esc(msg)}</p><p>Repeat the first install in a Code-tab session in ${esc(ROOT)}. Paste this:</p><pre>${esc(FIRST_INSTALL())}</pre><div class="btns">${copyBtn(FIRST_INSTALL())}<button data-act="recheck">Check again</button></div>`;
+const installCard = (msg, old) => `<p class="bad">${esc(msg)}</p>${old ? '' : `<p>Repeat the first install in a Code-tab session in ${esc(ROOT)}. Paste this:</p><pre>${esc(FIRST_INSTALL())}</pre>`}<div class="btns">${old ? '' : copyBtn(FIRST_INSTALL())}<button data-act="recheck">Check again</button></div>`;
 const tick = (k, text) => `<label class="row"><input type="checkbox" data-tick="${k}" ${S.ticks[k] ? 'checked' : ''}><span>${esc(text)}</span></label>`;
 const chromeCard = () => {
   const ext = S.dataDir ? `${S.dataDir}/chrome-extension`.replace(/\//g, WIN ? '\\' : '/') : '';
@@ -458,7 +458,7 @@ const renderSetup = () => {
   setIf($('#setup'), [
     stepCard(0, 'Using your Claude plan', ack, `<p>The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one, so Anthropic may limit or block it. A round uses your plan's limits, and a Pro plan can run out partway through one.</p>${S.ackErr ? `<p class="bad">${esc(S.ackErr)}</p>` : ''}<div class="btns"><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a><button class="go" data-act="ack">I understand</button></div>`),
     stepCard(1, 'Job-search folder', folder, installCard(folder.msg || '')),
-    stepCard(2, 'Claude Code and Git', host, installCard(host.msg || '')),
+    stepCard(2, 'Claude Code and Git', host, installCard(host.msg || '', host.old)),
     stepCard(3, 'Sign in', auth, auth.signedIn
       ? `<p class="bad">Claude Code is signed in with an API key or another account type, not a Claude plan. Claude in Chrome turns off with an API key, and applying needs it. Remove the key (the ANTHROPIC_API_KEY setting), then sign in with your Claude plan.</p>${busy ? `${busy}${cancelBtn}` : '<div class="btns"><button class="go" data-act="login">Sign in with my plan</button><button data-act="recheck">Check again</button></div>'}`
       : `<p>Sign in with your Claude Pro or Max plan. This opens Claude Code's own sign-in in your browser; the app never sees your credentials.</p>${busy ? `${busy}${cancelBtn}` : '<div class="btns"><button class="go" data-act="login">Sign in</button><button data-act="recheck">Retry</button></div>'}`),
