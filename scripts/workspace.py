@@ -249,7 +249,8 @@ QUESTIONS_BLOCKER = "questions for the candidate"
 # of Profile.md and of Template.yaml, and the `"_template"` key of ohmyjob.json. A file that still holds it is not the
 # user's own: the commands refuse to use it (docs/ARCHITECTURE.md, "What the guards enforce", Mock guard).
 TEMPLATE_MARKER = "OHMYJOB-TEMPLATE"
-TEMPLATE_KEY = "_template"  # the marker key of the ohmyjob.json template; the only extra key validation accepts
+TEMPLATE_KEY = "_template"  # the marker key of the ohmyjob.json template
+ACK_KEY = "plan_use_acknowledged"  # the ohmyjob app's plan-use card writes the date here; the only other extra key
 
 _LEVEL1_HEADING_RE = re.compile(r"^#\s+(.*?)\s*$")  # "# Resume"; "## ..." is a subsection
 _NAME_LINE_RE = re.compile(r"^\s*[-*+]\s+(?:\*\*)?name(?:\s*:\s*\*\*|\*\*\s*:|\s*:)\s*(.*)$", re.IGNORECASE)
@@ -584,14 +585,16 @@ CHECKS: dict[str, Callable] = {
 def validate_config(raw: Any) -> dict:
     """The config with every default filled in and every value checked; ConfigError names the first bad key.
 
-    Unknown keys are errors, except the template marker key `_template` (a string; its presence means "not edited").
+    Unknown keys are errors, except the template marker key `_template` (a string; its presence means "not edited")
+    and `plan_use_acknowledged` (a string, the app's plan-use acknowledgment).
     """
     if not isinstance(raw, dict):
         raise ConfigError(f"{CONFIG_NAME}: the file must hold a JSON object")
-    if TEMPLATE_KEY in raw and not isinstance(raw[TEMPLATE_KEY], str):
-        _fail(TEMPLATE_KEY, "must be a string")
+    for extra in (TEMPLATE_KEY, ACK_KEY):
+        if extra in raw and not isinstance(raw[extra], str):
+            _fail(extra, "must be a string")
     for key in raw:
-        if key == TEMPLATE_KEY:
+        if key in (TEMPLATE_KEY, ACK_KEY):
             continue
         if key not in DEFAULTS:
             _fail(key, f"is not a known section. Known sections: {', '.join(DEFAULTS)}")

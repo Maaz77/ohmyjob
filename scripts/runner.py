@@ -44,6 +44,13 @@ COMMANDS = {
     "continue-applying": {"chrome": None},
     "reconcile": {},
 }
+# The app's Check Chrome run: not a command, a tiny session that lists the tabs (the helper extension tags its tab
+# "[AA on <version>]"). It needs Chrome, and no ohmyjob command, so the command gate does not apply to it.
+CHECKS = {"check-chrome": {"chrome": None}}
+CHROME_CHECK_PROMPT = (
+    "Call the tool tabs_context_mcp with createIfEmpty set to true. Then call it a second time with no arguments. "
+    'Reply with only the tab titles that contain "[AA", one per line, or the single word NONE.'
+)
 NOT_INSTALLED = "The ohmyjob plugin is not installed in this folder. Run /ohmyjob:setup there in Claude Code first."
 WORKER_DENIED = "ohmyjob runner: a worker cannot ask; this call is outside the allow rules."
 USER_REFUSED = "The user refused this call in the ohmyjob app."
@@ -59,6 +66,8 @@ def allow_rules():
 
 
 def prompt_for(command, args=""):
+    if command in CHECKS:
+        return CHROME_CHECK_PROMPT
     if command not in COMMANDS:
         raise ValueError(f"unknown command: {command!r}")
     args = args or ""
@@ -277,7 +286,7 @@ class Run:
             allowed_tools=allow_rules(),
             disallowed_tools=permission_rules("deny"),
             can_use_tool=self.can_use_tool,
-            extra_args=dict(COMMANDS[a.command]),
+            extra_args=dict({**COMMANDS, **CHECKS}[a.command]),
             **({"model": a.model} if a.model else {}),
         )
 
@@ -355,7 +364,9 @@ class Run:
             # ponytail: a Stop during connect() is only seen once connect returns; no race code until it bites
             self.client = client = self.sdk.ClaudeSDKClient(self.options())
             await client.connect()
-            err = plugin_gate(await client.get_server_info(), self.args.command)
+            err = (
+                None if self.args.command in CHECKS else plugin_gate(await client.get_server_info(), self.args.command)
+            )
             if err is None or self.stop.is_set() or attempt == 2:
                 break
             await client.disconnect()
@@ -423,7 +434,7 @@ async def main(args):
 def parse(argv):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("folder")
-    p.add_argument("command", choices=sorted(COMMANDS))
+    p.add_argument("command", choices=sorted({**COMMANDS, **CHECKS}))
     p.add_argument("--cli-path", required=True)
     p.add_argument("--args", default="")
     p.add_argument("--model")
