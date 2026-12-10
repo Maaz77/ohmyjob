@@ -31,10 +31,9 @@ INPUTS = frozenset({"reply", "answer", "stop"})
 TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "stopped", "killed"})  # the SDK's own set
 DETAIL_CHARS = 200
 _READ_PREFIX = re.compile(r"^ *\d+(?:\t|→)")  # "     1<tab>text" or "1<arrow>text"
-# Anthropic refusing plan sign-in under the SDK. The refusal's wording is not known yet: an auth failure on the
-# assistant message, or text like this. Widen it when the real refusal is seen.
+# Anthropic refusing plan sign-in under the SDK. The refusal's wording is not known yet: widen this when the real
+# refusal is seen. Generic auth or billing errors stay plain `error` events.
 BLOCKED_TEXT = re.compile(r"third[- ]party|not (?:allowed|permitted)[^.]*(?:plan|subscription)", re.I)
-BLOCKED_ERRORS = frozenset({"authentication_failed", "billing_error"})
 
 # The five commands the app starts in v1 -> the extra CLI flags each needs. apply-jobs and continue-applying drive
 # the candidate's Chrome through Claude in Chrome.
@@ -51,8 +50,12 @@ USER_REFUSED = "The user refused this call in the ohmyjob app."
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "workspace-settings.json"
 
 
+def permission_rules(kind):
+    return json.loads(TEMPLATE.read_text(encoding="utf-8"))["permissions"][kind]
+
+
 def allow_rules():
-    return json.loads(TEMPLATE.read_text(encoding="utf-8"))["permissions"]["allow"]
+    return permission_rules("allow")
 
 
 def prompt_for(command, args=""):
@@ -246,6 +249,7 @@ class Run:
         self.cards = {}  # card id -> (kind, future)
         self.stop = asyncio.Event()
         self.failed = False
+        self.client = None  # the live client: the one finally disconnects
         self.seen_errors = set()
 
     def say_error(self, text):
@@ -269,9 +273,9 @@ class Run:
             cwd=str(Path(a.folder)),
             cli_path=a.cli_path,
             setting_sources=["project", "local"],
-            strict_mcp_config=True,
             include_hook_events=True,
             allowed_tools=allow_rules(),
+            disallowed_tools=permission_rules("deny"),
             can_use_tool=self.can_use_tool,
             extra_args=dict(COMMANDS[a.command]),
             **({"model": a.model} if a.model else {}),
@@ -332,9 +336,8 @@ class Run:
                 if err:
                     self.say_error(err)
                     return
-            if d["class"] == "AssistantMessage" and d.get("error") in BLOCKED_ERRORS:
-                self.failed = True
-                emit({"type": "blocked"})
+            if d["class"] == "AssistantMessage" and d.get("error"):
+                self.say_error(f"Claude reported: {d['error']}")
             ended = self.state.feed(d)
             for ev in to_events(d):
                 if ev["type"] == "error":
@@ -346,20 +349,21 @@ class Run:
                 return
         self.say_error("The session ended.")
 
-    async def session(self, client):
+    async def session(self):
         for attempt in (1, 2):
             # a first start once listed no ohmyjob commands, then passed on a fresh client: retry once before refusing
+            # ponytail: a Stop during connect() is only seen once connect returns; no race code until it bites
+            self.client = client = self.sdk.ClaudeSDKClient(self.options())
             await client.connect()
             err = plugin_gate(await client.get_server_info(), self.args.command)
             if err is None or self.stop.is_set() or attempt == 2:
                 break
             await client.disconnect()
-            client = self.sdk.ClaudeSDKClient(self.options())
         if self.stop.is_set():
-            return client
+            return
         if err:
             self.say_error(err)
-            return client
+            return
         emit({"type": "you", "text": self.prompt})
         done = asyncio.Event()
         tasks = [
@@ -378,13 +382,16 @@ class Run:
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-        return client
 
 
 async def main(args):
-    import claude_agent_sdk as sdk
-
     emit({"type": "hello", "protocol": PROTOCOL})
+    try:
+        import claude_agent_sdk as sdk
+    except ImportError as exc:
+        emit({"type": "error", "text": f"claude-agent-sdk is not installed (the app dependency group): {exc}"})
+        emit({"type": "result", "ok": False, "stopped": False})
+        return 1
     loop = asyncio.get_running_loop()
     lines = asyncio.Queue()
     stdin_lines(loop, lines)
@@ -396,18 +403,18 @@ async def main(args):
         run.stop.set()  # the app is gone
 
     listener = asyncio.create_task(listen())
-    client = sdk.ClaudeSDKClient(run.options())
     try:
-        client = await run.session(client)
+        await run.session()
     except Exception as exc:  # noqa: BLE001  a failed run must reach the app, not die in a traceback
         run.say_error(f"{type(exc).__name__}: {exc}")
     finally:
         listener.cancel()
         run.deny_cards()
-        try:
-            await client.disconnect()  # interrupt alone leaves background workers running
-        except Exception as exc:  # noqa: BLE001
-            emit({"type": "detail", "text": f"disconnect: {exc}"})
+        if run.client is not None:
+            try:
+                await run.client.disconnect()  # interrupt alone leaves background workers running
+            except Exception as exc:  # noqa: BLE001
+                emit({"type": "detail", "text": f"disconnect: {exc}"})
     ok = not run.failed and not run.stop.is_set()
     emit({"type": "result", "ok": ok, "stopped": run.stop.is_set()})
     return 0 if ok else 1

@@ -5,6 +5,7 @@ gates, permissions, prompt building) are protocol cases here; the cases of its H
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -294,7 +295,6 @@ def test_an_init_without_exactly_one_ohmyjob_plugin_stops_the_run(start, plugins
 @pytest.mark.parametrize(
     "step",
     [
-        {"assistant": [{"text": "hi"}], "error": "authentication_failed"},
         {"result": {"is_error": True, "result": "Third-party apps may not use a Claude plan"}},
         {"raise": "Anthropic does not allow third-party use of this plan"},
     ],
@@ -304,6 +304,25 @@ def test_a_refused_plan_sign_in_is_a_blocked_event(start, step):
     events, code = p.all()
     assert "blocked" in types(events) and events[-1]["ok"] is False and code == 1
     assert all(e["type"] != "error" for e in events)
+
+
+def test_a_generic_auth_error_is_a_plain_error_not_blocked(start):
+    p = start([PLUGIN, {"assistant": [{"text": "hi"}], "error": "authentication_failed"}, RESULT])
+    events, _ = p.all()
+    assert "blocked" not in types(events) and "error" in types(events)
+
+
+def test_a_missing_sdk_is_an_error_then_a_failed_result(tmp_path):
+    (tmp_path / "claude_agent_sdk.py").write_text("raise ImportError('no sdk')\n")
+    r = subprocess.run(
+        [sys.executable, str(SCRIPTS / "runner.py"), str(tmp_path), "find-jobs", "--cli-path", "x"],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+    )
+    events = [json.loads(line) for line in r.stdout.splitlines()]
+    assert types(events) == ["hello", "error", "result"] and events[-1]["ok"] is False and r.returncode == 1
 
 
 def test_an_sdk_exception_is_an_error_event(start):
@@ -319,6 +338,8 @@ def test_the_session_is_started_the_way_the_spec_says(start, tmp_path):
     assert opts["cli_path"] == "/x/claude" and opts["cwd"] == str(tmp_path)
     assert opts["setting_sources"] == ["project", "local"]
     assert opts["allowed_tools"] == runner.allow_rules()
+    assert opts["disallowed_tools"] == ["mcp__claude-in-chrome__javascript_tool"]
+    assert "strict_mcp_config" not in opts  # it could hide the Claude in Chrome tools
     assert opts["extra_args"] == {"chrome": None}  # apply-jobs drives Chrome; never --bare
     assert [e for e in p.log() if e.get("call") == "query"][0]["text"] == "/ohmyjob:apply-jobs --top-k-match 3"
 
@@ -360,7 +381,7 @@ def frontmatter(path):
 def covered(tool, rules):
     """Whether an allow rule list covers a tool name as an agent's `tools:` lists it."""
     if tool.startswith("Agent("):
-        tool = "Agent"
+        return all(f"Agent({a.strip()})" in rules for a in tool[6:-1].split(","))
     if tool == "Bash":  # every Bash call of a v1 command is one plain `ohmyjob ...` command
         return "Bash(ohmyjob *)" in rules
     return tool in rules
@@ -372,7 +393,12 @@ def test_the_allow_rules_cover_every_tool_the_v1_masters_and_workers_use():
         for tool in frontmatter(REPO / "agents" / f"{name}.md")["tools"]:
             assert covered(tool, rules), f"{name}: {tool}"
     for name in runner.COMMANDS:
-        allowed = frontmatter(REPO / "skills" / name / "SKILL.md")["allowed-tools"]
-        for tool in (t.strip() for t in allowed.replace("Bash(ohmyjob *)", "Bash").split(",")):
-            assert covered(tool, rules), f"{name}: {tool}"
+        body = (REPO / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        skills = [name, *re.findall(r"skill `ohmyjob:([a-z-]+)`", body)]  # the forked *-run skills a command calls
+        for called in skills[1:]:
+            assert f"Skill(ohmyjob:{called})" in rules, f"{name} calls {called}"
+        for skill in skills:
+            allowed = frontmatter(REPO / "skills" / skill / "SKILL.md").get("allowed-tools") or ""
+            for tool in (t.strip() for t in allowed.replace("Bash(ohmyjob *)", "Bash").split(",") if t.strip()):
+                assert covered(tool, rules), f"{skill}: {tool}"
     assert "mcp__claude-in-chrome__javascript_tool" in json.loads(runner.TEMPLATE.read_text())["permissions"]["deny"]

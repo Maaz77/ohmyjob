@@ -437,7 +437,6 @@ def test_settings_created_from_template(env):
     template = json.loads((ROOT / "templates" / "workspace-settings.json").read_text())
     assert settings == template
     assert settings["env"]["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"] == "50"
-    assert "Agent(" not in json.dumps(settings)
 
 
 def test_settings_merge_keeps_user_keys(env):
