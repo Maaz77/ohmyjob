@@ -104,9 +104,11 @@ def test_the_readme_note_under_the_prompts_says_what_the_issue_requires():
 
 def test_an_existing_claude_that_fails_the_check_is_not_sent_to_the_first_install():
     """The prompt installs Claude Code only when the file is missing, so a copy that is too old or will not run needs its own remedy."""
-    host = APP[APP.index("const checkHost"):APP.index("const checkAuth")]
+    host = APP[APP.index("const checkHost") : APP.index("const checkAuth")]
     assert "/ENOENT/.test(r.out)" in host  # missing: the prompt installs it
-    assert "is there but did not run" in host and "Delete it" in host  # unrunnable copy: delete, then the prompt installs it
+    assert (
+        "is there but did not run" in host and "Delete it" in host
+    )  # unrunnable copy: delete, then the prompt installs it
     assert "old: true" in host and "Run ${cli} update" in host  # too old: update it, no install prompt
     assert "installCard(host.msg || '', host.old)" in APP
     assert "const installCard = (msg, old) =>" in APP
