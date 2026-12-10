@@ -182,7 +182,7 @@ Windows support is experimental until someone confirms these on a real PC. If yo
 - The full TeX package install and a resume build work on ARM64.
 - pyyaml installs on ARM64 without a C compiler.
 
-Once these are confirmed, the "experimental" label will be dropped.
+For the Windows app, run the [release checklist](RELEASE_CHECKLIST.md) and file the ticked list as an issue. Once these and that list are confirmed, the "experimental" label will be dropped.
 
 Next: [the four stages](STAGES.md).
 

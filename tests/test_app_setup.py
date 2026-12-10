@@ -69,3 +69,19 @@ def test_check_chrome_is_a_runner_session_not_a_command():
     assert "check-chrome" not in runner.COMMANDS and runner.CHECKS == {"check-chrome": {"chrome": None}}
     assert "tabs_context_mcp" in runner.prompt_for("check-chrome")
     assert "'check-chrome'" in APP
+
+
+def test_readme_first_install_prompt_matches_the_apps():
+    m = re.search(
+        r"const FIRST_INSTALL = \(\) => `In \$\{ROOT\}: \$\{WIN \? '(.+?)' : '(.+?)'\}\. Then run: \$\{cli\} (.+?) and \$\{cli\} (.+?)`;",
+        APP,
+    )
+    assert m, "FIRST_INSTALL changed shape"
+    win, mac, add, install = m.groups()
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    cases = [
+        (mac, "~/JobSearch", "~/.local/bin/claude"),
+        (win, r"%USERPROFILE%\JobSearch", r"%USERPROFILE%\.local\bin\claude.exe"),
+    ]
+    for body, root, cli in cases:
+        assert f"In {root}: {body}. Then run: {cli} {add} and {cli} {install}" in readme

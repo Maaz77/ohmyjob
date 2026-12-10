@@ -37,6 +37,29 @@ Every round has four stages. You start each one with a command and check the res
 
 ## Quick start
 
+### With the Claude desktop app
+
+1. Create a folder named `JobSearch` directly under your home folder (`~/JobSearch` on macOS, `%USERPROFILE%\JobSearch` on Windows). The name is fixed, and not under Desktop, Documents, Downloads or iCloud Drive.
+2. In Claude desktop, open the **Code** tab, start a session in that folder and paste the prompt for your system.
+
+macOS or Linux:
+
+```
+In ~/JobSearch: install Claude Code (curl -fsSL https://claude.ai/install.sh | bash). Then run: ~/.local/bin/claude plugin marketplace add Maaz77/ohmyjob and ~/.local/bin/claude plugin install ohmyjob@ohmyjob --scope project
+```
+
+Windows 11 (experimental):
+
+```
+In %USERPROFILE%\JobSearch: install Git for Windows (winget install Git.Git) and Claude Code (irm https://claude.ai/install.ps1 | iex). Then run: %USERPROFILE%\.local\bin\claude.exe plugin marketplace add Maaz77/ohmyjob and %USERPROFILE%\.local\bin\claude.exe plugin install ohmyjob@ohmyjob --scope project
+```
+
+The prompt calls `claude` by its full path because a session that is already open does not see the new install until you restart. On Windows the install asks for one UAC prompt.
+
+3. Open a **new** session in the same folder, so the plugin loads, and run `/ohmyjob:publish-app`. Click **Install**, then **Allow**. The app's Setup page takes it from there.
+
+### From a terminal
+
 Make a folder for your job search. Everything the plugin writes about you stays inside it.
 
 ```bash
