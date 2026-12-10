@@ -1,0 +1,71 @@
+"""What the app's guided setup depends on: the settings check, the plan-use key, and the strings the page matches on."""
+
+import json
+import re
+import subprocess
+import sys
+
+import pytest
+
+import runner
+import workspace as W
+from conftest import REPO, SCRIPTS
+
+APP = (REPO / "app" / "app.js").read_text(encoding="utf-8")
+
+
+def check(text):
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / "settings_check.py")], input=text, capture_output=True, text=True, timeout=60
+    )
+
+
+def test_a_valid_settings_text_is_ok_with_or_without_the_template_key_and_the_acknowledgment():
+    good = {"search": {"sources": ["linkedin"], "search_query": ["Analyst"]}}
+    for extra in ({}, {"_template": "OHMYJOB-TEMPLATE: x"}, {W.ACK_KEY: "2026-12-10"}):
+        r = check(json.dumps({**good, **extra}))
+        assert (r.returncode, r.stdout.strip()) == (0, "ok"), r.stdout
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ('{"search": {"recency_days": -1}}', "search.recency_days"),
+        ('{"search": {"sources": ["nope"]}}', "search.sources"),
+        ('{"plan_use_acknowledged": 3}', "plan_use_acknowledged"),
+        ('{"surprise": 1}', "surprise"),
+        ("not json", "Expecting value"),
+    ],
+)
+def test_a_bad_settings_text_is_one_ohmyjob_line_naming_the_problem(text, named):
+    r = check(text)
+    assert r.returncode == 3 and r.stdout.startswith("ohmyjob: ") and named in r.stdout and r.stdout.count("\n") == 1
+
+
+def test_the_acknowledgment_key_is_what_the_page_writes_and_the_docs_list_it():
+    assert W.ACK_KEY == "plan_use_acknowledged"
+    assert f"{W.ACK_KEY}:" in APP
+    assert f"`{W.ACK_KEY}`" in (REPO / "docs" / "SETTINGS.md").read_text(encoding="utf-8")
+    assert W.validate_config({W.ACK_KEY: "2026-12-10"})["search"] == W.DEFAULTS["search"]
+
+
+def test_the_page_matches_the_exact_strings_the_engine_prints():
+    boot = (SCRIPTS / "bootstrap.sh").read_text(encoding="utf-8")
+    for line in ("uv is not installed", "no working lualatex", "bootstrap: OK"):
+        assert line in boot, line
+        assert f"'{line}'" in APP, line
+    for flag in ("--install-uv", "--install-tinytex"):
+        assert flag in boot and f"'{flag}'" in APP
+
+
+def test_the_chrome_check_title_format_is_the_helper_extensions():
+    background = (REPO / "chrome-extension" / "background.js").read_text(encoding="utf-8")
+    assert "tag = `[AA on ${VERSION}] `" in background
+    assert r"/\[AA on ([0-9][\w.+-]*)\]/" in APP
+    assert re.search(r"\[AA on ([0-9][\w.+-]*)\]", "[AA on 1.17.0] Jobs") is not None
+
+
+def test_check_chrome_is_a_runner_session_not_a_command():
+    assert "check-chrome" not in runner.COMMANDS and runner.CHECKS == {"check-chrome": {"chrome": None}}
+    assert "tabs_context_mcp" in runner.prompt_for("check-chrome")
+    assert "'check-chrome'" in APP

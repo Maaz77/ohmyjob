@@ -24,10 +24,23 @@ const STATIONS = [ // [status, name, command that moves its jobs on, what it doe
 ];
 const YOU = new Set(['Needs Attention', 'Pending Review']);
 const COMMANDS = ['find-jobs', 'prep-jobs', 'apply-jobs', 'continue-applying', 'reconcile'];
+const NEEDS_CHROME = ['apply-jobs', 'continue-applying'];
+const MIN_CLI = [2, 1, 306]; // the runner needs it
+const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
+const REQUIRED_SECTIONS = ['Fit Preferences', 'Resume', 'Follow Up Questions']; // Profile.md's level-1 sections that must be filled
+const SETTINGS = [ // [key in ohmyjob.json's search section, label, kind]
+  ['sources', 'Job boards (comma separated)', 'list'], ['search_query', 'Job titles (comma separated)', 'list'],
+  ['location', 'Location', 'text'], ['country', 'Country (needed for indeed and glassdoor)', 'text'],
+  ['recency_days', 'Only postings from the last N days (0 = no limit)', 'num'], ['results_per_term', 'Results per title and board', 'num'],
+  ['employment_types', 'Employment types (empty = all)', 'list'], ['exclude_companies', 'Skip these companies', 'list'],
+  ['exclude_seniority_level', 'Skip these seniority words', 'list'], ['filter_title_terms', 'Drop titles with these words', 'list'],
+  ['title_filter', 'Title filter: strict or off', 'text'], ['languages', 'Posting languages', 'list'], ['uk_sponsor_only', 'freehire: UK visa sponsors only', 'bool'],
+];
 const PAGE = 100;
 
 let D = null, home = '', ROOT = '', WS = '', WIN = false;
-let plugin = null, py = '', cli = '';
+let plugin = null, py = '', cli = '', bash = '', installs = [];
+let S = { steps: [], loaded: false, busy: '', ask: '', flags: [], msg: '', chromeMsg: '', ticks: {}, chrome: '', cfg: null };
 let rows = [], folders = new Map(), readAt = '';
 let runs = [], live = null, sel = null;
 let limits = {}, blocked = false, clash = false, notifOk = true;
@@ -49,19 +62,24 @@ const spawnLines = (p, fn) => {
 const findPlugin = async () => {
   let rec;
   try { rec = JSON.parse(await readText(`${home}/.claude/plugins/installed_plugins.json`)); } catch { return null; }
-  const all = Object.entries(rec.plugins || {}).filter(([k]) => k.startsWith('ohmyjob@')).flatMap(([, v]) => v);
+  const all = Object.entries(rec.plugins || {}).filter(([k]) => k.startsWith('ohmyjob@')).flatMap(([k, v]) => v.map(e => ({ ...e, key: k })));
+  installs = all.filter(e => e.scope === 'project').map(e => norm(e.projectPath));
   const mine = all.find(e => e.scope === 'project' && norm(e.projectPath).toLowerCase() === ROOT.toLowerCase()) || all.find(e => e.scope === 'user');
   if (!mine) return null;
   let version = mine.version;
   try { version = JSON.parse(await readText(`${mine.installPath}/.claude-plugin/plugin.json`)).version || version; } catch { /* keep the recorded one */ }
-  return { dir: norm(mine.installPath), version };
+  // the plugin's data folder (${CLAUDE_PLUGIN_DATA}) is plugins/data/<plugin>-<marketplace>
+  const [name, market] = mine.key.split('@');
+  return { dir: norm(mine.installPath), version, data: `${home}/.claude/plugins/data/${`${name}-${market}`.replace(/[^A-Za-z0-9_-]/g, '-')}` };
 };
-// setup writes OHMYJOB_PY='<venv python>' into the workspace's env.sh
-// bootstrap writes it as a POSIX path; on Windows /c/Users/x becomes C:/Users/x for a plain spawn
-const findPython = async () => {
-  const v = (/^OHMYJOB_PY='([^']*)'/m.exec(await readText(`${WS}/.ohmyjob/env.sh`)) || [])[1] || '';
-  return WIN ? v.replace(/^\/([A-Za-z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`) : v;
+// bootstrap writes OHMYJOB_PY, OHMYJOB_UV and OHMYJOB_DATA into the workspace's env.sh as POSIX paths;
+// on Windows /c/Users/x becomes C:/Users/x for a plain spawn
+const winPath = v => (WIN ? v.replace(/^\/([A-Za-z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`) : v);
+const readEnv = async () => {
+  const text = await readText(`${WS}/.ohmyjob/env.sh`), get = k => (new RegExp(`^${k}='([^']*)'`, 'm').exec(text) || [])[1] || '';
+  return { py: winPath(get('OHMYJOB_PY')), uv: get('OHMYJOB_UV'), data: get('OHMYJOB_DATA') };
 };
+const findPython = async () => (await readEnv()).py;
 
 // ---------- tracker ----------
 const loadTracker = async () => {
@@ -112,9 +130,12 @@ const ingest = (r, e) => {
   }
 };
 const startRun = (command, args = '') => {
-  if (!COMMANDS.includes(command)) return;
+  const check = command === 'check-chrome'; // the Setup page's Check Chrome: a tiny session, not a command
+  if (!check && !COMMANDS.includes(command)) return;
+  const why = check ? (S.base ? '' : 'Finish the setup first.') : lockReason(command);
+  if (why) { toast(why); return; }
   if (live) { toast(`${live.title} is still running. Stop it first.`); return; }
-  const r = { id: Date.now(), cmd: command, title: command, started: Date.now(), status: 'running', feed: [], tasks: new Map(), cards: [], report: '', proc: null };
+  const r = { id: Date.now(), cmd: command, title: check ? 'Check Chrome' : command, started: Date.now(), status: 'running', feed: [], tasks: new Map(), cards: [], report: '', proc: null };
   const argv = [`${plugin.dir}/scripts/runner.py`, ROOT, command, '--cli-path', cli, ...(args ? [`--args=${args}`] : [])];
   const p = D.childProcess.spawn(py, argv, { cwd: ROOT });
   r.proc = p; live = sel = r; runs.unshift(r);
@@ -130,9 +151,10 @@ const startRun = (command, args = '') => {
     Object.assign(r, { ended: Date.now(), proc: null, cards: [] });
     live = null;
     notify(`${r.title}: ${r.status}`);
-    if (r.status !== 'stopped') loadTracker(); else paint();
+    if (check) afterChromeCheck(r);
+    else if (r.status !== 'stopped') loadTracker(); else paint();
   });
-  location.hash = 'activity';
+  if (!check) location.hash = 'activity';
   paint();
 };
 const stopRun = r => {
@@ -148,6 +170,7 @@ const paint = () => {
   if (page === 'overview') renderOverview();
   if (page === 'activity') renderActivity();
   if (page === 'jobs') renderJobs();
+  if (page === 'setup') renderSetup();
 };
 const renderSide = () => {
   const n = needsYou();
@@ -163,7 +186,7 @@ const renderBanners = () => {
     blocked ? `<div class="banner"><span>${esc(BLOCKED_TEXT)}</span><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a></div>` : '',
     !notifOk ? '<div class="banner"><span>Allow notifications to hear when a run needs you.</span><button data-notif="1">Allow notifications</button></div>' : '',
     !plugin ? '<div class="banner"><span>The ohmyjob plugin is not installed in ~/JobSearch. Run the first-install prompt from the README.</span></div>' : '',
-    plugin && !py ? '<div class="banner"><span>ohmyjob is not set up in this folder yet. Run /ohmyjob:setup in Claude Code (guided setup in the app comes with a later version).</span></div>' : '',
+    plugin && S.loaded && !S.base ? '<div class="banner"><span>Finish the setup to unlock the commands.</span><a class="btn" href="#setup">Open Setup</a></div>' : '',
   ].join(''));
 };
 const renderLimits = () => setIf($('#limits'), Object.values(limits).map(l => {
@@ -178,10 +201,9 @@ const renderOverview = () => {
   const c = counts(), n = needsYou();
   $('#o-title').textContent = !rows.length ? 'No jobs yet' : n ? `${n} need${n === 1 ? 's' : ''} you` : `${rows.length} jobs in the pipeline`;
   $('#o-sub').textContent = readAt ? `Tracker read at ${readAt}.` : '';
-  const ready = plugin && py;
   setIf($('#line'), STATIONS.map(([status, name, cmd, note]) => {
     const k = c[status] || 0;
-    return `<div class="st ${YOU.has(status) ? 'you ' : ''}${k ? 'has' : 'zero'}"><span class="c">${k}</span><span class="o"></span><button class="nm" data-st="${esc(status)}">${esc(name)}</button><small>${esc(note)}</small>${cmd ? `<button class="go" data-run="${cmd}" ${ready && !live && !clash ? '' : 'disabled'}>${esc(cmd)}</button>` : ''}</div>`;
+    return `<div class="st ${YOU.has(status) ? 'you ' : ''}${k ? 'has' : 'zero'}"><span class="c">${k}</span><span class="o"></span><button class="nm" data-st="${esc(status)}">${esc(name)}</button><small>${esc(note)}</small>${cmd ? `<button class="go" data-run="${cmd}" title="${esc(lockReason(cmd))}" ${!lockReason(cmd) && !live && !clash ? '' : 'disabled'}>${esc(cmd)}</button>` : ''}</div>`;
   }).join(''));
   setIf($('#o-live'), live
     ? `<h2>Running now</h2><p><b>${esc(live.title)}</b> <span class="chip running">running</span></p><p class="sub">${esc(live.feed.filter(f => f.k !== 'detail').at(-1)?.text || '')}</p><button data-open="${live.id}">Open</button>`
@@ -230,6 +252,218 @@ const renderPanel = async () => {
   p.innerHTML = `<button data-close="1">Close</button><h2>${esc(job.Company)}</h2><p class="sub">${esc(job['Job Title'])}</p><dl class="kv"><dt>Status</dt><dd>${esc(job.Status)}</dd><dt>Location</dt><dd>${esc(job.Location)}</dd><dt>Score</dt><dd>${esc(job['Match Score'])}</dd><dt>Source</dt><dd>${esc(job.Source)}</dd><dt>Found</dt><dd>${esc(String(job['Date Found'] || '').slice(0, 10))}</dd></dl>${job.Notes ? `<h2>Notes</h2><pre class="notes">${esc(job.Notes)}</pre>` : ''}<h2>Files</h2>${dir ? `<div class="btns"><button data-open-path="${esc(dir)}">Open the folder</button>${files.map(f => `<button data-open-path="${esc(`${dir}/${f}`)}">${esc(f)}</button>`).join('')}</div>` : '<p class="sub">No folder for this job.</p>'}${/^https?:\/\//.test(job['Job URL']) ? `<p><a class="btn" href="${esc(job['Job URL'])}" target="_blank" rel="noopener">Open the posting</a></p>` : ''}`;
 };
 
+// ---------- guided setup ----------
+// Steps in order: 0 plan-use card, 1 folder, 2 host and Git, 3 sign-in, 4 one-time installs, 5 candidate details.
+// Each step is checked only once the one before it passes; Chrome comes after, and gates the two apply commands.
+const FIRST_INSTALL = () => `In ${ROOT}: ${WIN ? 'install Git for Windows (winget install Git.Git) and Claude Code (irm https://claude.ai/install.ps1 | iex)' : 'install Claude Code (curl -fsSL https://claude.ai/install.sh | bash)'}. Then run: ${cli} plugin marketplace add Maaz77/ohmyjob and ${cli} plugin install ohmyjob@ohmyjob --scope project`;
+const exec = (cmd, args, { stdin, ...opts } = {}) => new Promise(res => {
+  let out = '', p;
+  try { p = D.childProcess.spawn(cmd, args, { cwd: ROOT, ...opts }); } catch (e) { res({ code: -1, out: e.message }); return; }
+  p.stdout.on('data', c => { out += c; });
+  p.stderr?.on('data', c => { out += c; });
+  p.on('error', e => res({ code: -1, out: e.message }));
+  p.on('close', code => res({ code, out }));
+  if (stdin != null) { p.stdin.write(stdin); p.stdin.end(); }
+});
+const ls = async p => { try { return await D.fs.readdir(p); } catch { return []; } };
+const jsonAt = async p => { try { return JSON.parse(await readText(p)); } catch { return {}; } };
+const writeText = async (p, text) => { await D.fs.mkdir(p.slice(0, p.lastIndexOf('/')), { recursive: true }); await D.fs.writeFile(p, text, 'utf8'); };
+const saveState = () => writeText(`${WS}/.ohmyjob/app-state.json`, JSON.stringify({ chrome: S.chrome, ticks: S.ticks })).catch(e => toast(e.message));
+const older = (v, min) => { for (let i = 0; i < 3; i++) if (v[i] !== min[i]) return v[i] < min[i]; return false; };
+const sectionBody = (text, name) => {
+  const lines = text.split(/\r?\n/), i = lines.findIndex(l => l.trim().toLowerCase() === `# ${name}`.toLowerCase());
+  if (i < 0) return '';
+  let j = i + 1;
+  while (j < lines.length && !/^# /.test(lines[j])) j++;
+  return lines.slice(i + 1, j).join('\n').trim();
+};
+const gitBashPath = async () => {
+  for (const dir of ['C:/Program Files/Git/bin', 'C:/Program Files (x86)/Git/bin', `${home}/AppData/Local/Programs/Git/bin`]) {
+    if ((await ls(dir)).some(e => e.name.toLowerCase() === 'bash.exe')) return `${dir}/bash.exe`;
+  }
+  return '';
+};
+const parseAuth = out => {
+  let j = null;
+  try { j = JSON.parse(out); } catch { /* plain text */ }
+  const email = j?.email || (/[\w.+-]+@[\w-]+\.[\w.-]+/.exec(out) || [])[0] || '';
+  const notIn = j ? j.loggedIn === false : /not (logged|signed) in/i.test(out);
+  return { signedIn: !notIn && !!(j ? j.loggedIn || j.authMethod || email : /logged in|signed in|claude\.ai|subscription/i.test(out)), apiKey: /api[_ -]?key/i.test(out), email };
+};
+
+const checkFolder = () => {
+  const where = plugin ? ROOT : (installs[0] || ROOT), rel = norm(where).startsWith(`${home}/`) ? norm(where).slice(home.length + 1).toLowerCase() : '';
+  const hit = PROTECTED.find(d => rel === d.toLowerCase() || rel.startsWith(`${d.toLowerCase()}/`));
+  if (hit) return { ok: false, msg: `${where} is under ${hit.split('/').pop()}. macOS blocks the app from working there. Create a folder named JobSearch directly in your home folder and repeat the first install in it.` };
+  if (!plugin) return { ok: false, msg: installs.length ? `ohmyjob is installed in ${installs[0]}, but the app works in ${ROOT}. Repeat the first install in ${ROOT}.` : `The ohmyjob plugin is not installed in ${ROOT}.` };
+  return { ok: true };
+};
+const checkHost = async () => {
+  const r = await exec(cli, ['--version']), m = /(\d+)\.(\d+)\.(\d+)/.exec(r.out);
+  if (r.code !== 0 || !m) return { ok: false, msg: `Claude Code was not found at ${cli}.` };
+  if (older(m.slice(1, 4).map(Number), MIN_CLI)) return { ok: false, msg: `Claude Code ${m[0]} is too old: the app needs ${MIN_CLI.join('.')} or later. Run ${cli} update.` };
+  bash = WIN ? await gitBashPath() : '/bin/bash';
+  if (!bash) return { ok: false, msg: 'Git for Windows (Git Bash) was not found. ohmyjob\'s safety hooks need it.' };
+  return { ok: true, msg: `Claude Code ${m[0]}${WIN ? ', Git Bash found' : ''}.` };
+};
+const checkAuth = async () => {
+  const a = parseAuth((await exec(cli, ['auth', 'status'])).out);
+  return { ...a, ok: a.signedIn && !a.apiKey, msg: a.email ? `Signed in as ${a.email}. Claude in Chrome and the Claude desktop app should use this same account.` : '' };
+};
+const checkBoot = async () => {
+  const env = await readEnv();
+  py = env.py; S.dataDir = winPath(env.data);
+  if (!py) return { ok: false };
+  const sdk = await exec(py, ['-c', 'import claude_agent_sdk']);
+  const mine = (await jsonAt(`${S.dataDir}/chrome-extension/manifest.json`)).version;
+  return { ok: sdk.code === 0 && !!mine && mine === S.extVersion }; // a stale helper copy (after a plugin update) reruns the install
+};
+const checkDetails = async () => {
+  const pdfs = (await ls(`${WS}/Default_Resume_Files`)).filter(e => e.isFile && /\.pdf$/i.test(e.name) && !/^Template/i.test(e.name));
+  const profile = await readText(`${WS}/Profile.md`);
+  const empty = REQUIRED_SECTIONS.filter(n => !sectionBody(profile, n));
+  const profileMsg = !profile ? 'Profile.md is missing.' : profile.includes('OHMYJOB-TEMPLATE') ? 'Profile.md still has the template marker line at its top. Delete it once the details are yours.' : empty.length ? `Fill in these Profile.md sections: ${empty.join(', ')}.` : '';
+  let settingsMsg = 'ohmyjob.json is missing.';
+  if (S.cfg) {
+    settingsMsg = '_template' in S.cfg ? 'Save the form below to replace the mock values.' : '';
+    if (!settingsMsg) { const r = await exec(py, [`${plugin.dir}/scripts/settings_check.py`], { stdin: JSON.stringify(S.cfg) }); settingsMsg = r.out.trim().startsWith('ok') ? '' : r.out.trim().split('\n').pop(); }
+  }
+  return { ok: !!pdfs.length && !profileMsg && !settingsMsg, resumes: pdfs.length, profileMsg, settingsMsg };
+};
+
+const refreshSetup = async () => {
+  plugin = await findPlugin();
+  py = await findPython();
+  S.cfg = await jsonAt(`${WS}/ohmyjob.json`);
+  if (!Object.keys(S.cfg).length) S.cfg = null;
+  S.extVersion = plugin ? (await jsonAt(`${plugin.dir}/chrome-extension/manifest.json`)).version || '' : '';
+  const steps = [];
+  let open = true;
+  const step = async fn => { const r = open ? await fn() : { locked: true }; if (!r.ok) open = false; steps.push(r); };
+  await step(() => ({ ok: !!S.cfg?.plan_use_acknowledged }));
+  await step(checkFolder);
+  await step(checkHost);
+  await step(checkAuth);
+  await step(checkBoot);
+  await step(checkDetails);
+  S.steps = steps; S.base = open; S.loaded = true;
+  S.chromeOk = S.base && !!S.chrome && S.chrome === S.extVersion;
+  if (py) await loadTracker(); else paint();
+};
+const lockReason = cmd => !S.loaded ? 'Checking the setup.' : !S.base ? 'Finish the setup first.' : NEEDS_CHROME.includes(cmd) && !S.chromeOk ? 'Run Check Chrome on the Setup page first.' : '';
+
+const runBoot = async () => {
+  S.busy = 'Installing. The first run downloads packages and can take several minutes.'; S.msg = ''; renderSetup();
+  const env = await readEnv();
+  const r = await exec(bash, [`${plugin.dir}/scripts/bootstrap.sh`, '--data', env.data || plugin.data, '--workspace', ROOT, ...S.flags]);
+  const lines = r.out.split(/\r?\n/).map(l => l.trim()).filter(Boolean), err = [...lines].reverse().find(l => l.startsWith('ohmyjob: ')) || '';
+  if (lines.at(-1) === 'bootstrap: OK') {
+    const e2 = await readEnv();
+    const sync = `${WIN ? 'UV_PYTHON=">=3.12" ' : ''}UV_PROJECT_ENVIRONMENT="$2/venv" UV_PYTHON_INSTALL_DIR="$2/python" UV_CACHE_DIR="$2/uv-cache" exec "$1" sync --frozen --no-dev --group app --quiet --project "$3"`;
+    const s = await exec(bash, ['-c', sync, '_', e2.uv, e2.data, plugin.dir]);
+    if (s.code !== 0) S.msg = `ohmyjob: could not install the app's Python package. ${s.out.trim().split('\n').pop()}`;
+  } else if (err.includes('uv is not installed')) S.ask = 'uv';
+  else if (err.includes('no working lualatex')) S.ask = 'tex';
+  else S.msg = err || lines.slice(-3).join('\n') || 'The install did not finish.';
+  S.busy = '';
+};
+const afterChromeCheck = async r => {
+  const m = /\[AA on ([0-9][\w.+-]*)\]/.exec(r.feed.filter(f => f.k === 'say').map(f => f.text).join('\n'));
+  if (r.status !== 'done') S.chromeMsg = 'The check did not finish. Open Activity to see why. Chrome must be open with Claude in Chrome signed in.';
+  else if (!m) S.chromeMsg = 'No tab carries the helper extension tag [AA on <version>]. Load the helper extension, open a normal tab and check again.';
+  else if (m[1] !== S.extVersion) S.chromeMsg = `Chrome runs helper version ${m[1]}, the plugin has ${S.extVersion}. Open chrome://extensions, click Reload on the ohmyjob helper, then check again.`;
+  else { S.chrome = m[1]; S.chromeMsg = ''; saveState(); }
+  await refreshSetup();
+  renderSetup();
+};
+
+const act = {
+  async ack() {
+    const path = `${WS}/ohmyjob.json`, raw = await readText(path);
+    let base;
+    if (raw.trim()) { try { base = JSON.parse(raw); } catch { toast('ohmyjob.json is not valid JSON. Fix it first.'); return; } } else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
+    await writeText(path, `${JSON.stringify({ ...base, plan_use_acknowledged: new Date().toISOString().slice(0, 10) }, null, 2)}\n`);
+  },
+  async login() { S.busy = 'Finish the sign-in in your browser.'; renderSetup(); await exec(cli, ['auth', 'login']); },
+  async recheck() { /* the refresh after every action is the check */ },
+  boot() { S.ask = ''; return runBoot(); },
+  uv() { S.flags.push('--install-uv'); S.ask = ''; return runBoot(); },
+  tex() { S.flags.push('--install-tinytex'); S.ask = ''; return runBoot(); },
+  async no() { S.ask = ''; S.msg = 'Not installed. The setup cannot go on without it.'; },
+  async save() {
+    const f = $('form[data-form=settings]'), next = { ...S.cfg, search: { ...S.cfg?.search } };
+    for (const [k, , kind] of SETTINGS) {
+      const i = f.elements[k];
+      next.search[k] = kind === 'bool' ? i.checked : kind === 'num' ? Number(i.value) : kind === 'list' ? i.value.split(/[,\n]/).map(x => x.trim()).filter(Boolean) : i.value.trim();
+    }
+    delete next._template; // saving means the values are the candidate's
+    const text = `${JSON.stringify(next, null, 2)}\n`, r = await exec(py, [`${plugin.dir}/scripts/settings_check.py`], { stdin: text });
+    S.formErr = r.out.trim().startsWith('ok') ? '' : r.out.trim().split('\n').pop();
+    if (!S.formErr) { await writeText(`${WS}/ohmyjob.json`, text); toast('Settings saved.'); }
+  },
+  async chrome() { startRun('check-chrome'); },
+  async extpage() {
+    const win = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'];
+    if (!WIN) { await exec('/usr/bin/open', ['-a', 'Google Chrome', 'chrome://extensions']); return; }
+    if ((await exec(win[0], ['chrome://extensions'])).code === -1) await exec(win[1], ['chrome://extensions']);
+  },
+};
+const doAct = async name => {
+  if (S.busy || !act[name]) return;
+  try { await act[name](); } catch (e) { toast(e.message); }
+  S.busy = '';
+  if (name !== 'chrome') { await refreshSetup(); renderSetup(); }
+};
+
+const settingsForm = () => {
+  const cur = S.cfg?.search || {};
+  return `<form data-form="settings" class="card form"><h2>Search settings</h2>${SETTINGS.map(([k, label, kind]) => {
+    const v = cur[k];
+    return kind === 'bool'
+      ? `<label class="row"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}><span>${esc(label)}</span></label>`
+      : `<label class="row"><span>${esc(label)}</span><input type="${kind === 'num' ? 'number' : 'text'}" name="${k}" value="${esc(kind === 'list' ? (v || []).join(', ') : v ?? '')}"></label>`;
+  }).join('')}${S.formErr ? `<p class="bad">${esc(S.formErr)}</p>` : ''}<div class="btns"><button type="button" class="go" data-act="save">Save settings</button></div></form>`;
+};
+const copyBtn = text => `<button data-copy="${esc(text)}">Copy</button>`;
+const installCard = msg => `<p class="bad">${esc(msg)}</p><p>Repeat the first install in a Code-tab session in ${esc(ROOT)}. Paste this:</p><pre>${esc(FIRST_INSTALL())}</pre><div class="btns">${copyBtn(FIRST_INSTALL())}<button data-act="recheck">Check again</button></div>`;
+const tick = (k, text) => `<label class="row"><input type="checkbox" data-tick="${k}" ${S.ticks[k] ? 'checked' : ''}><span>${esc(text)}</span></label>`;
+const chromeCard = () => {
+  const ext = S.dataDir ? `${S.dataDir}/chrome-extension`.replace(/\//g, WIN ? '\\' : '/') : '';
+  return `${tick('cic', 'Claude in Chrome is installed from the Chrome Web Store and signed in with the same Claude account as above. Chrome was restarted once after it was first enabled.')}
+<p><b>The ohmyjob helper extension.</b> In Chrome open the extensions page, switch on Developer mode, click Load unpacked and paste this folder. Chrome then shows a notice about developer-mode extensions: that is expected.${WIN ? '' : ' The picker hides folders that start with a dot: press Cmd+Shift+G and paste the path.'}</p>
+<pre>${esc(ext)}</pre><div class="btns">${copyBtn(ext)}<button data-act="extpage">Open the Chrome extensions page</button></div>
+${tick('sites', 'In the Claude extension\'s settings, per-site access is allowed for the job boards and company sites I will use.')}
+${tick('signins', 'I am signed in to the job boards I use and to Google in this Chrome profile.')}
+<div class="btns"><button class="go" data-act="chrome" ${live ? 'disabled' : ''}>Check Chrome</button></div>${S.chromeMsg ? `<p class="bad">${esc(S.chromeMsg)}</p>` : ''}`;
+};
+const stepCard = (n, title, st, body) => {
+  const ok = st?.ok, locked = st?.locked;
+  return `<article class="card step${locked ? ' locked' : ''}"><h2>${n}. ${esc(title)} <span class="chip ${ok ? 'done' : locked ? '' : 'running'}">${ok ? 'done' : locked ? 'waiting' : 'to do'}</span></h2>${ok || locked ? (ok && st.msg ? `<p class="sub">${esc(st.msg)}</p>` : '') : body}</article>`;
+};
+const renderSetup = () => {
+  if (!S.loaded) { setIf($('#setup'), '<p class="sub">Checking the setup…</p>'); return; }
+  if (S.chromeOk) { setIf($('#setup'), `<p class="sub">Setup is complete. These are your search settings.</p>${settingsForm()}`); return; }
+  const [ack, folder, host, auth, boot, details] = S.steps, busy = S.busy ? `<p class="sub">${esc(S.busy)}</p>` : '';
+  const yn = (what, yes) => `<p>${esc(what)}</p><div class="btns"><button class="go" data-act="${yes}">Yes, install it</button><button data-act="no">No</button></div>`;
+  const askUv = yn('uv (a Python tool) is not installed. Install it with its official installer into the plugin\'s data folder?', 'uv');
+  const askTex = yn('No working LaTeX was found. Install TinyTeX (about 250 MB, into the plugin\'s data folder, no admin rights) so resume PDFs can be built?', 'tex');
+  const consent = '<p>This installs a Python environment, the app\'s Python package, a LaTeX check for resume PDFs and a copy of the helper extension, all into the plugin\'s data folder. Nothing goes to your PATH.</p><div class="btns"><button class="go" data-act="boot">OK to install</button></div>';
+  setIf($('#setup'), [
+    stepCard(0, 'Using your Claude plan', ack, `<p>The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one, so Anthropic may limit or block it. A round uses your plan's limits, and a Pro plan can run out partway through one.</p><div class="btns"><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a><button class="go" data-act="ack">I understand</button></div>`),
+    stepCard(1, 'Job-search folder', folder, installCard(folder.msg || '')),
+    stepCard(2, 'Claude Code and Git', host, installCard(host.msg || '')),
+    stepCard(3, 'Sign in', auth, auth.apiKey
+      ? `<p class="bad">Claude Code is signed in with an API key. Claude in Chrome turns off with an API key, and applying needs it. Remove the key (the ANTHROPIC_API_KEY setting), then sign in with your Claude plan.</p>${busy || '<div class="btns"><button class="go" data-act="login">Sign in with my plan</button><button data-act="recheck">Check again</button></div>'}`
+      : `<p>Sign in with your Claude Pro or Max plan. This opens Claude Code's own sign-in in your browser; the app never sees your credentials.</p>${busy || '<div class="btns"><button class="go" data-act="login">Sign in</button><button data-act="recheck">Retry</button></div>'}`),
+    stepCard(4, 'One-time installs', boot, `${S.msg ? `<p class="bad">${esc(S.msg)}</p>` : ''}${busy || (S.ask === 'uv' ? askUv : S.ask === 'tex' ? askTex : consent)}`),
+    stepCard(5, 'Your details', details, `<p>${details.resumes ? `${details.resumes} resume PDF found.` : 'Put at least one resume PDF (not a Template) in your resumes folder.'} <button data-open-path="${esc(`${WS}/Default_Resume_Files`)}">Open folder</button></p>
+<p>Master resume: in Claude, open a Code-tab session in ${esc(ROOT)} and run /ohmyjob:master-resume. It drafts the Resume section of Profile.md; then fill in the rest of Profile.md and delete its first line. <button data-open-path="${esc(`${WS}/Profile.md`)}">Open Profile.md</button></p>
+${details.profileMsg ? `<p class="bad">${esc(details.profileMsg)}</p>` : '<p class="sub">Profile.md is filled in.</p>'}
+${settingsForm()}${details.settingsMsg && !S.formErr ? `<p class="sub">${esc(details.settingsMsg)}</p>` : ''}`),
+    stepCard(6, 'Chrome (needed to apply)', S.base ? { ok: S.chromeOk } : { locked: true }, chromeCard()),
+  ].join(''));
+};
+
 // ---------- events ----------
 document.addEventListener('click', e => {
   const b = e.target.closest('button, a.nav, tr[data-k]');
@@ -254,13 +488,19 @@ document.addEventListener('click', e => {
     });
     send(r, { type: 'answer', id: d.answer, answers });
   }
+  else if (d.act) doAct(d.act);
+  else if (d.copy) navigator.clipboard.writeText(d.copy).then(() => toast('Copied.')).catch(() => toast('Could not copy.'));
   else if (d.openPath) D.shell.openPath(d.openPath).catch(err => toast(err.message));
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset?.tick;
+  if (k) { S.ticks[k] = e.target.checked; saveState(); }
 });
 $('#j-q').addEventListener('input', () => { jpage = 0; renderJobs(); });
 $('#j-prev').onclick = () => { jpage--; renderJobs(); };
 $('#j-next').onclick = () => { jpage++; renderJobs(); };
 const route = () => {
-  page = ['overview', 'activity', 'jobs'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+  page = ['overview', 'activity', 'jobs', 'setup'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
   $$('.page').forEach(p => p.classList.toggle('on', p.id === `pg-${page}`));
   $$('a.nav').forEach(a => a.setAttribute('aria-current', a.dataset.go === page ? 'page' : 'false'));
   paint();
@@ -277,10 +517,10 @@ const start = async () => {
   ROOT = `${home}/JobSearch`; WS = `${ROOT}/ohmyjob`;
   // The native installer's claude. On Windows an executable, never a .cmd or .bat (a plain spawn refuses those).
   cli = `${home}/.local/bin/claude${WIN ? '.exe' : ''}`;
-  plugin = await findPlugin();
-  py = await findPython();
+  Object.assign(S, { chrome: '', ticks: {} }, await jsonAt(`${WS}/.ohmyjob/app-state.json`));
   route();
-  await loadTracker();
+  await refreshSetup();
+  if (!location.hash && !S.base) location.hash = 'setup';
 };
 (async () => {
   D = await window.claude?.use?.('desktop');

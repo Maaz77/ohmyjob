@@ -46,7 +46,7 @@ This is the line you use every time, not only the first time. Two things about i
 
 ## Set up
 
-Run this once:
+Using the ohmyjob app? Its Setup page does everything below for you, one checked step at a time (see [the app in ARCHITECTURE.md](ARCHITECTURE.md#the-ohmyjob-app-app)), and `/ohmyjob:setup` keeps working for chat use. Otherwise, run this once:
 
 ```
 /ohmyjob:setup

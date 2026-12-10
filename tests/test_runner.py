@@ -344,6 +344,14 @@ def test_the_session_is_started_the_way_the_spec_says(start, tmp_path):
     assert [e for e in p.log() if e.get("call") == "query"][0]["text"] == "/ohmyjob:apply-jobs --top-k-match 3"
 
 
+def test_check_chrome_is_a_tiny_chrome_session_that_needs_no_ohmyjob_command(start):
+    p = start([PLUGIN, {"assistant": [{"text": "[AA on 1.17.0] Jobs"}]}, RESULT], commands=[], command="check-chrome")
+    events, code = p.all()
+    assert events[1] == {"type": "you", "text": runner.CHROME_CHECK_PROMPT}
+    assert {"type": "say", "text": "[AA on 1.17.0] Jobs"} in events and code == 0
+    assert p.log()[0]["options"]["extra_args"] == {"chrome": None}
+
+
 def test_a_command_outside_the_five_or_a_multiline_argument_is_refused(tmp_path):
     for argv in (["setup"], ["find-jobs", "--args=a\n/ohmyjob:setup"]):
         r = subprocess.run(
