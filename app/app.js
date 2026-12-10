@@ -261,6 +261,7 @@ const exec = (cmd, args, { stdin, ...opts } = {}) => new Promise(res => {
   try { p = D.childProcess.spawn(cmd, args, { cwd: ROOT, ...opts }); } catch (e) { res({ code: -1, out: e.message }); return; }
   p.stdout.on('data', c => { out += c; });
   p.stderr?.on('data', c => { out += c; });
+  exec.cur = p;
   p.on('error', e => res({ code: -1, out: e.message }));
   p.on('close', code => res({ code, out }));
   if (stdin != null) { p.stdin.write(stdin); p.stdin.end(); }
@@ -283,12 +284,11 @@ const gitBashPath = async () => {
   }
   return '';
 };
+// `claude auth status` prints JSON by default: loggedIn, authMethod ("claude.ai" for a plan sign-in), email
 const parseAuth = out => {
-  let j = null;
-  try { j = JSON.parse(out); } catch { /* plain text */ }
-  const email = j?.email || (/[\w.+-]+@[\w-]+\.[\w.-]+/.exec(out) || [])[0] || '';
-  const notIn = j ? j.loggedIn === false : /not (logged|signed) in/i.test(out);
-  return { signedIn: !notIn && !!(j ? j.loggedIn || j.authMethod || email : /logged in|signed in|claude\.ai|subscription/i.test(out)), apiKey: /api[_ -]?key/i.test(out), email };
+  let j = {};
+  try { j = JSON.parse(out); } catch { /* not signed in, or an error line */ }
+  return { signedIn: j.loggedIn === true, plan: j.authMethod === 'claude.ai', email: j.email || '' };
 };
 
 const checkFolder = () => {
@@ -308,7 +308,7 @@ const checkHost = async () => {
 };
 const checkAuth = async () => {
   const a = parseAuth((await exec(cli, ['auth', 'status'])).out);
-  return { ...a, ok: a.signedIn && !a.apiKey, msg: a.email ? `Signed in as ${a.email}. Claude in Chrome and the Claude desktop app should use this same account.` : '' };
+  return { ...a, ok: a.signedIn && a.plan, msg: a.email ? `Signed in as ${a.email}. Claude in Chrome and the Claude desktop app should use this same account.` : '' };
 };
 const checkBoot = async () => {
   const env = await readEnv();
@@ -336,11 +336,12 @@ const refreshSetup = async () => {
   py = await findPython();
   S.cfg = await jsonAt(`${WS}/ohmyjob.json`);
   if (!Object.keys(S.cfg).length) S.cfg = null;
+  if (plugin && S.acked && !S.cfg?.plan_use_acknowledged) { await writeAck(); S.cfg = await jsonAt(`${WS}/ohmyjob.json`); }
   S.extVersion = plugin ? (await jsonAt(`${plugin.dir}/chrome-extension/manifest.json`)).version || '' : '';
   const steps = [];
   let open = true;
   const step = async fn => { const r = open ? await fn() : { locked: true }; if (!r.ok) open = false; steps.push(r); };
-  await step(() => ({ ok: !!S.cfg?.plan_use_acknowledged }));
+  await step(() => ({ ok: !!(S.cfg?.plan_use_acknowledged || S.acked) }));
   await step(checkFolder);
   await step(checkHost);
   await step(checkAuth);
@@ -378,13 +379,16 @@ const afterChromeCheck = async r => {
 };
 
 const act = {
-  async ack() {
-    const path = `${WS}/ohmyjob.json`, raw = await readText(path);
-    let base;
-    if (raw.trim()) { try { base = JSON.parse(raw); } catch { toast('ohmyjob.json is not valid JSON. Fix it first.'); return; } } else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
-    await writeText(path, `${JSON.stringify({ ...base, plan_use_acknowledged: new Date().toISOString().slice(0, 10) }, null, 2)}\n`);
-  },
-  async login() { S.busy = 'Finish the sign-in in your browser.'; renderSetup(); await exec(cli, ['auth', 'login']); },
+  async ack() { S.acked = new Date().toISOString().slice(0, 10); }, // written to ohmyjob.json once the plugin is found in ROOT (see refreshSetup)
+};
+const writeAck = async () => {
+  const path = `${WS}/ohmyjob.json`, raw = await readText(path);
+  let base;
+  if (raw.trim()) { try { base = JSON.parse(raw); } catch { toast('ohmyjob.json is not valid JSON. Fix it first.'); return; } } else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
+  await writeText(path, `${JSON.stringify({ ...base, plan_use_acknowledged: S.acked }, null, 2)}\n`);
+};
+Object.assign(act, {
+  async login() { S.busy = 'Finish the sign-in in your browser.'; renderSetup(); await exec(cli, ['auth', 'login', '--claudeai']); },
   async recheck() { /* the refresh after every action is the check */ },
   boot() { S.ask = ''; return runBoot(); },
   uv() { S.flags.push('--install-uv'); S.ask = ''; return runBoot(); },
@@ -407,8 +411,9 @@ const act = {
     if (!WIN) { await exec('/usr/bin/open', ['-a', 'Google Chrome', 'chrome://extensions']); return; }
     if ((await exec(win[0], ['chrome://extensions'])).code === -1) await exec(win[1], ['chrome://extensions']);
   },
-};
+});
 const doAct = async name => {
+  if (name === 'cancel') { exec.cur?.kill?.(); return; } // ends a sign-in that never returns
   if (S.busy || !act[name]) return;
   try { await act[name](); } catch (e) { toast(e.message); }
   S.busy = '';
@@ -444,6 +449,7 @@ const renderSetup = () => {
   if (!S.loaded) { setIf($('#setup'), '<p class="sub">Checking the setup…</p>'); return; }
   if (S.chromeOk) { setIf($('#setup'), `<p class="sub">Setup is complete. These are your search settings.</p>${settingsForm()}`); return; }
   const [ack, folder, host, auth, boot, details] = S.steps, busy = S.busy ? `<p class="sub">${esc(S.busy)}</p>` : '';
+  const cancelBtn = '<div class="btns"><button data-act="cancel">Cancel</button></div>';
   const yn = (what, yes) => `<p>${esc(what)}</p><div class="btns"><button class="go" data-act="${yes}">Yes, install it</button><button data-act="no">No</button></div>`;
   const askUv = yn('uv (a Python tool) is not installed. Install it with its official installer into the plugin\'s data folder?', 'uv');
   const askTex = yn('No working LaTeX was found. Install TinyTeX (about 250 MB, into the plugin\'s data folder, no admin rights) so resume PDFs can be built?', 'tex');
@@ -452,9 +458,9 @@ const renderSetup = () => {
     stepCard(0, 'Using your Claude plan', ack, `<p>The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one, so Anthropic may limit or block it. A round uses your plan's limits, and a Pro plan can run out partway through one.</p><div class="btns"><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a><button class="go" data-act="ack">I understand</button></div>`),
     stepCard(1, 'Job-search folder', folder, installCard(folder.msg || '')),
     stepCard(2, 'Claude Code and Git', host, installCard(host.msg || '')),
-    stepCard(3, 'Sign in', auth, auth.apiKey
-      ? `<p class="bad">Claude Code is signed in with an API key. Claude in Chrome turns off with an API key, and applying needs it. Remove the key (the ANTHROPIC_API_KEY setting), then sign in with your Claude plan.</p>${busy || '<div class="btns"><button class="go" data-act="login">Sign in with my plan</button><button data-act="recheck">Check again</button></div>'}`
-      : `<p>Sign in with your Claude Pro or Max plan. This opens Claude Code's own sign-in in your browser; the app never sees your credentials.</p>${busy || '<div class="btns"><button class="go" data-act="login">Sign in</button><button data-act="recheck">Retry</button></div>'}`),
+    stepCard(3, 'Sign in', auth, auth.signedIn
+      ? `<p class="bad">Claude Code is signed in with an API key or another account type, not a Claude plan. Claude in Chrome turns off with an API key, and applying needs it. Remove the key (the ANTHROPIC_API_KEY setting), then sign in with your Claude plan.</p>${busy ? `${busy}${cancelBtn}` : '<div class="btns"><button class="go" data-act="login">Sign in with my plan</button><button data-act="recheck">Check again</button></div>'}`
+      : `<p>Sign in with your Claude Pro or Max plan. This opens Claude Code's own sign-in in your browser; the app never sees your credentials.</p>${busy ? `${busy}${cancelBtn}` : '<div class="btns"><button class="go" data-act="login">Sign in</button><button data-act="recheck">Retry</button></div>'}`),
     stepCard(4, 'One-time installs', boot, `${S.msg ? `<p class="bad">${esc(S.msg)}</p>` : ''}${busy || (S.ask === 'uv' ? askUv : S.ask === 'tex' ? askTex : consent)}`),
     stepCard(5, 'Your details', details, `<p>${details.resumes ? `${details.resumes} resume PDF found.` : 'Put at least one resume PDF (not a Template) in your resumes folder.'} <button data-open-path="${esc(`${WS}/Default_Resume_Files`)}">Open folder</button></p>
 <p>Master resume: in Claude, open a Code-tab session in ${esc(ROOT)} and run /ohmyjob:master-resume. It drafts the Resume section of Profile.md; then fill in the rest of Profile.md and delete its first line. <button data-open-path="${esc(`${WS}/Profile.md`)}">Open Profile.md</button></p>

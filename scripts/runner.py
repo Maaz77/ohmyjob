@@ -48,8 +48,8 @@ COMMANDS = {
 # "[AA on <version>]"). It needs Chrome, and no ohmyjob command, so the command gate does not apply to it.
 CHECKS = {"check-chrome": {"chrome": None}}
 CHROME_CHECK_PROMPT = (
-    "Call the tool tabs_context_mcp once, with no arguments. Then reply with the exact title of every tab it lists, "
-    "one per line, and nothing else."
+    "Call the tool tabs_context_mcp with createIfEmpty set to true. Then call it a second time with no arguments. "
+    'Reply with only the tab titles that contain "[AA", one per line, or the single word NONE.'
 )
 NOT_INSTALLED = "The ohmyjob plugin is not installed in this folder. Run /ohmyjob:setup there in Claude Code first."
 WORKER_DENIED = "ohmyjob runner: a worker cannot ask; this call is outside the allow rules."
