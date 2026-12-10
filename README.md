@@ -54,8 +54,6 @@ Windows 11 (experimental):
 If Git for Windows is not installed, install it (winget install Git.Git). If %USERPROFILE%\.local\bin\claude.exe does not exist, install Claude Code (irm https://claude.ai/install.ps1 | iex). Then in %USERPROFILE%\JobSearch run: %USERPROFILE%\.local\bin\claude.exe plugin marketplace add Maaz77/ohmyjob and %USERPROFILE%\.local\bin\claude.exe plugin install ohmyjob@ohmyjob --scope project
 ```
 
-Claude Code installs once, for you, in `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), never into the `JobSearch` folder, and only when it is missing there. Only the two plugin commands belong to the folder: the plugin installs at project scope. The prompt calls `claude` by its full path because the session you paste it into keeps the `PATH` it started with, so it does not see the new install until you restart. If a copy is already there, the app's Setup page checks that it is new enough. On Windows, the UAC prompt comes from the Git for Windows install, which runs only when Git is missing. Claude Code's installer needs no admin rights.
-
 3. Open a **new** session in the same folder, so the plugin loads, and run `/ohmyjob:publish-app`. Click **Install**, then **Allow**. The app's Setup page takes it from there.
 
 ### From a terminal

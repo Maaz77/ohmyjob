@@ -90,18 +90,6 @@ def test_readme_first_install_prompt_matches_the_apps():
         assert f"In {root}:" not in readme
 
 
-def test_the_readme_note_under_the_prompts_says_what_the_issue_requires():
-    note = (REPO / "README.md").read_text(encoding="utf-8")
-    for claim in (
-        "installs once, for you, in `~/.local/bin` (`%USERPROFILE%\\.local\\bin` on Windows)",
-        "never into the `JobSearch` folder",
-        "calls `claude` by its full path because the session you paste it into keeps the `PATH` it started with",
-        "the UAC prompt comes from the Git for Windows install",
-        "Claude Code's installer needs no admin rights",
-    ):
-        assert claim in note, claim
-
-
 def test_an_existing_claude_that_fails_the_check_is_not_sent_to_the_first_install():
     """The prompt installs Claude Code only when the file is missing, so a copy that is too old or will not run needs its own remedy."""
     host = APP[APP.index("const checkHost") : APP.index("const checkAuth")]
