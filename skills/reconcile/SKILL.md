@@ -29,13 +29,13 @@ Closing the round also clears the follow-up questions: every question the applic
    > - Delete the folder of every job you dropped. Reconcile records it as Deleted.
    > - Move the folder of any job you applied to entirely by hand from `Applications/` to `Submitted/`. Reconcile never touches `Applications/`, so otherwise it stays open.
    > - Any follow-up question you have not answered yet is dropped when the round closes, and will not be asked again. Answer the ones you want kept first (`/ohmyjob:apply-jobs` or `/ohmyjob:continue-applying` asks them); the answers already in `Profile.md` stay.
-   >
-   > Have you done this, and should I go on?
+
+   Then ask with AskUserQuestion: "Have you done this, and should I go on?", with the options "Yes, go on" and "No, I will tidy the folders first". The user may type something else in "Other".
 
    If the user says no or wants to tidy the folders first, stop here. Run the dry run only after a clear yes.
 2. Run the dry run. It writes nothing:
    `ohmyjob reconcile`
 3. If any output line starts with `FATAL` or `ohmyjob:`, stop and tell the user the line as it is. A message that the tracker changed on disk or is open in Excel/LibreOffice means: close it or run again; do not retry in a loop.
 4. Show the user the report (when it has an `Undo-find-jobs tracker backups to delete` line, say in the confirmation that these backup files exist and this reconcile deletes them for good; a decline deletes nothing): each row that would change (sheet row, company, title, old and new status, folder move), the unresolved folders, the `Unanswered questions to clear` line (say they are dropped for good), and the invariant line with the rows and folders it names. Note the `Plan digest` line. Exit code 2 (invariant FAIL) means nothing can be written: show the report and stop. Exit code 1 only means some folders are unresolved; the rest can still be applied.
-5. Ask the user to confirm. Do not apply without a clear yes. If the list holds a row the user did not expect (for example a folder they never reviewed), tell them to move it back to `Applications/` and run the dry run again.
+5. Ask the user to confirm with AskUserQuestion, with the options "Apply the changes" and "Cancel" ("Other" takes a typed answer). Do not apply without a clear yes. If the list holds a row the user did not expect (for example a folder they never reviewed), tell them to move it back to `Applications/` and run the dry run again.
 6. After a yes, run `ohmyjob reconcile --apply --expect <digest>` with the digest you showed. If it refuses because the plan changed, show the new dry run and ask again. Show the report and the final counts: rows marked Submitted, rows marked Deleted, folders moved, unanswered questions cleared.

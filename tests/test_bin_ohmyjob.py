@@ -24,6 +24,7 @@ SCRIPT_FILES = {
     "add-job": "add_job.py",
     "retro": "retro.py",
     "usage": "usage_log.py",
+    "tracker": "tracker_json.py",
     "undo-find-jobs": "undo_find_jobs.py",
 }
 
@@ -114,7 +115,7 @@ def test_an_unknown_word_prints_the_usage(plugin, workspace, args):
     proc = run(plugin, *args, cwd=workspace)
     assert proc.returncode == 2
     assert proc.stdout.startswith(
-        "usage: ohmyjob <prep|apply|scrape|reconcile|resume|dream|add-job|retro|usage|undo-find-jobs>"
+        "usage: ohmyjob <prep|apply|scrape|reconcile|resume|dream|add-job|retro|usage|undo-find-jobs|tracker>"
     )
 
 

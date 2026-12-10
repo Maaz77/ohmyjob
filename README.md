@@ -128,6 +128,7 @@ What you do in each stage, what you can steer and what can go wrong: [docs/STAGE
 | `/ohmyjob:apply-jobs` | Stage 3. Fill each application and park it before Submit. |
 | `/ohmyjob:continue-applying` | Stage 3. Continue the tabs you unblocked by hand. |
 | `/ohmyjob:reconcile` | Stage 4. Bring the tracker in line with your folders and close the round (unanswered follow-up questions are dropped). |
+| `/ohmyjob:publish-app` | Publish the ohmyjob app (a Claude desktop app) into your own Claude account, in a Claude desktop session. Run it again after a plugin update. |
 | `/ohmyjob:usage` | Show what each prep, apply and continue run cost, per run and per unit of work. |
 
 <details>

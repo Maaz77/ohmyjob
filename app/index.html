@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ohmyjob</title>
+<meta name="claude:search" content="A desktop control room for the ohmyjob job-search pipeline. It draws the pipeline as a transit line whose stations count the jobs at each stage, starts find-jobs, prep-jobs, apply-jobs, continue-applying and reconcile in the background, follows each run live and asks you its questions. Other pages list the job tracker with each job's notes and files. White ground, ultramarine line, hot pink for what needs you.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications"]}</script>
+<style>
+/* VOICE work tool: calm, exact, dense
+   IDEA a transit line: jobs ride one line from Found to Submitted, each stage a station with its count
+   COLOUR white ground, ink, ultramarine line, hot pink for what needs you; night #0b0e15 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0e15);--side:light-dark(#f4f5f9,#0f131c);--panel:light-dark(#f7f8fb,#121724);--ink:light-dark(#0b0d12,#e9ecf3);--mute:light-dark(#5a6170,#98a1b4);--line:light-dark(#e3e6ee,#242b3b);--blue:light-dark(#2236ff,#8592ff);--blue2:light-dark(#eceeff,#1a2050);--on:light-dark(#ffffff,#0b0e15);--pink:light-dark(#ff2e7e,#ff6aa0);--pink2:light-dark(#ffe6ef,#3a1526);--mono:ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 14px;min-height:36px;font-weight:500}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.go{background:var(--blue);border-color:var(--blue);color:var(--on);font-weight:600}
+button.warn{border-color:var(--pink);color:var(--pink)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input,select{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--bg);min-height:38px}
+h1{font:600 32px/1.1 system-ui,sans-serif;margin:0}
+h2{font-size:15px;font-weight:600;margin:0 0 10px}
+code,pre{font-family:var(--mono);font-size:13px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.sub{color:var(--mute);margin:6px 0 0}
+#gate{max-width:520px;margin:14vh auto;padding:0 20px;text-align:center}
+#gate p{color:var(--mute)}
+#app{display:grid;grid-template-columns:200px minmax(0,1fr);height:100%}
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;padding:50px 10px 12px;-webkit-app-region:drag;app-region:drag}
+.side a,.side button,.side input,.side select{app-region:no-drag}
+.brand{font:600 20px/1 system-ui,sans-serif;padding:4px 8px 18px}
+.nav{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:inherit;text-decoration:none;font-weight:500}
+.nav[aria-current=page]{background:var(--bg);box-shadow:0 0 0 1px var(--line);font-weight:600}
+.nav .n{margin-left:auto;font-size:13px;color:var(--pink);font-weight:600}
+main{overflow:auto;position:relative}
+.page{display:none;padding:26px max(3vw,20px) 48px;max-width:1240px}
+.page.on{display:block}
+#top{padding:14px max(3vw,20px) 0;display:flex;flex-direction:column;gap:10px;max-width:1240px}
+.banner{border-left:3px solid var(--pink);background:var(--pink2);padding:10px 14px;border-radius:0 8px 8px 0;font-size:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;padding:7px 14px;min-height:36px;font-weight:500;color:inherit;text-decoration:none}
+.banner span{flex:1 1 320px}
+.limits{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
+.lim{min-width:150px}
+.lim span{color:var(--mute)}
+.lim b{float:right;font-variant-numeric:tabular-nums}
+.lim i{display:block;height:4px;border-radius:4px;background:var(--line);margin-top:4px;position:relative;overflow:hidden;clear:both}
+.lim i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);background:var(--blue)}
+.lim.hi i::after{background:var(--pink)}
+.linewrap{overflow-x:auto;margin:26px 0 0}
+.line{position:relative;display:grid;grid-template-columns:repeat(6,minmax(110px,1fr));column-gap:6px;min-width:720px}
+.line::before{content:"";position:absolute;left:8%;right:8%;top:84px;height:8px;margin-top:-4px;background:var(--blue);border-radius:8px}
+.st{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px}
+.st .c{font:600 40px/62px system-ui,sans-serif;height:62px;font-variant-numeric:tabular-nums}
+.st .o{width:30px;height:30px;border-radius:50%;background:var(--bg);border:5px solid var(--blue);position:relative;z-index:1}
+.st.has .o{background:var(--blue)}
+.st.zero .c{color:var(--mute)}
+.st.you.has .o{background:var(--pink);border-color:var(--pink)}
+.st.you.has .c{color:var(--pink)}
+.st .nm{font-weight:600;font-size:14px;margin-top:6px;background:none;border:0;padding:0;min-height:0}
+.st .nm:hover{text-decoration:underline}
+.st small{color:var(--mute);font-size:13px;min-height:2.6em}
+.st button{border-radius:99px;min-height:34px;padding:5px 14px;font-weight:600}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:30px;align-items:start}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px 20px;background:var(--bg)}
+.q{border:1px solid var(--blue);background:var(--blue2);display:grid;gap:10px}
+.q.ap{border-color:var(--pink);background:var(--pink2)}
+.q fieldset{border:0;padding:0;margin:0;display:grid;gap:4px}
+.q legend{font-weight:600;margin-bottom:4px}
+.q label{display:flex;gap:8px;align-items:flex-start}
+.q label small{color:var(--mute);display:block}
+.q input[type=text]{width:100%}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:99px;border:1px solid var(--line)}
+.chip.running{background:var(--blue2);border-color:transparent;color:var(--blue)}
+.chip.done{background:var(--blue);border-color:var(--blue);color:var(--on)}
+.chip.failed{background:var(--pink2);border-color:transparent;color:var(--pink)}
+.rl button{display:flex;gap:10px;align-items:center;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left;min-height:0}
+.rl button:first-child{border-top:0}
+.rl button[aria-current=true]{background:var(--blue2)}
+.rl .wh{margin-left:auto;font-size:13px;color:var(--mute)}
+.aw{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px;margin-top:22px;align-items:start}
+.ad{display:flex;flex-direction:column;gap:20px}
+.wk{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.w{border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
+.w.running{border-color:var(--blue)}
+.w.failed{border-color:var(--pink)}
+.w small{color:var(--mute);display:block}
+.report{border:1px solid var(--line);border-radius:12px;padding:14px 18px;background:var(--panel)}
+.feed{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;max-height:440px;overflow:auto;font-size:13.5px}
+.feed li{padding:5px 12px;border-top:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}
+.feed li:first-child{border-top:0}
+.feed .k-detail{color:var(--mute);font-family:var(--mono);font-size:12.5px}
+.feed .k-error{background:var(--pink2)}
+.feed .k-you{background:var(--blue2)}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.tools input{flex:1 1 260px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.chips button{min-height:30px;padding:3px 11px;font-size:13px;border-radius:99px}
+.chips button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.tbl{border:1px solid var(--line);border-radius:12px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mute);background:var(--panel);padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:var(--panel)}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;color:var(--mute);font-size:13px}
+.pager span{margin-right:auto}
+.panel{position:fixed;top:0;right:0;bottom:0;width:min(460px,100vw);background:var(--bg);border-left:1px solid var(--line);box-shadow:-18px 0 40px -24px rgba(0,0,0,.35);z-index:20;padding:46px 22px 28px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.panel h2{font-size:22px;margin:0}
+.kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 12px;font-size:14px;margin:0}
+.kv dt{color:var(--mute)}
+.kv dd{margin:0}
+.notes{font-size:14px;background:var(--panel);border-radius:10px;padding:12px 14px;white-space:pre-wrap;margin:0}
+.empty{color:var(--mute);padding:20px 0}
+.toast{position:fixed;right:20px;bottom:20px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:40;max-width:420px}
+@media(max-width:900px){.two,.aw{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div id="gate">
+  <h1>ohmyjob</h1>
+  <p id="gatemsg">Loading…</p>
+  <p><button id="gatebtn" class="go" hidden></button></p>
+</div>
+
+<div id="app" hidden>
+  <aside class="side">
+    <div class="brand">ohmyjob</div>
+    <a class="nav" href="#overview" data-go="overview">Overview<span class="n" id="n-you"></span></a>
+    <a class="nav" href="#activity" data-go="activity">Activity<span class="n" id="n-live"></span></a>
+    <a class="nav" href="#jobs" data-go="jobs">Jobs</a>
+  </aside>
+  <main>
+    <div id="top"><div id="banners"></div><div class="limits" id="limits"></div></div>
+    <section class="page" id="pg-overview">
+      <h1 id="o-title">Reading the tracker…</h1>
+      <p class="sub" id="o-sub"></p>
+      <div class="linewrap"><div class="line" id="line"></div></div>
+      <p class="sub"><label>apply-jobs options (optional): <input type="text" id="o-args" placeholder="--top-k-match 5" spellcheck="false"></label></p>
+      <div class="two">
+        <article class="card" id="o-live"></article>
+        <article class="card"><h2>Recent runs</h2><div class="rl" id="o-runs"></div></article>
+      </div>
+    </section>
+    <section class="page" id="pg-activity">
+      <h1>Activity</h1>
+      <p class="sub">Runs started in this window. A run stops if the window closes.</p>
+      <div class="aw"><nav class="rl" id="a-list" aria-label="Runs"></nav><div class="ad"><div id="a-head"></div><div id="a-cards"></div><div id="a-body"></div></div></div>
+    </section>
+    <section class="page" id="pg-jobs">
+      <h1>Jobs</h1>
+      <p class="sub" id="j-sub"></p>
+      <div class="tools"><input type="search" id="j-q" placeholder="Search company, title, location" aria-label="Search jobs"></div>
+      <div class="chips" id="j-chips"></div>
+      <div class="tbl"><table><thead><tr><th>Status</th><th>Company</th><th>Job title</th><th>Location</th><th>Score</th><th>Found</th></tr></thead><tbody id="j-rows"></tbody></table></div>
+      <div class="pager"><span id="j-cnt"></span><button id="j-prev">Previous</button><button id="j-next">Next</button></div>
+    </section>
+  </main>
+  <aside class="panel" id="panel" hidden></aside>
+  <div class="toast" id="toast" hidden></div>
+</div>
+<script src="app-version.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
