@@ -18,10 +18,8 @@ from __future__ import annotations
 import collections
 import contextlib
 import datetime as _dt
-import fcntl
 import fnmatch
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Iterator, Optional
@@ -197,14 +195,14 @@ def write_json(path: Path, data: Any) -> None:
     tmp = path.with_name(path.name + ".tmp")
     # errors="replace": a lone surrogate in scraped page text must not make the write (and every later one) fail
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8", errors="replace")
-    os.replace(tmp, path)
+    W.replace_file(tmp, path)
 
 
 def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8", errors="replace")  # surrogate-safe, see write_json
-    os.replace(tmp, path)
+    W.replace_file(tmp, path)
 
 
 # --------------------------------------------------------------------------- run state
@@ -225,11 +223,8 @@ def current_run_dir() -> Optional[Path]:
 def locked(run_dir: Path) -> Iterator[None]:
     run_dir.mkdir(parents=True, exist_ok=True)
     with open(run_dir / ".lock", "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
+        with W.file_lock(handle):
             yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def load_state(run_dir: Path) -> dict:

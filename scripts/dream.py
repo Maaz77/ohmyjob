@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as _dt
-import fcntl
 import json
 import re
 import shutil
@@ -63,11 +62,8 @@ def locked():
     """One reader-changer-writer at a time for the dream state (the workers report in parallel)."""
     DREAM_DIR.mkdir(parents=True, exist_ok=True)
     with open(DREAM_DIR / ".lock", "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
+        with W.file_lock(handle):
             yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def dream_state() -> dict:

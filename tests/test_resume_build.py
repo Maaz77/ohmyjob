@@ -238,6 +238,7 @@ def test_non_utf8_yaml_is_a_fail(env):
     assert status == "FAIL" and "UTF-8" in detail
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
 def test_ohmyjob_lualatex_beats_path(env, monkeypatch, tmp_path):
     marker = tmp_path / "ran"
     fake = tmp_path / "fakebin" / "lualatex"
@@ -250,6 +251,7 @@ def test_ohmyjob_lualatex_beats_path(env, monkeypatch, tmp_path):
     assert not any((env.parent / "build").iterdir())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
 def test_timeout_is_a_fail(env, monkeypatch, tmp_path):
     slow = tmp_path / "lualatex"
     slow.write_text("#!/bin/sh\nsleep 5\n")
@@ -562,6 +564,7 @@ def test_one_full_yaml_no_merge(env):
     assert not hasattr(W, "BASE_YAML") and not hasattr(rb, "_merge")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh stub run as a program")
 def test_texmf_variables_follow_ohmyjob_data(env, monkeypatch, tmp_path):
     seen = tmp_path / "seen.txt"
     fake = tmp_path / "lualatex"
@@ -890,3 +893,20 @@ def test_projects_section_prints_in_both_documents(env):
     path.write_text(yaml.safe_dump(data))
     with pytest.raises(rb.BuildError, match=r"projects\[0\].title is missing"):
         rb.render(path, paper="a4")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: MSYS path forms")
+def test_a_cli_path_in_msys_form_is_the_same_file_as_its_drive_form(tmp_path):
+    path = tmp_path / "role.yaml"
+    msys = f"/{path.drive[0].lower()}{path.as_posix()[len(path.drive) :]}"
+    assert rb._path(msys).resolve() == rb._path(str(path)).resolve() == path.resolve()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: MSYS path forms")
+def test_msys_form_env_paths_resolve_to_the_drive_path(tmp_path, monkeypatch):
+    msys = lambda p: f"/{p.drive[0].lower()}{p.as_posix()[len(p.drive) :]}"  # noqa: E731
+    exe = tmp_path / "lualatex.exe"
+    monkeypatch.setenv("OHMYJOB_LUALATEX", msys(exe))
+    monkeypatch.setenv("OHMYJOB_DATA", msys(tmp_path))
+    assert Path(rb._lualatex()) == exe
+    assert Path(rb._latex_env()["TEXMFVAR"]) == tmp_path / "texmf-var"

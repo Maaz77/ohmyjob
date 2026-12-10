@@ -470,17 +470,17 @@ def render(resume_yaml, *, paper=None, photo: str = "") -> str:
 
 
 def _lualatex():
-    exe = os.environ.get("OHMYJOB_LUALATEX") or shutil.which("lualatex")
+    exe = W.native_path(os.environ.get("OHMYJOB_LUALATEX")) or shutil.which("lualatex")
     if not exe:
         raise BuildError("lualatex not found (run /ohmyjob:setup)")
-    return exe
+    return str(exe)
 
 
 def _latex_env() -> dict:
     """The environment of a lualatex run. With $OHMYJOB_DATA set, the font and format caches (TEXMFVAR, TEXMFCACHE)
     live in $OHMYJOB_DATA/texmf-var, so nothing is written to the user's home."""
     env = dict(os.environ)
-    data = os.environ.get("OHMYJOB_DATA")
+    data = W.native_path(os.environ.get("OHMYJOB_DATA"))
     if data:
         cache = Path(data) / "texmf-var"
         cache.mkdir(parents=True, exist_ok=True)
@@ -565,7 +565,7 @@ def build(
         out_pdf.parent.mkdir(parents=True, exist_ok=True)
         tmp = out_pdf.with_name(out_pdf.name + ".tmp")
         shutil.copyfile(pdf, tmp)
-        os.replace(tmp, out_pdf)
+        W.replace_file(tmp, out_pdf)
         return "OK", pages, str(out_pdf)
     except (BuildError, W.WorkspaceError, jinja2.TemplateError) as exc:  # ConfigError is a WorkspaceError
         return "FAIL", None, str(exc)
@@ -726,15 +726,19 @@ def _record_built(built: list[tuple[str, Path]]) -> list[str]:
     return failures
 
 
+def _path(text: str) -> Path:
+    return Path(W.native_path(text))  # a /c/... argument from Git Bash
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ohmyjob resume")
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="build a PDF from a role yaml")
-    b.add_argument("yaml", type=Path)
-    b.add_argument("--out", type=Path, default=None, help="PDF path (default: the yaml path with .pdf)")
+    b.add_argument("yaml", type=_path)
+    b.add_argument("--out", type=_path, default=None, help="PDF path (default: the yaml path with .pdf)")
     a = sub.add_parser("build-all", help="build every *.yaml of a folder into a PDF next to it")
     a.add_argument("name", nargs="?", default=None, help="build only this yaml file name (default: every file)")
-    a.add_argument("--dir", type=Path, default=None, help="folder (default: Default_Resume_Files)")
+    a.add_argument("--dir", type=_path, default=None, help="folder (default: Default_Resume_Files)")
     j = sub.add_parser("build-jobs", help="build the resume of each named job folder and set its tracker row")
     j.add_argument("names", help='job folder names, comma separated: "Acme, Lumenfield"')
     m = sub.add_parser("master", help="draft the # Resume section of Profile.md from the resume files (no model)")

@@ -11,6 +11,9 @@ The project folder is the folder Claude was started in. Setup creates `ohmyjob/`
 
 Rule for every command below: a line of output that starts with `ohmyjob: ` or `FATAL` is an error. Show that line as it is, say what it asks for, and stop. Do not retry in a loop and do not work around it.
 
+## 0. Windows: Bash tool
+On Windows this skill runs through Claude Code's Bash tool, which needs Git for Windows. If the Bash tool is not available, say "Install Git for Windows (https://git-scm.com/download/win) and restart Claude Code", then stop. Everything below is the same on Windows; bootstrap picks the Windows installers by itself (uv through its PowerShell installer, TinyTeX as an unpacked archive; neither touches PATH).
+
 ## 1. Check the folder
 Look at the current working directory. If it looks like a home folder or a code repository and has no `ohmyjob/` folder, ask the user to confirm that this is the project folder for the job search; if not, tell them to create one (`mkdir -p /path/to/job-search && cd /path/to/job-search`, with a path of their own), install the plugin there and start Claude there, then stop.
 

@@ -308,7 +308,7 @@ def test_accept_refuses_when_the_field_changed_since_the_proposal(r):
     wrong_and_typed(r)
     [p] = r.propose({"field": DEAL, "new": "Night shifts and consulting.", "evidence": ["F1"]})
     edited = r.text().replace("on-call rotas, and", "on-call rotas and")
-    r.profile.write_text(edited)
+    r.profile.write_text(edited, newline="\n")
     assert "changed since P1 was proposed" in r.fatal("accept", p["id"])
     assert r.text() == edited
     assert not (r.root / ".ohmyjob" / "backup").exists()
@@ -385,7 +385,7 @@ def test_reject_does_not_drop_a_later_hand_edit_unless_forced(r):
     r.ok("accept", p["id"])
     r.ok("end")
     edited = r.text() + "\nA line the candidate added by hand.\n"
-    r.profile.write_text(edited)
+    r.profile.write_text(edited, newline="\n")
     assert "changed since retro wrote it" in r.fatal("reject")
     assert r.text() == edited
     r.ok("reject", "--force")

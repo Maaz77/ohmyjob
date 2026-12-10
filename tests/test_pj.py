@@ -22,6 +22,12 @@ from conftest import COORD, FAKE_RESUME_BUILD, MASTER, MATCH, OPS, QUILLON_KEY, 
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "scripts"
+# Path.resolve() accepts a NUL on Windows from Python 3.13: nothing crashes there, so the crash tests below do not apply.
+no_crash = pytest.mark.skipif(
+    sys.platform == "win32" and sys.version_info >= (3, 13),
+    reason="Path.resolve() accepts a NUL on Windows since Python 3.13",
+)
+NUL_PATH = f"{Path.cwd().anchor}a\x00b"  # absolute on every OS ("/a" is not on Windows), and it crashes resolve()
 
 
 BUILDER = "ohmyjob:resume-worker"
@@ -246,8 +252,10 @@ def test_non_prep_agent_runs_the_hooks_py_rules(pe, tmp_path):
         "null",
         "[" * 100_000,
         {"agent_type": MASTER, "tool_name": "Agent", "tool_input": {"subagent_type": [1]}},
-        {"agent_type": SCREEN, "tool_name": "Read", "tool_input": {"file_path": "/a\x00b"}},
-        {"agent_type": SCREEN, "tool_name": "Read", "cwd": "/a\x00b"},
+        pytest.param(
+            {"agent_type": SCREEN, "tool_name": "Read", "tool_input": {"file_path": NUL_PATH}}, marks=no_crash
+        ),
+        pytest.param({"agent_type": SCREEN, "tool_name": "Read", "cwd": NUL_PATH}, marks=no_crash),
     ],
 )
 def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
@@ -269,9 +277,10 @@ def test_a_guard_that_cannot_check_a_call_blocks_it(pe, stdin):
     assert "blocked" in proc.stderr and "Traceback" not in proc.stderr
 
 
+@no_crash
 @pytest.mark.parametrize("command", ["handback", "capture"])
 def test_only_the_guard_turns_a_crash_into_a_block(pe, command):
-    proc = pe.hook(command, {"cwd": "/a\x00b", "agent_type": SCREEN})
+    proc = pe.hook(command, {"cwd": NUL_PATH, "agent_type": SCREEN})
     assert proc.returncode == 1 and "Traceback" in proc.stderr
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS / "pj_hooks.py"), command],
@@ -910,6 +919,7 @@ def test_the_stale_cutoff_counts_from_the_workers_start(pe):
     assert state["done"] is False and "outcome" not in state
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="creates a symlink")
 def test_paths_must_be_absolute_and_inside_the_job(pe):
     pe.folder("1001", "Acme", "Analyst", score="7", resume=OPS)
     pe.row("1001", "Acme", "Analyst", "Matched")
