@@ -18,7 +18,28 @@
     }
   },
   "permissions": {
-    "allow": ["Bash(ohmyjob *)"],
+    "allow": [
+      "Bash(ohmyjob *)",
+      "Read",
+      "Edit",
+      "Agent(ohmyjob:application-worker)",
+      "Agent(ohmyjob:screen-worker)",
+      "Agent(ohmyjob:resume-worker)",
+      "Skill(ohmyjob:apply-jobs-run)",
+      "Skill(ohmyjob:continue-applying-run)",
+      "ToolSearch",
+      "Monitor",
+      "TaskStop",
+      "mcp__claude-in-chrome__navigate",
+      "mcp__claude-in-chrome__read_page",
+      "mcp__claude-in-chrome__form_input",
+      "mcp__claude-in-chrome__computer",
+      "mcp__claude-in-chrome__browser_batch",
+      "mcp__claude-in-chrome__file_upload",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "mcp__claude-in-chrome__tabs_create_mcp",
+      "mcp__claude-in-chrome__tabs_close_mcp"
+    ],
     "deny": ["mcp__claude-in-chrome__javascript_tool"]
   }
 }
