@@ -14,6 +14,7 @@ from tracker import Tracker, TrackerError
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows defaults a pipe to the ANSI code page
     if len(sys.argv) > 1:
         print("ohmyjob: tracker takes no arguments")
         return 3

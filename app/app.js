@@ -30,7 +30,7 @@ let D = null, home = '', ROOT = '', WS = '', WIN = false;
 let plugin = null, py = '', cli = '';
 let rows = [], folders = new Map(), readAt = '';
 let runs = [], live = null, sel = null;
-let limits = {}, blocked = false;
+let limits = {}, blocked = false, clash = false, notifOk = true;
 let jf = 'All', jpage = 0, job = null, page = '';
 let cardsKey = '';
 
@@ -43,7 +43,6 @@ const spawnLines = (p, fn) => {
   p.stdout.on('data', c => { buf += c; let i; while ((i = buf.indexOf('\n')) >= 0) { fn(buf.slice(0, i)); buf = buf.slice(i + 1); } });
   return () => { if (buf) fn(buf); buf = ''; };
 };
-const openUrl = u => (D.shell.openExternal ? D.shell.openExternal(u) : Promise.resolve(window.open(u, '_blank'))).catch(e => toast(e.message));
 
 // ---------- where things are ----------
 // The plugin's install folder and version come from Claude Code's own record of the project-scope install.
@@ -58,7 +57,11 @@ const findPlugin = async () => {
   return { dir: norm(mine.installPath), version };
 };
 // setup writes OHMYJOB_PY='<venv python>' into the workspace's env.sh
-const findPython = async () => (/^OHMYJOB_PY='([^']*)'/m.exec(await readText(`${WS}/.ohmyjob/env.sh`)) || [])[1] || '';
+// bootstrap writes it as a POSIX path; on Windows /c/Users/x becomes C:/Users/x for a plain spawn
+const findPython = async () => {
+  const v = (/^OHMYJOB_PY='([^']*)'/m.exec(await readText(`${WS}/.ohmyjob/env.sh`)) || [])[1] || '';
+  return WIN ? v.replace(/^\/([A-Za-z])(?=\/|$)/, (_, d) => `${d.toUpperCase()}:`) : v;
+};
 
 // ---------- tracker ----------
 const loadTracker = async () => {
@@ -87,7 +90,7 @@ const notify = body => { if (!document.hasFocus()) D.notification?.show({ body }
 const ingest = (r, e) => {
   switch (e.type) {
     case 'hello':
-      if (e.protocol !== PROTOCOL) { r.versionClash = true; feed(r, 'error', 'This app and the plugin speak different versions. Run /ohmyjob:publish-app and click Allow again.'); send(r, { type: 'stop' }); }
+      if (e.protocol !== PROTOCOL) { clash = true; feed(r, 'error', 'This app and the plugin speak different versions. Run /ohmyjob:publish-app and click Allow again.'); send(r, { type: 'stop' }); }
       break;
     case 'you': feed(r, 'you', e.text); break;
     case 'say': feed(r, 'say', e.text); break;
@@ -120,7 +123,7 @@ const startRun = (command, args = '') => {
     paint();
   });
   const f2 = spawnLines({ stdout: p.stderr, }, l => { feed(r, 'detail', l); });
-  p.on('error', e => { feed(r, 'error', e.message); });
+  p.on('error', e => { feed(r, 'error', e.message); Object.assign(r, { status: 'failed', ended: Date.now(), proc: null, cards: [] }); live = null; paint(); });
   p.on('close', code => {
     f1(); f2();
     if (r.status === 'running') r.status = code === 0 ? 'done' : 'failed';
@@ -154,16 +157,17 @@ const renderSide = () => {
 };
 const setIf = (el, html) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } };
 const renderBanners = () => {
-  const stale = APP_VERSION !== (plugin?.version || '');
+  const stale = clash || (plugin && APP_VERSION !== plugin.version);
   setIf($('#banners'), [
     stale ? `<div class="banner"><span>${esc(REPUBLISH_TEXT)}</span></div>` : '',
-    blocked ? `<div class="banner"><span>${esc(BLOCKED_TEXT)}</span><button data-url="${esc(DISCLAIMER)}">Read the disclaimer section</button></div>` : '',
+    blocked ? `<div class="banner"><span>${esc(BLOCKED_TEXT)}</span><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a></div>` : '',
+    !notifOk ? '<div class="banner"><span>Allow notifications to hear when a run needs you.</span><button data-notif="1">Allow notifications</button></div>' : '',
     !plugin ? '<div class="banner"><span>The ohmyjob plugin is not installed in ~/JobSearch. Run the first-install prompt from the README.</span></div>' : '',
     plugin && !py ? '<div class="banner"><span>ohmyjob is not set up in this folder yet. Run /ohmyjob:setup in Claude Code (guided setup in the app comes with a later version).</span></div>' : '',
   ].join(''));
 };
 const renderLimits = () => setIf($('#limits'), Object.values(limits).map(l => {
-  let u = Number(l.utilization);
+  let u = l.utilization == null ? null : Number(l.utilization);
   if (!Number.isFinite(u)) u = null; else if (u <= 1) u *= 100;
   const at = l.resets_at ? new Date(l.resets_at < 1e12 ? l.resets_at * 1000 : l.resets_at) : null;
   const label = String(l.window || 'limit').replace(/_/g, ' ');
@@ -177,7 +181,7 @@ const renderOverview = () => {
   const ready = plugin && py;
   setIf($('#line'), STATIONS.map(([status, name, cmd, note]) => {
     const k = c[status] || 0;
-    return `<div class="st ${YOU.has(status) ? 'you ' : ''}${k ? 'has' : 'zero'}"><span class="c">${k}</span><span class="o"></span><button class="nm" data-st="${esc(status)}">${esc(name)}</button><small>${esc(note)}</small>${cmd ? `<button class="go" data-run="${cmd}" ${ready && !live ? '' : 'disabled'}>${esc(cmd)}</button>` : ''}</div>`;
+    return `<div class="st ${YOU.has(status) ? 'you ' : ''}${k ? 'has' : 'zero'}"><span class="c">${k}</span><span class="o"></span><button class="nm" data-st="${esc(status)}">${esc(name)}</button><small>${esc(note)}</small>${cmd ? `<button class="go" data-run="${cmd}" ${ready && !live && !clash ? '' : 'disabled'}>${esc(cmd)}</button>` : ''}</div>`;
   }).join(''));
   setIf($('#o-live'), live
     ? `<h2>Running now</h2><p><b>${esc(live.title)}</b> <span class="chip running">running</span></p><p class="sub">${esc(live.feed.filter(f => f.k !== 'detail').at(-1)?.text || '')}</p><button data-open="${live.id}">Open</button>`
@@ -223,7 +227,7 @@ const renderPanel = async () => {
   const dir = folders.get(job._key);
   let files = [];
   if (dir) { try { files = (await D.fs.readdir(dir)).filter(e => e.isFile).map(e => e.name); } catch { /* folder gone */ } }
-  p.innerHTML = `<button data-close="1">Close</button><h2>${esc(job.Company)}</h2><p class="sub">${esc(job['Job Title'])}</p><dl class="kv"><dt>Status</dt><dd>${esc(job.Status)}</dd><dt>Location</dt><dd>${esc(job.Location)}</dd><dt>Score</dt><dd>${esc(job['Match Score'])}</dd><dt>Source</dt><dd>${esc(job.Source)}</dd><dt>Found</dt><dd>${esc(String(job['Date Found'] || '').slice(0, 10))}</dd></dl>${job.Notes ? `<h2>Notes</h2><pre class="notes">${esc(job.Notes)}</pre>` : ''}<h2>Files</h2>${dir ? `<div class="btns"><button data-open-path="${esc(dir)}">Open the folder</button>${files.map(f => `<button data-open-path="${esc(`${dir}/${f}`)}">${esc(f)}</button>`).join('')}</div>` : '<p class="sub">No folder for this job.</p>'}${/^https?:\/\//.test(job['Job URL']) ? `<p><button data-url="${esc(job['Job URL'])}">Open the posting</button></p>` : ''}`;
+  p.innerHTML = `<button data-close="1">Close</button><h2>${esc(job.Company)}</h2><p class="sub">${esc(job['Job Title'])}</p><dl class="kv"><dt>Status</dt><dd>${esc(job.Status)}</dd><dt>Location</dt><dd>${esc(job.Location)}</dd><dt>Score</dt><dd>${esc(job['Match Score'])}</dd><dt>Source</dt><dd>${esc(job.Source)}</dd><dt>Found</dt><dd>${esc(String(job['Date Found'] || '').slice(0, 10))}</dd></dl>${job.Notes ? `<h2>Notes</h2><pre class="notes">${esc(job.Notes)}</pre>` : ''}<h2>Files</h2>${dir ? `<div class="btns"><button data-open-path="${esc(dir)}">Open the folder</button>${files.map(f => `<button data-open-path="${esc(`${dir}/${f}`)}">${esc(f)}</button>`).join('')}</div>` : '<p class="sub">No folder for this job.</p>'}${/^https?:\/\//.test(job['Job URL']) ? `<p><a class="btn" href="${esc(job['Job URL'])}" target="_blank" rel="noopener">Open the posting</a></p>` : ''}`;
 };
 
 // ---------- events ----------
@@ -238,6 +242,7 @@ document.addEventListener('click', e => {
   else if (d.close) { job = null; renderPanel(); }
   else if (d.open) { sel = runs.find(r => String(r.id) === d.open) || sel; cardsKey = ''; location.hash = 'activity'; paint(); }
   else if (d.stop) stopRun(sel);
+  else if (d.notif) { D.permissions.request(['notifications']).then(x => { notifOk = x.notifications === 'granted'; paint(); }).catch(() => {}); }
   else if (d.reply) { send(sel, { type: 'reply', id: d.reply, allow: d.allow === '1' }); }
   else if (d.answer) {
     const card = b.closest('[data-card]'), r = sel, c = r.cards.find(x => x.id === d.answer);
@@ -248,7 +253,7 @@ document.addEventListener('click', e => {
       answers[c.questions[i].question] = other || picked.join(', ');
     });
     send(r, { type: 'answer', id: d.answer, answers });
-  } else if (d.url) openUrl(d.url);
+  }
   else if (d.openPath) D.shell.openPath(d.openPath).catch(err => toast(err.message));
 });
 $('#j-q').addEventListener('input', () => { jpage = 0; renderJobs(); });
@@ -288,7 +293,11 @@ const start = async () => {
   }
   D.window.setOptions({ titleBarStyle: 'hiddenInset', width: 1200, height: 860, minWidth: 720, minHeight: 560 }).catch(() => {});
   const s = await D.permissions.state('full-access').catch(() => 'unavailable');
-  if (s === 'granted') { start(); return; }
+  if (s === 'granted') {
+    notifOk = (await D.permissions.state('notifications').catch(() => 'granted')) === 'granted';
+    start();
+    return;
+  }
   if (s === 'prompt') {
     gate('ohmyjob needs full access to start your commands and read the tracker in your JobSearch folder.', 'Allow access', async () => {
       const r = await D.permissions.request(['full-access', 'notifications']).catch(() => ({}));
