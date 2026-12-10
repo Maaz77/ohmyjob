@@ -255,7 +255,7 @@ const renderPanel = async () => {
 // ---------- guided setup ----------
 // Steps in order: 0 plan-use card, 1 folder, 2 host and Git, 3 sign-in, 4 one-time installs, 5 candidate details.
 // Each step is checked only once the one before it passes; Chrome comes after, and gates the two apply commands.
-const FIRST_INSTALL = () => `In ${ROOT}: ${WIN ? 'install Git for Windows (winget install Git.Git) and Claude Code (irm https://claude.ai/install.ps1 | iex)' : 'install Claude Code (curl -fsSL https://claude.ai/install.sh | bash)'}. Then run: ${cli} plugin marketplace add Maaz77/ohmyjob and ${cli} plugin install ohmyjob@ohmyjob --scope project`;
+const FIRST_INSTALL = () => `${WIN ? 'If Git for Windows is not installed, install it (winget install Git.Git). ' : ''}If ${cli} does not exist, install Claude Code (${WIN ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'}). Then in ${ROOT} run: ${cli} plugin marketplace add Maaz77/ohmyjob and ${cli} plugin install ohmyjob@ohmyjob --scope project`;
 const exec = (cmd, args, { stdin, ...opts } = {}) => new Promise(res => {
   let out = '', p;
   try { p = D.childProcess.spawn(cmd, args, { cwd: ROOT, ...opts }); } catch (e) { res({ code: -1, out: e.message }); return; }

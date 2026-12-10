@@ -31,7 +31,7 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 
 Windows stays experimental until one full pass of this list. A tester on a real PC does the ten macOS items above, plus:
 
-- [ ] W1. The silent Git for Windows install, with one UAC prompt.
+- [ ] W1. The Git for Windows install, only when Git is missing, with one UAC prompt. Claude Code's installer asks for none.
 - [ ] W2. Git Bash found in `C:\Program Files\Git`.
 - [ ] W3. `claude.exe` used as the CLI path.
 - [ ] W4. Stop ends the process tree cleanly.
