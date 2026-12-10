@@ -45,16 +45,14 @@ Every round has four stages. You start each one with a command and check the res
 macOS or Linux:
 
 ```
-In ~/JobSearch: install Claude Code (curl -fsSL https://claude.ai/install.sh | bash). Then run: ~/.local/bin/claude plugin marketplace add Maaz77/ohmyjob and ~/.local/bin/claude plugin install ohmyjob@ohmyjob --scope project
+If ~/.local/bin/claude does not exist, install Claude Code (curl -fsSL https://claude.ai/install.sh | bash). Then in ~/JobSearch run: ~/.local/bin/claude plugin marketplace add Maaz77/ohmyjob and ~/.local/bin/claude plugin install ohmyjob@ohmyjob --scope project
 ```
 
 Windows 11 (experimental):
 
 ```
-In %USERPROFILE%\JobSearch: install Git for Windows (winget install Git.Git) and Claude Code (irm https://claude.ai/install.ps1 | iex). Then run: %USERPROFILE%\.local\bin\claude.exe plugin marketplace add Maaz77/ohmyjob and %USERPROFILE%\.local\bin\claude.exe plugin install ohmyjob@ohmyjob --scope project
+If Git for Windows is not installed, install it (winget install Git.Git). If %USERPROFILE%\.local\bin\claude.exe does not exist, install Claude Code (irm https://claude.ai/install.ps1 | iex). Then in %USERPROFILE%\JobSearch run: %USERPROFILE%\.local\bin\claude.exe plugin marketplace add Maaz77/ohmyjob and %USERPROFILE%\.local\bin\claude.exe plugin install ohmyjob@ohmyjob --scope project
 ```
-
-The prompt calls `claude` by its full path because a session that is already open does not see the new install until you restart. On Windows the install asks for one UAC prompt.
 
 3. Open a **new** session in the same folder, so the plugin loads, and run `/ohmyjob:publish-app`. Click **Install**, then **Allow**. The app's Setup page takes it from there.
 

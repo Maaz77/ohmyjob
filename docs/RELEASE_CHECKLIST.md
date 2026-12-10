@@ -26,12 +26,13 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 - [ ] 8. The plan-limits strip.
 - [ ] 9. The republish card after a version bump.
 - [ ] 10. **Never-submit.** Run apply-jobs on one real job until the guard blocks (`exit 2`) under the app-started host. This is the most important item: no probe has yet shown a guard block from a plugin hook under the app-started host.
+- [ ] 11. The first-install prompt pasted again where `~/.local/bin/claude` already exists: no installer runs. On Windows with Git for Windows already installed: no UAC prompt either.
 
 ## Windows (experimental)
 
-Windows stays experimental until one full pass of this list. A tester on a real PC does the ten macOS items above, plus:
+Windows stays experimental until one full pass of this list. A tester on a real PC does the eleven macOS items above, plus:
 
-- [ ] W1. The silent Git for Windows install, with one UAC prompt.
+- [ ] W1. The Git for Windows install, only when Git is missing, with one UAC prompt. Claude Code's installer asks for none.
 - [ ] W2. Git Bash found in `C:\Program Files\Git`.
 - [ ] W3. `claude.exe` used as the CLI path.
 - [ ] W4. Stop ends the process tree cleanly.
