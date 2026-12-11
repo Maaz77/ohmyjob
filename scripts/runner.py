@@ -180,21 +180,39 @@ def to_events(msg):
 
 
 class RunState:
-    """Background workers outlive a ResultMessage: the run is over at a result that leaves no task pending."""
+    """A result ends the run when no background task is pending and no finished task still owes its follow-up turn.
+
+    A background command that completes or fails makes the CLI start one more turn to report it. If it finished
+    inside the turn that this result closes, the result belongs to that turn and the owed one is still to come, so
+    the run goes on. If it finished while the session was idle, the next result already is the owed turn's. A task
+    ended with TaskStop (killed/stopped) starts no follow-up turn, so it owes nothing."""
 
     def __init__(self):
-        self.pending = set()
+        self.pending = {}  # task id -> task_type
+        self.in_turn = True
+        self.owed = False
 
     def feed(self, msg):
         """True when this message ends the run."""
         cls, data = msg.get("class"), msg.get("data") or {}
         if cls == "TaskStartedMessage":
-            self.pending.add(data.get("task_id"))
-        elif cls == "TaskNotificationMessage" and data.get("status") in TERMINAL_TASK_STATUSES:
-            self.pending.discard(data.get("task_id"))
-        elif cls == "TaskUpdatedMessage" and (data.get("patch") or {}).get("status") in TERMINAL_TASK_STATUSES:
-            self.pending.discard(data.get("task_id"))
-        return cls == "ResultMessage" and not self.pending
+            self.pending[data.get("task_id")] = data.get("task_type")
+        elif cls == "AssistantMessage" and msg.get("parent_tool_use_id") is None:
+            self.in_turn = True
+        elif cls in ("TaskNotificationMessage", "TaskUpdatedMessage"):
+            status = data.get("status") if cls == "TaskNotificationMessage" else (data.get("patch") or {}).get("status")
+            if status in TERMINAL_TASK_STATUSES and data.get("task_id") in self.pending:  # pops once for the pair
+                # only a background command is known to queue a notification turn; owing one that never comes hangs
+                kind = self.pending.pop(data["task_id"])
+                if kind == "local_bash" and status in ("completed", "failed") and self.in_turn:
+                    # ponytail: one flag, not a count: two commands ending in one turn owe one turn between them.
+                    # find-jobs runs one background command at a time; a count would hang if a turn never came
+                    self.owed = True
+        elif cls == "ResultMessage":
+            ends = not self.pending and not self.owed
+            self.owed = self.in_turn = False
+            return ends
+        return False
 
 
 def emit(event):

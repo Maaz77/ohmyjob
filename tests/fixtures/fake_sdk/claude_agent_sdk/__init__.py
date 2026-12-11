@@ -5,7 +5,7 @@ file named by $FAKE_SDK_LOG: the client options, queries, can_use_tool outcomes,
 
 Scenario: {"commands": [...] | "commands_by_client": [[...], ...], "steps": [...]}. Steps:
   {"init": [plugin names]}  {"assistant": [blocks], "parent": id, "error": ..}  {"user": [texts], "parent": id}
-  {"result": {...}}  {"task": "started"|"completed"|.., "id": ..}  {"hook": event, "output": ..}  {"limit": {...}}
+  {"result": {...}}  {"task": "started"|"completed"|.., "id": .., "via": "updated", "task_type": ..}  {"hook": event, "output": ..}  {"limit": {...}}
   {"system": subtype}  {"permission": {"tool": .., "input": .., "agent_id": ..}}  {"raise": text}  {"hang": true}
 A block is {"text": ..} or {"tool": name, "input": ..}.
 """
@@ -71,6 +71,10 @@ class TaskNotificationMessage(SystemMessage):
     pass
 
 
+class TaskUpdatedMessage(SystemMessage):
+    pass
+
+
 class HookEventMessage(SystemMessage):
     pass
 
@@ -121,7 +125,7 @@ def scenario():
 
 
 CLIENTS = []  # every client the runner made, in order
-STEP_KEYS = ("parent", "id", "output", "error")  # a step's own kind is its one other key
+STEP_KEYS = ("parent", "id", "output", "error", "via", "task_type")  # a step's own kind is its one other key
 
 
 class ClaudeSDKClient:
@@ -164,8 +168,11 @@ class ClaudeSDKClient:
                 yield ResultMessage(**v)
             elif kind == "task":
                 data = {"task_id": step["id"], "description": "d", "subagent_type": "w", "status": v}
+                data["task_type"] = step.get("task_type", "local_bash")
                 if v == "started":
                     yield TaskStartedMessage("task_started", data)
+                elif step.get("via") == "updated":
+                    yield TaskUpdatedMessage("task_updated", {"task_id": step["id"], "patch": {"status": v}})
                 else:
                     yield TaskNotificationMessage("task_notification", data)
             elif kind == "hook":
