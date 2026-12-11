@@ -125,13 +125,15 @@ Two rules for this folder:
 
 ### 2. Draft your master resume
 
+In the app, click **Draft master resume** on the Setup page (step 5). Or in a Code-tab session:
+
 ```
 /ohmyjob:master-resume
 ```
 
 This fills in the `# Resume` section of `Profile.md` for you. A script — no model — merges every resume yaml in `Default_Resume_Files/` into one draft: the same job, degree or award appearing in several files becomes one entry, and bullets and skills are pooled. Every PDF that has no yaml is turned into plain text, and Claude adds the facts from that text to the draft. Your old `Profile.md` is backed up to `.ohmyjob/backup/Profile-<timestamp>.md` before anything is written, and if the section already holds your own text you are asked before it is replaced.
 
-It is a merge, not an edit, so **read the draft and revise it by hand** in the next step: remove what is not true, fix what reads badly, add what none of your resumes mentioned, put in the numbers. Everything stage 2 writes on your behalf comes out of this section.
+It is a merge, not an edit, so **read the draft and revise it by hand** in the next step: remove what is not true, fix what reads badly, add what none of your resumes mentioned, put in the numbers. Everything stage 2 writes on your behalf comes out of this section. You can edit `Profile.md` and your resume yamls in the app's **Files** page.
 
 ### 3. `Profile.md`
 

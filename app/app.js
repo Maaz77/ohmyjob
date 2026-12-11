@@ -23,7 +23,7 @@ const STATIONS = [ // [status, name, command that moves its jobs on, what it doe
   ['Submitted', 'Submitted', null, ''],
 ];
 const YOU = new Set(['Needs Attention', 'Pending Review']);
-const COMMANDS = ['find-jobs', 'prep-jobs', 'apply-jobs', 'continue-applying', 'reconcile'];
+const COMMANDS = ['find-jobs', 'prep-jobs', 'apply-jobs', 'continue-applying', 'reconcile', 'master-resume'];
 const NEEDS_CHROME = ['apply-jobs', 'continue-applying'];
 const MIN_CLI = [2, 1, 306]; // the runner needs it
 const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
@@ -45,6 +45,7 @@ let rows = [], folders = new Map(), readAt = '';
 let runs = [], live = null, sel = null;
 let limits = {}, blocked = false, clash = false, notifOk = true;
 let jf = 'All', jpage = 0, job = null, page = '';
+let fileItems = [], editFile = '', editErr = '';
 let cardsKey = '';
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 4200); };
@@ -132,7 +133,7 @@ const ingest = (r, e) => {
 const startRun = (command, args = '') => {
   const check = command === 'check-chrome'; // the Setup page's Check Chrome: a tiny session, not a command
   if (!check && !COMMANDS.includes(command)) return;
-  const why = check ? (S.base ? '' : 'Finish the setup first.') : lockReason(command);
+  const why = check ? (S.core ? '' : 'Finish the install steps first.') : lockReason(command);
   if (why) { toast(why); return; }
   if (live) { toast(`${live.title} is still running. Stop it first.`); return; }
   const r = { id: Date.now(), cmd: command, title: check ? 'Check Chrome' : command, started: Date.now(), status: 'running', feed: [], tasks: new Map(), cards: [], report: '', proc: null };
@@ -152,6 +153,7 @@ const startRun = (command, args = '') => {
     live = null;
     notify(`${r.title}: ${r.status}`);
     if (check) afterChromeCheck(r);
+    else if (r.cmd === 'master-resume') refreshSetup();
     else if (r.status !== 'stopped') loadTracker(); else paint();
   });
   if (!check) location.hash = 'activity';
@@ -171,6 +173,7 @@ const paint = () => {
   if (page === 'activity') renderActivity();
   if (page === 'jobs') renderJobs();
   if (page === 'setup') renderSetup();
+  if (page === 'files') renderFileList();
 };
 const renderSide = () => {
   const n = needsYou();
@@ -347,11 +350,11 @@ const refreshSetup = async () => {
   await step(checkAuth);
   await step(checkBoot);
   await step(checkDetails);
-  S.steps = steps; S.base = open; S.loaded = true;
+  S.steps = steps; S.base = open; S.core = !!steps[4]?.ok; S.loaded = true;
   S.chromeOk = S.base && !!S.chrome && S.chrome === S.extVersion;
   if (py) await loadTracker(); else paint();
 };
-const lockReason = cmd => !S.loaded ? 'Checking the setup.' : !S.base ? 'Finish the setup first.' : NEEDS_CHROME.includes(cmd) && !S.chromeOk ? 'Run Check Chrome on the Setup page first.' : '';
+const lockReason = cmd => !S.loaded ? 'Checking the setup.' : cmd === 'master-resume' ? (S.core ? '' : 'Finish the install steps first.') : !S.base ? 'Finish the setup first.' : NEEDS_CHROME.includes(cmd) && !S.chromeOk ? 'Run Check Chrome on the Setup page first.' : '';
 
 const runBoot = async (flags = []) => { // flags last for this one run: each install has its own consent card
   S.busy = 'Installing. The first run downloads packages and can take several minutes.'; S.msg = ''; renderSetup();
@@ -434,13 +437,13 @@ const copyBtn = text => `<button data-copy="${esc(text)}">Copy</button>`;
 const installCard = (msg, old) => `<p class="bad">${esc(msg)}</p>${old ? '' : `<p>Repeat the first install in a Code-tab session in ${esc(ROOT)}. Paste this:</p><pre>${esc(FIRST_INSTALL())}</pre>`}<div class="btns">${old ? '' : copyBtn(FIRST_INSTALL())}<button data-act="recheck">Check again</button></div>`;
 const tick = (k, text) => `<label class="row"><input type="checkbox" data-tick="${k}" ${S.ticks[k] ? 'checked' : ''}><span>${esc(text)}</span></label>`;
 const chromeCard = () => {
-  const ext = S.dataDir ? `${S.dataDir}/chrome-extension`.replace(/\//g, WIN ? '\\' : '/') : '';
+  const ext = S.core && S.dataDir ? `${S.dataDir}/chrome-extension`.replace(/\//g, WIN ? '\\' : '/') : '';
   return `${tick('cic', 'Claude in Chrome is installed from the Chrome Web Store and signed in with the same Claude account as above. Chrome was restarted once after it was first enabled.')}
 <p><b>The ohmyjob helper extension.</b> In Chrome open the extensions page, switch on Developer mode, click Load unpacked and paste this folder. Chrome then shows a notice about developer-mode extensions: that is expected.${WIN ? '' : ' The picker hides folders that start with a dot: press Cmd+Shift+G and paste the path.'}</p>
-<pre>${esc(ext)}</pre><div class="btns">${copyBtn(ext)}<button data-act="extpage">Open the Chrome extensions page</button></div>
+${ext ? `<pre>${esc(ext)}</pre><div class="btns">${copyBtn(ext)}<button data-act="extpage">Open the Chrome extensions page</button></div>` : `<p class="sub">The helper folder path appears after the install step passes.</p><div class="btns"><button data-act="extpage">Open the Chrome extensions page</button></div>`}
 ${tick('sites', 'In the Claude extension\'s settings, per-site access is allowed for the job boards and company sites I will use.')}
 ${tick('signins', 'I am signed in to the job boards I use and to Google in this Chrome profile.')}
-<div class="btns"><button class="go" data-act="chrome" ${live ? 'disabled' : ''}>Check Chrome</button></div>${S.chromeMsg ? `<p class="bad">${esc(S.chromeMsg)}</p>` : ''}`;
+<div class="btns"><button class="go" data-act="chrome" ${!S.core || live ? 'disabled' : ''}>Check Chrome</button></div>${!S.core ? '<p class="sub">Available after the install step passes.</p>' : ''}${S.chromeMsg ? `<p class="bad">${esc(S.chromeMsg)}</p>` : ''}`;
 };
 const stepCard = (n, title, st, body) => {
   const ok = st?.ok, locked = st?.locked;
@@ -464,11 +467,45 @@ const renderSetup = () => {
       : `<p>Sign in with your Claude Pro or Max plan. This opens Claude Code's own sign-in in your browser; the app never sees your credentials.</p>${busy ? `${busy}${cancelBtn}` : '<div class="btns"><button class="go" data-act="login">Sign in</button><button data-act="recheck">Retry</button></div>'}`),
     stepCard(4, 'One-time installs', boot, `${S.msg ? `<p class="bad">${esc(S.msg)}</p>` : ''}${busy || (S.ask === 'uv' ? askUv : S.ask === 'tex' ? askTex : consent)}`),
     stepCard(5, 'Your details', details, `<p>${details.resumes ? `${details.resumes} resume PDF found.` : 'Put at least one resume PDF (not a Template) in your resumes folder.'} <button data-open-path="${esc(`${WS}/Default_Resume_Files`)}">Open folder</button></p>
-<p>Master resume: in Claude, open a Code-tab session in ${esc(ROOT)} and run /ohmyjob:master-resume. It drafts the Resume section of Profile.md; then fill in the rest of Profile.md and delete its first line. <button data-open-path="${esc(`${WS}/Profile.md`)}">Open Profile.md</button></p>
+<p>Master resume: drafts the Resume section of Profile.md from your resume files; then fill in the rest and delete its first line.</p><div class="btns"><button class="go" data-run="master-resume" ${!S.core || live ? 'disabled' : ''}>Draft master resume</button><a class="btn" href="#files">Edit Profile.md</a></div>
 ${details.profileMsg ? `<p class="bad">${esc(details.profileMsg)}</p>` : '<p class="sub">Profile.md is filled in.</p>'}
 ${settingsForm()}${details.settingsMsg && !S.formErr ? `<p class="sub">${esc(details.settingsMsg)}</p>` : ''}`),
-    stepCard(6, 'Chrome (needed to apply)', S.base ? { ok: S.chromeOk } : { locked: true }, chromeCard()),
+    stepCard(6, 'Chrome (needed to apply)', { ok: S.chromeOk }, chromeCard()),
   ].join(''));
+};
+
+// ---------- files ----------
+const refreshFileList = async () => {
+  const files = [{ name: 'Profile.md', path: `${WS}/Profile.md`, kind: 'profile' }];
+  try {
+    const yamls = (await ls(`${WS}/Default_Resume_Files`)).filter(e => e.isFile && /\.yaml$/i.test(e.name) && !/^Template/i.test(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+    for (const y of yamls) files.push({ name: y.name, path: `${WS}/Default_Resume_Files/${y.name}`, kind: 'resume' });
+  } catch { /* folder may not exist yet */ }
+  fileItems = files;
+};
+const openFile = async path => {
+  editFile = path; editErr = '';
+  $('#f-text').value = await readText(path);
+  $('#f-text').hidden = false; $('#f-btns').hidden = false;
+  renderFileList();
+};
+const saveFile = async () => {
+  const text = $('#f-text').value;
+  if (editFile.endsWith('.yaml')) {
+    if (!py) { editErr = 'Save for resume yamls is available after the install step passes.'; renderFileList(); return; }
+    const r = await exec(py, ['-c', 'import sys,yaml\ntry: yaml.safe_load(sys.stdin.read()); print("ok")\nexcept Exception as e: print(f"ohmyjob: {e}"); sys.exit(3)'], { stdin: text });
+    editErr = r.out.trim().startsWith('ok') ? '' : (r.out.trim().split('\n').pop() || 'Could not parse the yaml.');
+    if (editErr) { renderFileList(); return; }
+  }
+  await writeText(editFile, text);
+  editErr = ''; toast('Saved.');
+  await refreshFileList();
+  refreshSetup();
+};
+const renderFileList = () => {
+  setIf($('#f-list'), fileItems.map(f => `<button data-fsel="${esc(f.path)}" ${editFile === f.path ? 'aria-current="true"' : ''}>${esc(f.name)}</button>`).join('') || '<p class="empty">No files found.</p>');
+  setIf($('#f-err'), editErr ? `<p class="bad">${esc(editErr)}</p>` : '');
+  setIf($('#f-head'), editFile ? `<h2>${esc(editFile.split('/').pop())}</h2>` : '');
 };
 
 // ---------- events ----------
@@ -495,6 +532,8 @@ document.addEventListener('click', e => {
     });
     send(r, { type: 'answer', id: d.answer, answers });
   }
+  else if (d.fsel) openFile(d.fsel);
+  else if (b.id === 'f-save') saveFile();
   else if (d.act) doAct(d.act);
   else if (d.copy) navigator.clipboard.writeText(d.copy).then(() => toast('Copied.')).catch(() => toast('Could not copy.'));
   else if (d.openPath) D.shell.openPath(d.openPath).catch(err => toast(err.message));
@@ -507,7 +546,8 @@ $('#j-q').addEventListener('input', () => { jpage = 0; renderJobs(); });
 $('#j-prev').onclick = () => { jpage--; renderJobs(); };
 $('#j-next').onclick = () => { jpage++; renderJobs(); };
 const route = () => {
-  page = ['overview', 'activity', 'jobs', 'setup'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+  page = ['overview', 'activity', 'jobs', 'setup', 'files'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+  if (page === 'files' && !fileItems.length) refreshFileList().then(() => { if (!editFile && fileItems.length) openFile(fileItems[0].path); });
   $$('.page').forEach(p => p.classList.toggle('on', p.id === `pg-${page}`));
   $$('a.nav').forEach(a => a.setAttribute('aria-current', a.dataset.go === page ? 'page' : 'false'));
   paint();

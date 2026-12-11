@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ohmyjob</title>
-<meta name="claude:search" content="A desktop control room for the ohmyjob job-search pipeline. It draws the pipeline as a transit line whose stations count the jobs at each stage, starts find-jobs, prep-jobs, apply-jobs, continue-applying and reconcile in the background, follows each run live and asks you its questions. Other pages list the job tracker with each job's notes and files. White ground, ultramarine line, hot pink for what needs you.">
+<meta name="claude:search" content="A desktop control room for the ohmyjob job-search pipeline. It draws the pipeline as a transit line whose stations count the jobs at each stage, starts find-jobs, prep-jobs, apply-jobs, continue-applying, reconcile and master-resume in the background, follows each run live and asks you its questions. Other pages list the job tracker with each job's notes and files and an in-app editor for Profile.md and resume yamls. White ground, ultramarine line, hot pink for what needs you.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications"]}</script>
 <style>
 /* VOICE work tool: calm, exact, dense
@@ -142,6 +142,7 @@ tbody tr:hover td{background:var(--panel)}
     <a class="nav" href="#overview" data-go="overview">Overview<span class="n" id="n-you"></span></a>
     <a class="nav" href="#activity" data-go="activity">Activity<span class="n" id="n-live"></span></a>
     <a class="nav" href="#jobs" data-go="jobs">Jobs</a>
+    <a class="nav" href="#files" data-go="files">Files</a>
     <a class="nav" href="#setup" data-go="setup">Setup</a>
   </aside>
   <main>
@@ -168,6 +169,19 @@ tbody tr:hover td{background:var(--panel)}
       <div class="chips" id="j-chips"></div>
       <div class="tbl"><table><thead><tr><th>Status</th><th>Company</th><th>Job title</th><th>Location</th><th>Score</th><th>Found</th></tr></thead><tbody id="j-rows"></tbody></table></div>
       <div class="pager"><span id="j-cnt"></span><button id="j-prev">Previous</button><button id="j-next">Next</button></div>
+    </section>
+    <section class="page" id="pg-files">
+      <h1>Files</h1>
+      <p class="sub">Edit Profile.md and your resume yamls.</p>
+      <div class="aw">
+        <nav class="rl" id="f-list" aria-label="Files"></nav>
+        <div class="ad">
+          <div id="f-head"></div>
+          <textarea id="f-text" spellcheck="false" rows="24" style="width:100%;font-family:var(--mono);font-size:13px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical;tab-size:2" hidden></textarea>
+          <div id="f-err"></div>
+          <div class="btns" id="f-btns" style="margin-top:10px" hidden><button class="go" id="f-save">Save</button></div>
+        </div>
+      </div>
     </section>
     <section class="page" id="pg-setup">
       <h1>Setup</h1>
