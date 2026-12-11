@@ -379,7 +379,14 @@ def test_the_contract():
         "question", "approval", "resolved", "blocked", "result",
     }  # fmt: skip
     assert runner.INPUTS == {"reply", "answer", "stop"}
-    assert set(runner.COMMANDS) == {"find-jobs", "prep-jobs", "apply-jobs", "continue-applying", "reconcile"}
+    assert set(runner.COMMANDS) == {
+        "find-jobs",
+        "prep-jobs",
+        "apply-jobs",
+        "continue-applying",
+        "reconcile",
+        "master-resume",
+    }
 
 
 def frontmatter(path):

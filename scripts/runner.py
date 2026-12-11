@@ -35,7 +35,7 @@ _READ_PREFIX = re.compile(r"^ *\d+(?:\t|→)")  # "     1<tab>text" or "1<arrow>
 # refusal is seen. Generic auth or billing errors stay plain `error` events.
 BLOCKED_TEXT = re.compile(r"third[- ]party|not (?:allowed|permitted)[^.]*(?:plan|subscription)", re.I)
 
-# The five commands the app starts in v1 -> the extra CLI flags each needs. apply-jobs and continue-applying drive
+# The commands the app starts -> the extra CLI flags each needs. apply-jobs and continue-applying drive
 # the candidate's Chrome through Claude in Chrome.
 COMMANDS = {
     "find-jobs": {},
@@ -43,6 +43,7 @@ COMMANDS = {
     "apply-jobs": {"chrome": None},
     "continue-applying": {"chrome": None},
     "reconcile": {},
+    "master-resume": {},
 }
 # The app's Check Chrome run: not a command, a tiny session that lists the tabs (the helper extension tags its tab
 # "[AA on <version>]"). It needs Chrome, and no ohmyjob command, so the command gate does not apply to it.

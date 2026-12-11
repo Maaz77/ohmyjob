@@ -102,6 +102,25 @@ def test_an_existing_claude_that_fails_the_check_is_not_sent_to_the_first_instal
     assert "const installCard = (msg, old) =>" in APP
 
 
+def test_master_resume_is_a_runner_command_gated_on_core_steps():
+    assert "master-resume" in runner.COMMANDS and runner.COMMANDS["master-resume"] == {}
+    assert "'master-resume'" in APP
+    assert 'data-run="master-resume"' in APP
+    assert "cmd === 'master-resume'" in APP
+
+
+def test_files_page_exists():
+    assert 'id="pg-files"' in (REPO / "app" / "index.html").read_text(encoding="utf-8")
+    assert "'files'" in APP
+    assert "renderFileList" in APP
+
+
+def test_chrome_step_is_never_locked():
+    assert "{ ok: S.chromeOk }" in APP
+    step6_call = APP.split("stepCard(6")[1].split(");")[0]
+    assert "{ locked: true }" not in step6_call
+
+
 def test_the_git_bash_message_names_where_the_app_looks():
     line = next(x for x in APP.splitlines() if "(Git Bash) was not found" in x)
     for folder in (r"C:\\Program Files\\Git", r"C:\\Program Files (x86)\\Git", r"%LOCALAPPDATA%\\Programs\\Git"):
