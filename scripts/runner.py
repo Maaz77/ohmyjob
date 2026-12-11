@@ -50,6 +50,8 @@ COMMANDS = {
 CHECKS = {"check-chrome": {"chrome": None}}
 # The helper extension tags a tab "[AA on <version>]" only once a tab in its group loads a marker page; a blank
 # createIfEmpty tab stays untagged (issue #152). So send the tab to the public robots.txt marker before listing again.
+# The exact #aa-popups-as-tabs hash is required: the helper's isMarker (chrome-extension/background.js) matches on it.
+# navigate acts on the active tab, so this assumes createIfEmpty leaves the created tab focused (verified by hand in #152).
 CHROME_CHECK_PROMPT = (
     "Call the tool tabs_context_mcp with createIfEmpty set to true. Then call navigate to send that tab to "
     "https://www.linkedin.com/robots.txt#aa-popups-as-tabs . Then call tabs_context_mcp a second time with no "
