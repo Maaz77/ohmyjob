@@ -374,7 +374,7 @@ const runBoot = async (flags = []) => { // flags last for this one run: each ins
 const afterChromeCheck = async r => {
   const m = /\[AA on ([0-9][\w.+-]*)\]/.exec(r.feed.filter(f => f.k === 'say').map(f => f.text).join('\n'));
   if (r.status !== 'done') S.chromeMsg = 'The check did not finish. Open Activity to see why. Chrome must be open with Claude in Chrome signed in.';
-  else if (!m) S.chromeMsg = 'No tab carries the helper extension tag [AA on <version>]. Load the helper extension, open a normal tab and check again.';
+  else if (!m) S.chromeMsg = 'No tab carries the helper extension tag [AA on <version>]. Check that the ohmyjob helper extension is loaded and enabled in chrome://extensions, and that Claude in Chrome may open linkedin.com, then check again.';
   else if (m[1] !== S.extVersion) S.chromeMsg = `Chrome runs helper version ${m[1]}, the plugin has ${S.extVersion}. Open chrome://extensions, click Reload on the ohmyjob helper, then check again.`;
   else { S.chrome = m[1]; S.chromeMsg = ''; saveState(); }
   await refreshSetup();
