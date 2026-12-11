@@ -348,6 +348,8 @@ def test_check_chrome_is_a_tiny_chrome_session_that_needs_no_ohmyjob_command(sta
     p = start([PLUGIN, {"assistant": [{"text": "[AA on 1.17.0] Jobs"}]}, RESULT], commands=[], command="check-chrome")
     events, code = p.all()
     assert events[1] == {"type": "you", "text": runner.CHROME_CHECK_PROMPT}
+    # the probe must send the tab to the marker page, or the helper never tags it (issue #152)
+    assert "https://www.linkedin.com/robots.txt#aa-popups-as-tabs" in runner.CHROME_CHECK_PROMPT
     assert {"type": "say", "text": "[AA on 1.17.0] Jobs"} in events and code == 0
     assert p.log()[0]["options"]["extra_args"] == {"chrome": None}
 

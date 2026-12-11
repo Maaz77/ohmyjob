@@ -18,7 +18,7 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 
 - [ ] 1. The first-install prompt from the [README](../README.md), pasted into a Code-tab session.
 - [ ] 2. `/ohmyjob:publish-app` in a new session, then Install and Allow.
-- [ ] 3. Every guided-setup step: the plan-use card, the refusal of a Desktop path, the API-key card, the bootstrap consent cards, the four detail cards and Check Chrome.
+- [ ] 3. Every guided-setup step: the plan-use card, the refusal of a Desktop path, the API-key card, the bootstrap consent cards, the four detail cards and Check Chrome (which opens the `robots.txt#aa-popups-as-tabs` marker page so the helper tags the tab; test it in a fresh Chrome with no earlier apply run).
 - [ ] 4. The gate unlocks the commands in order.
 - [ ] 5. The five v1 commands: find-jobs, prep-jobs, apply-jobs, continue-applying, reconcile.
 - [ ] 6. A question card, an approve/deny card, and a worker's call being denied.
