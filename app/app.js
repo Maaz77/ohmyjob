@@ -485,7 +485,7 @@ const refreshFileList = async () => {
 };
 const openFile = async path => {
   editFile = path; editErr = '';
-  $('#f-text').value = await readText(path);
+  try { $('#f-text').value = await readText(path); } catch { $('#f-text').value = ''; editErr = 'Could not read the file. It may not exist yet.'; }
   $('#f-text').hidden = false; $('#f-btns').hidden = false;
   renderFileList();
 };

@@ -117,7 +117,8 @@ def test_files_page_exists():
 
 def test_chrome_step_is_never_locked():
     assert "{ ok: S.chromeOk }" in APP
-    assert "{ locked: true }" not in APP.split("stepCard(6")[1].split(")")[0]
+    step6_call = APP.split("stepCard(6")[1].split(");")[0]
+    assert "{ locked: true }" not in step6_call
 
 
 def test_the_git_bash_message_names_where_the_app_looks():
