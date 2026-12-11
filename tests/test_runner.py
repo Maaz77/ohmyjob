@@ -117,7 +117,7 @@ def test_a_normal_run_streams_events_and_ends_at_the_result(start):
             PLUGIN,
             {"assistant": [{"text": "Hello"}, {"tool": "Bash", "input": {"command": "ls"}}]},
             {"assistant": [{"text": "x" * 500}], "parent": "toolu_1"},
-            {"task": "started", "id": "t1", "task_type": "local_agent"},
+            {"task": "started", "id": "t1", "task_type": "local_agent"},  # not local_bash: ends at the result
             {"task": "completed", "id": "t1", "task_type": "local_agent"},
             {"hook": "Stop", "output": hook_out},
             {"user": ["ok\nFATAL: no profile\nmore"]},
@@ -169,12 +169,13 @@ def test_a_result_with_a_worker_pending_does_not_end_the_run(start):
     assert types(events) == ["hello", "you", "task", "cost", "task", "say", "cost", "result"]
 
 
-def test_a_worker_that_fails_mid_turn_owes_a_follow_up_turn(start):
+@pytest.mark.parametrize("status", ("completed", "failed"))
+def test_a_worker_that_ends_mid_turn_owes_a_follow_up_turn(start, status):
     p = start(
         [
             PLUGIN,
             {"task": "started", "id": "w1"},
-            {"task": "failed", "id": "w1"},
+            {"task": status, "id": "w1"},
             {"result": {"total_cost_usd": 0.1}},
             {"assistant": [{"text": "report"}]},
             {"result": {"total_cost_usd": 0.3}},

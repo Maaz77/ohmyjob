@@ -205,6 +205,8 @@ class RunState:
                 # only a background command is known to queue a notification turn; owing one that never comes hangs
                 kind = self.pending.pop(data["task_id"])
                 if kind == "local_bash" and status in ("completed", "failed") and self.in_turn:
+                    # ponytail: one flag, not a count: two commands ending in one turn owe one turn between them.
+                    # find-jobs runs one background command at a time; a count would hang if a turn never came
                     self.owed = True
         elif cls == "ResultMessage":
             ends = not self.pending and not self.owed
