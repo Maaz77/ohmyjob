@@ -21,6 +21,7 @@
 --red:light-dark(#b42318,#ff8d84);--red2:light-dark(#fdecea,#3a1715)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+.banner,.next,.q,.w,.toast{overflow-wrap:anywhere}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif;overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -28,12 +29,13 @@ button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8p
 button:hover:not(:disabled),.btn:hover,select:hover:not(:disabled),summary:hover{background:var(--panel)}
 button:active:not(:disabled),.btn:active,select:active:not(:disabled),summary:active{background:var(--blue2)}
 button:disabled,input:disabled,select:disabled{opacity:.45;cursor:not-allowed}
-button.go{background:var(--blue);border-color:var(--blue);color:var(--on);font-weight:600}
-button.go:hover:not(:disabled){background:color-mix(in srgb,var(--blue) 85%,var(--ink))}
-button.go:active:not(:disabled){background:color-mix(in srgb,var(--blue) 70%,var(--ink))}
+button.go,.btn.go{background:var(--blue);border-color:var(--blue);color:var(--on);font-weight:600}
+button.go:hover:not(:disabled),.btn.go:hover{background:color-mix(in srgb,var(--blue) 85%,var(--ink))}
+button.go:active:not(:disabled),.btn.go:active{background:color-mix(in srgb,var(--blue) 70%,var(--ink))}
 button.warn{border-color:var(--red);color:var(--red)}
 button.warn:hover:not(:disabled),button.warn:active:not(:disabled){background:var(--red2)}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+h1[tabindex],h2[tabindex]{outline:none} /* focus parks there after a redraw; not a control */
 input,select,textarea{border:1px solid var(--edge);border-radius:8px;background:var(--bg);padding:0 8px}
 input,select{height:32px}
 input:hover:not(:disabled),textarea:hover{border-color:var(--ink)}
@@ -153,6 +155,7 @@ details{margin-top:12px}
 .q label input{margin-top:2px}
 .q label small{color:var(--mute);display:block;font-size:12px}
 .q input[type=text]{width:100%}
+.q input{border-color:var(--mute)} /* 3:1 against the blue and amber cards */
 
 /* lists and activity */
 .rl button{justify-content:flex-start;width:100%;padding:8px 4px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left}
@@ -231,6 +234,7 @@ tr:focus-visible{outline-offset:-2px}
 span.c{display:contents}
 .c button[aria-pressed=true]{background:var(--blue2);border-color:var(--blue);color:var(--blue)}
 .c input[type=text]{flex:0 1 176px}
+.c #s-city{flex-basis:240px}
 .c select{flex:0 1 200px}
 .c input[type=number]{width:96px}
 .c .sub{margin:0}
@@ -286,7 +290,7 @@ span.c{display:contents}
       <h1>Jobs</h1>
       <p class="sub" id="j-sub"></p>
       <div class="tabs" id="j-tabs" role="group" aria-label="Which jobs"></div>
-      <div class="tools"><input type="search" id="j-q" placeholder="Search company, title, location" aria-label="Search jobs"><select id="j-status" aria-label="Status"></select><select id="j-sort" aria-label="Sort"><option value="new">Newest first</option><option value="score">Best score first</option></select></div>
+      <div class="tools"><input type="search" id="j-q" placeholder="Search jobs" aria-label="Search company, title, location"><select id="j-status" aria-label="Status"></select><select id="j-sort" aria-label="Sort"><option value="new">Newest first</option><option value="score">Best score first</option></select></div>
       <div class="tbl"><table><thead><tr><th>Job</th><th>Location</th><th>Score</th><th>Found</th><th>Status</th></tr></thead><tbody id="j-rows"></tbody></table></div>
       <div class="pager"><span id="j-cnt"></span><button id="j-prev">Previous</button><button id="j-next">Next</button></div>
     </section>

@@ -121,7 +121,7 @@ let edits = {}, typed = {}; // the search form's draft: only the keys the person
 let round = null; // Close this round while it is open: { choice: Map(key -> s|n|d), view, plan, err }
 let trackerErr = '', reading = null, queued = null, logOf = 0, logN = 0;
 let limits = {}, blocked = false, clash = false, notifOk = true;
-let jtab = 'In progress', jstatus = '', jpage = 0, job = null, page = '';
+let jtab = '', jstatus = '', jpage = 0, job = null, page = '';
 let fileItems = [], editFile = '', editErr = '';
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 4200); };
@@ -244,7 +244,7 @@ const startRun = async (command, args = '') => {
     if (check) afterChromeCheck(r); else finishRun(r);
   };
   p.on('error', e => { feed(r, 'error', e.message); end('failed'); });
-  p.on('close', code => { f1(); f2(); end(r.status !== 'running' ? r.status : code === 0 ? 'done' : 'failed'); });
+  p.on('close', code => { f1(); f2(); end(r.status !== 'running' ? r.status : r.stopping ? 'stopped' : code === 0 ? 'done' : 'failed'); });
   paint();
 };
 const stopRun = r => {
@@ -281,7 +281,7 @@ const applyRound = async () => {
   }
   if (!json.ok) { Object.assign(round, { view: 'confirm', plan: json, err: '' }); paint(); return; }
   const [s, d, k, gone, odd] = [json.submitted, json.dropped, json.kept, json.missing, json.unresolved].map(x => x.length);
-  const detail = [`${s} submitted`, `${d} dropped`, `${k} still open`, gone ? `${gone} deleted with no folder` : '', odd ? `${plural(odd, 'folder')} left unresolved` : ''].filter(Boolean).join(', ');
+  const detail = [d ? `${d} dropped` : '', k ? `${k} not sent yet` : '', gone ? `${gone} deleted with no folder` : '', odd ? `${plural(odd, 'folder')} left unresolved` : ''].filter(Boolean).join(', ');
   round = null;
   last = { id: Date.now(), cmd: 'reconcile', title: NAMES.reconcile, started: at, ended: Date.now(), status: 'done', feed: [], notes: json.warnings, result: { n: s + d, headline: `${s} submitted`, detail } };
   record(last);
@@ -289,13 +289,19 @@ const applyRound = async () => {
   await loadTracker();
   notify(`${NAMES.reconcile}: ${s} submitted`);
 };
+// reconcile.py writes for a terminal: no FATAL or option name, and the job by name
+const roundError = err => /plan changed since the dry run/i.test(err) ? 'Something changed since you looked, so nothing was written. This is the new list.'
+  : err.replace(/^FATAL: /, '').replace(/^--(submitted|dropped): /, '').replace(/job key (\d+)/g, (all, key) => {
+    const x = rows.find(r => String(r._key) === key);
+    return x ? `${x.Company}, ${x['Job Title']}` : all;
+  });
 const UNRESOLVED = { 'no-match': 'matches no job', 'ambiguous-row': 'two jobs have this number', 'shared-folder': 'two folders for one job' };
 const roundRow = x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(STATUS_NAMES[x.Status] || x.Status)}</small></span><span class="choose" role="radiogroup" aria-label="${esc(x.Company)}">${[['s', 'Submitted'], ['n', 'Not yet'], ['d', 'Dropped']].map(([v, text]) => `<label><input type="radio" name="rc-${esc(x._key)}" data-close-key="${esc(x._key)}" value="${v}" ${(round.choice.get(String(x._key)) || 'n') === v ? 'checked' : ''}>${text}</label>`).join('')}</span></div>`;
 const planList = (title, jobs, note = '', tone = '') => jobs.length ? `<h3 class="${tone}">${title}</h3>${note ? `<p class="${tone}">${note}</p>` : ''}<ul>${jobs.map(j => `<li>${esc(j.company)}, ${esc(j.title)}</li>`).join('')}</ul>` : '';
 const roundParts = () => {
   const back = '<button data-round="back">Back to the list</button>', cancel = '<button data-round="cancel">Cancel</button>';
   if (round.view === 'busy') return [stepHead('Close this round', 'One moment…', ''), '', ''];
-  if (round.view === 'error') return [stepHead('Close this round', 'It did not work', ''), `<p class="bad">${esc(round.err.replace(/^FATAL: /, ''))}</p>`, `<div class="btns">${back}${cancel}</div>`];
+  if (round.view === 'error') return [stepHead('Close this round', 'It did not work', ''), `<p class="bad">${esc(roundError(round.err))}</p>`, `<div class="btns">${back}${cancel}</div>`];
   if (round.view === 'pick') {
     const asked = rows.filter(x => x.Status === 'Pending Review' || x.Status === 'Needs Attention'), built = rows.filter(x => x.Status === 'Resume Built');
     return [
@@ -316,7 +322,7 @@ const roundParts = () => {
     ].join('');
   return [
     stepHead('Close this round', 'What will happen', ''),
-    `${round.err ? `<p class="bad">${esc(round.err.replace(/^FATAL: /, ''))}</p>` : ''}${body}${p.unresolved.length ? `<h3>These folders stay as they are</h3><ul>${p.unresolved.map(u => `<li>${esc(u.folder)}: ${esc(UNRESOLVED[u.reason] || u.reason)}</li>`).join('')}</ul>` : ''}${p.warnings.map(w => `<p class="bad">${esc(w)}</p>`).join('')}`,
+    `${round.err ? `<p class="bad">${esc(roundError(round.err))}</p>` : ''}${body}${p.unresolved.length ? `<h3>These folders stay as they are</h3><ul>${p.unresolved.map(u => `<li>${esc(u.folder)}: ${esc(UNRESOLVED[u.reason] || u.reason)}</li>`).join('')}</ul>` : ''}${p.warnings.map(w => `<p class="bad">${esc(w)}</p>`).join('')}`,
     `<div class="btns">${p.ok && (p.changes || (p.closes_round && extra)) ? `<button class="${p.dropped.length ? 'warn' : 'go'}" data-round="apply">${p.dropped.length ? `Close the round and delete ${plural(p.dropped.length, 'folder')}` : 'Close the round'}</button>` : ''}${back}${cancel}</div>`,
   ];
 };
@@ -331,18 +337,20 @@ const roundAct = name => {
 // ---------- results ----------
 const snap = () => new Map(rows.map(x => [String(x._key), { s: x.Status, n: x.Notes || '' }]));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const NOTHING = { n: 0, headline: 'Nothing changed', detail: '' };
 // what a run did, from the tracker: jobs compared by key, never by counts
 const results = r => {
   const was = x => r.before.get(String(x._key)), at = (list, s) => list.filter(x => x.Status === s).length;
   if (r.cmd === 'find-jobs') {
     const fresh = rows.filter(x => x.Status === 'Found' && !was(x)), by = {};
     for (const x of fresh) { const b = BOARDS[String(x.Source).toLowerCase()] || x.Source || 'other'; by[b] = (by[b] || 0) + 1; }
-    return { n: fresh.length, headline: plural(fresh.length, 'new job'), detail: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([b, n]) => `${n} ${b}`).join(', ') };
+    return { n: fresh.length, headline: fresh.length ? plural(fresh.length, 'new job') : 'No new jobs', detail: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([b, n]) => `${n} ${b}`).join(', ') };
   }
   if (r.cmd === 'prep-jobs') {
     const screened = rows.filter(x => was(x)?.s === 'Found' && x.Status !== 'Found');
     const ready = rows.filter(x => x.Status === 'Resume Built' && was(x)?.s !== 'Resume Built').length;
     const failed = rows.filter(x => x.Status === 'Resume Failed' && was(x)?.s !== 'Resume Failed').length;
+    if (!screened.length && !ready && !failed) return NOTHING;
     const unfit = at(screened, 'Skipped-LowFit'), gone = at(screened, 'Deleted');
     const detail = [screened.length ? `${screened.length} screened: ${screened.length - unfit - gone} matched, ${unfit} not a fit, ${gone} closed or duplicate` : '', failed ? `${plural(failed, 'resume')} failed` : ''].filter(Boolean).join(', ');
     return { n: ready, headline: `${plural(ready, 'resume')} ready`, detail };
@@ -350,6 +358,7 @@ const results = r => {
   const from = r.cmd === 'apply-jobs' ? 'Resume Built' : 'Needs Attention';
   // a job that is still blocked keeps its status: only its new note shows that the run handled it
   const done = rows.filter(x => was(x)?.s === from && (x.Status !== from || (x.Notes || '') !== was(x).n));
+  if (!done.length) return NOTHING;
   const ready = at(done, 'Pending Review');
   const parts = [[ready, 'ready to submit'], [at(done, 'Needs Attention'), 'need a fix'], [at(done, 'Deleted'), 'closed']].filter(p => p[0]).map(p => p.join(' '));
   return { n: ready, headline: `${ready} ready to submit`, detail: `${done.length} handled${parts.length ? `: ${parts.join(', ')}` : ''}` };
@@ -375,12 +384,23 @@ const finishRun = async r => {
 // ---------- painting ----------
 const needsYou = () => rows.filter(r => YOU.has(r.Status)).length + (live?.cards.length || 0);
 const paint = () => {
+  const had = document.activeElement !== document.body;
   renderBanners(); renderCards(); renderLimits(); renderSide();
   if (page === 'overview') renderOverview();
   if (page === 'activity') renderActivity();
   if (page === 'jobs') renderJobs();
   if (page === 'setup') renderSetup();
   if (page === 'files') renderFileList();
+  if (had) keepFocus();
+};
+// a redraw that took the focused control away parks the focus on the step card's heading, or the page's
+const keepFocus = () => {
+  const at = document.activeElement;
+  if (at && at !== document.body && at.getClientRects().length) return;
+  const head = (page === 'overview' && $('#o-card h2')) || $(`#pg-${page} h1`);
+  if (!head) return;
+  head.tabIndex = -1;
+  head.focus({ preventScroll: true });
 };
 const renderSide = () => {
   const n = needsYou();
@@ -459,7 +479,7 @@ const yourTurn = c => {
   return `${stepHead('Your turn, in Chrome', `${plural(ready + fix.length, 'application')} wait${ready + fix.length === 1 ? 's' : ''} for you`, '', 'amber')}
 ${ready ? `<p>${ready} ready to submit: in Chrome, open the tab group Pending Review, check each form, then press Submit.</p>` : ''}
 ${fix.length ? `<div class="list">${fix.slice(0, 5).map(x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(todo(x.Notes))}</small></span>${pill(['amber', 'Needs you'])}</div>`).join('')}</div>${fix.length > 5 ? `<p><button data-st="Needs Attention">All ${fix.length} in Jobs</button></p>` : ''}` : ''}
-<div class="btns">${stepButton('continue-applying', NAMES['continue-applying'], fix.length > 0)}${stepButton('reconcile', NAMES.reconcile, !fix.length)}${seeJobs(fix.length ? 'Needs Attention' : 'Pending Review')}${otherSteps()}</div>${chromeNote()}`;
+<div class="btns">${(fix.length ? ['continue-applying', 'reconcile'] : ['reconcile', 'continue-applying']).map((cmd, i) => stepButton(cmd, NAMES[cmd], !i)).join('')}${fix.length > 5 ? '' : seeJobs(fix.length ? 'Needs Attention' : 'Pending Review')}${otherSteps()}</div>${chromeNote()}`;
 };
 const fillStep = () => {
   const ready = rows.filter(x => x.Status === 'Resume Built').sort(byScore), n = ready.length;
@@ -520,7 +540,7 @@ const stepCardParts = () => {
     const i = S.steps.findIndex(s => !s.ok), d = S.steps[5] || {};
     const what = [i === 5 && !d.resumes ? 'Add a resume PDF.' : '', d.profileMsg, d.settingsMsg].filter(Boolean);
     return [stepHead('Setup', 'Finish the setup', `Missing: ${esc(SETUP_STEPS[i] || 'a setup step')}.`),
-      what.map(w => `<p class="sub">${esc(w)}</p>`).join(''), '<div class="btns"><a class="btn" href="#setup">Open Settings</a></div>'];
+      what.map(w => `<p class="sub">${esc(w)}</p>`).join(''), '<div class="btns"><a class="btn go" href="#setup">Open Settings</a></div>'];
   }
   if (round) return roundParts();
   if (!last) return ['', '', nextStep()];
@@ -535,7 +555,7 @@ const stepCardParts = () => {
 };
 const renderOverview = () => {
   const c = counts(), open = rows.filter(x => !CLOSED.has(x.Status)).length;
-  $('#o-title').textContent = !readAt ? (trackerErr ? 'Jobs not read' : 'Reading the tracker…') : `${plural(open, 'open job')}`;
+  $('#o-title').textContent = readAt ? plural(open, 'open job') : trackerErr ? 'Jobs not read' : S.loaded && !py ? 'No jobs yet' : 'Reading the tracker…';
   $('#o-sub').textContent = readAt ? `Tracker read at ${readAt}.` : '';
   setIf($('#line'), STATIONS.map(([status, name, tone]) => {
     const k = c[status] || 0;
@@ -604,12 +624,14 @@ const statusName = s => STATUS_NAMES[s] || s || 'No status';
 const statusPill = s => pill([TONES[s] || '', statusName(s)]);
 const renderJobs = () => {
   const q = $('#j-q').value.trim().toLowerCase();
+  // until a tab is picked, the first one that has jobs
+  const tab = jtab || Object.keys(TABS).find(t => rows.some(r => tabOf(r.Status) === t)) || 'In progress';
   $('#j-sub').textContent = readAt ? `${plural(rows.length, 'job')}, read at ${readAt}.` : '';
-  setIf($('#j-tabs'), Object.keys(TABS).map(t => `<button data-tab="${t}" aria-pressed="${t === jtab}">${t} <span>${rows.filter(r => tabOf(r.Status) === t).length}</span></button>`).join(''));
-  setIf($('#j-status'), `<option value="">All statuses</option>${TABS[jtab].map(s => `<option value="${s}">${esc(statusName(s))}</option>`).join('')}`);
+  setIf($('#j-tabs'), Object.keys(TABS).map(t => `<button data-tab="${t}" aria-pressed="${t === tab}">${t} <span>${rows.filter(r => tabOf(r.Status) === t).length}</span></button>`).join(''));
+  setIf($('#j-status'), `<option value="">All statuses</option>${TABS[tab].map(s => `<option value="${s}">${esc(statusName(s))}</option>`).join('')}`);
   $('#j-status').value = jstatus;
   const found = r => String(r['Date Found'] || '');
-  const list = rows.filter(r => tabOf(r.Status) === jtab && (!jstatus || r.Status === jstatus) && (!q || [r.Company, r['Job Title'], r.Location].join(' ').toLowerCase().includes(q)))
+  const list = rows.filter(r => tabOf(r.Status) === tab && (!jstatus || r.Status === jstatus) && (!q || [r.Company, r['Job Title'], r.Location].join(' ').toLowerCase().includes(q)))
     .sort($('#j-sort').value === 'score' ? byScore : (a, b) => found(b).localeCompare(found(a)));
   jpage = Math.max(0, Math.min(jpage, Math.ceil(list.length / PAGE) - 1));
   const shown = list.slice(jpage * PAGE, (jpage + 1) * PAGE);
@@ -808,6 +830,8 @@ Object.assign(act, {
     if (raw.trim()) { try { base = JSON.parse(raw); } catch (e) { S.formErr = `ohmyjob.json is not valid JSON, fix it first: ${e.message}`; return; } }
     else if ((await ls(WS)).some(e => e.name === 'ohmyjob.json')) { S.formErr = 'ohmyjob.json could not be read.'; return; }
     else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
+    // these boards need a country: the one the form shows from the location counts, though the file has none
+    if (list(val('sources')).some(b => ['indeed', 'glassdoor'].includes(low(b))) && !countryKey(val('country')) && where().country) edits.country = where().country;
     const sent = { ...edits }, next = { ...base, search: { ...base.search, ...sent } };
     delete next._template; // saving means the values are the candidate's
     const text = `${JSON.stringify(next, null, 2)}\n`, r = await exec(py, [`${plugin.dir}/scripts/settings_check.py`], { stdin: text });
@@ -826,7 +850,13 @@ Object.assign(act, {
 });
 const doAct = async name => {
   if (name === 'cancel') { exec.cur?.kill?.(); return; } // ends a sign-in that never returns
-  if (name === 'discard') { act.discard(); paint(); return; }
+  if (name === 'discard') {
+    const held = document.activeElement === $('#s-undo');
+    act.discard();
+    paint();
+    if (held) ($('#s-save').hidden ? $('#s-adv > summary') : $('#s-save')).focus({ preventScroll: true });
+    return;
+  }
   if (S.busy || !act[name]) return;
   try { await act[name](); } catch (e) { toast(e.message); }
   S.busy = '';
@@ -994,7 +1024,7 @@ document.addEventListener('click', e => {
   }
   else if (d.round) roundAct(d.round);
   else if (d.run) startRun(d.run, d.args || '');
-  else if (d.st !== undefined) { jtab = tabOf(d.st); jstatus = d.st; jpage = 0; location.hash = 'jobs'; }
+  else if (d.st !== undefined) { jtab = d.st ? tabOf(d.st) : ''; jstatus = d.st; jpage = 0; location.hash = 'jobs'; }
   else if (d.tab) { jtab = d.tab; jstatus = ''; jpage = 0; renderJobs(); }
   else if (d.fill) { fill.mode = d.fill; paint(); }
   else if (d.set) {
@@ -1003,7 +1033,12 @@ document.addEventListener('click', e => {
     else toggle(d.set, d.v);
     paint();
   }
-  else if (d.drop) { setVal(d.drop, list(val(d.drop)).filter((_, i) => i !== Number(d.i))); paint(); }
+  else if (d.drop) {
+    const next = document.activeElement === b && $(d.drop === 'languages' ? '#s-lang' : `#add-${d.drop}`);
+    setVal(d.drop, list(val(d.drop)).filter((_, i) => i !== Number(d.i)));
+    paint();
+    if (next) next.focus({ preventScroll: true });
+  }
   else if (d.k) { job = rows.find(r => String(r._key) === d.k) || null; renderPanel(); }
   else if (d.close) closePanel();
   else if (d.open) { sel = runs.find(r => String(r.id) === d.open) || sel; location.hash = 'activity'; paint(); }

@@ -33,7 +33,7 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 
 ## Windows (experimental)
 
-Windows stays experimental until one full pass of this list. A tester on a real PC does the eleven macOS items above, plus:
+Windows stays experimental until one full pass of this list. A tester on a real PC does the macOS items above, plus:
 
 - [ ] W1. The Git for Windows install, only when Git is missing, with one UAC prompt. Claude Code's installer asks for none.
 - [ ] W2. Git Bash found in `C:\Program Files\Git`.
