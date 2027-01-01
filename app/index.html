@@ -103,6 +103,10 @@ main{overflow:auto;position:relative}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:32px;align-items:start}
 
 /* cards of a run */
+#cards{display:grid;gap:8px}
+#cards:not(:empty){margin-top:16px}
+.q h2{margin:0}
+.q small.of{color:var(--mute);font-size:12px}
 .q{border-color:var(--blue);background:var(--blue2);display:grid;gap:12px}
 .q.ap{border-color:var(--amber);background:var(--amber2)}
 .q fieldset{border:0;padding:0;margin:0;display:grid;gap:4px}
@@ -124,7 +128,10 @@ main{overflow:auto;position:relative}
 .w.running{border-color:var(--blue)}
 .w.failed{border-color:var(--red)}
 .w small{color:var(--mute);display:block;font-size:12px}
-.report{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel)}
+.ahead{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ahead h2{margin:0}
+.ask{flex:1 1 100%}
+.ask p{margin:0 0 8px}
 .feed{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;max-height:440px;overflow:auto}
 .feed li{padding:4px 12px;border-top:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}
 .feed li:first-child{border-top:0}
@@ -187,7 +194,7 @@ tbody tr:hover td{background:var(--panel)}
     <div id="limits"></div>
   </aside>
   <main>
-    <div id="top"><div id="banners"></div></div>
+    <div id="top"><div id="banners"></div><div id="cards"></div></div>
     <section class="page" id="pg-overview">
       <h1 id="o-title">Reading the tracker…</h1>
       <p class="sub" id="o-sub"></p>
@@ -201,7 +208,7 @@ tbody tr:hover td{background:var(--panel)}
     <section class="page" id="pg-activity">
       <h1>Activity</h1>
       <p class="sub">Runs started in this window. A run stops if the window closes.</p>
-      <div class="aw"><nav class="rl" id="a-list" aria-label="Runs"></nav><div class="ad"><div id="a-head"></div><div id="a-cards"></div><div id="a-body"></div></div></div>
+      <div class="aw"><nav class="rl" id="a-list" aria-label="Runs"></nav><div class="ad"><div id="a-head"></div><div id="a-work"></div><ul class="feed" id="a-feed" aria-label="Log" tabindex="0" hidden></ul></div></div>
     </section>
     <section class="page" id="pg-jobs">
       <h1>Jobs</h1>

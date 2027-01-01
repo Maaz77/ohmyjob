@@ -31,6 +31,7 @@ const NAMES = { // what the person reads; ids, hashes and command names stay
   'check-chrome': 'Check Chrome',
 };
 const LIMITS = { five_hour: '5-hour limit', seven_day: 'Weekly limit' };
+const BOARDS = { linkedin: 'LinkedIn', freehire: 'freehire', indeed: 'Indeed', glassdoor: 'Glassdoor', google: 'Google', zip_recruiter: 'ZipRecruiter', hellowork: 'HelloWork', bayt: 'Bayt', naukri: 'Naukri', bdjobs: 'BDJobs' };
 const LIMIT_STATUS = { allowed_warning: 'Close to the limit', rejected: 'Limit reached' };
 const MIN_CLI = [2, 1, 306]; // the runner needs it
 const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
@@ -47,13 +48,13 @@ const PAGE = 100;
 
 let D = null, home = '', ROOT = '', WS = '', WIN = false;
 let plugin = null, py = '', cli = '', bash = '', installs = [];
-let S = { steps: [], loaded: false, busy: '', ask: '', msg: '', chromeMsg: '', ticks: {}, chrome: '', cfg: null };
+let S = { steps: [], loaded: false, busy: '', ask: '', msg: '', chromeMsg: '', ticks: {}, chrome: '', cfg: null, history: [] };
 let rows = [], folders = new Map(), readAt = '';
-let runs = [], live = null, sel = null;
+let runs = [], live = null, sel = null, starting = false;
+let trackerErr = '', reading = null, queued = null, logOf = 0, logN = 0;
 let limits = {}, blocked = false, clash = false, notifOk = true;
 let jf = 'All', jpage = 0, job = null, page = '';
 let fileItems = [], editFile = '', editErr = '';
-let cardsKey = '';
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 4200); };
 const clock = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -90,27 +91,32 @@ const readEnv = async () => {
 const findPython = async () => (await readEnv()).py;
 
 // ---------- tracker ----------
-const loadTracker = async () => {
-  if (!plugin || !py) { rows = []; paint(); return; }
-  const out = await new Promise(res => {
-    let text = '';
-    const p = D.childProcess.spawn(py, [`${plugin.dir}/scripts/tracker_json.py`], { cwd: WS });
-    p.stdout.on('data', c => { text += c; });
-    p.on('error', e => res(`ohmyjob: ${e.message}`));
-    p.on('close', () => res(text));
-  });
-  try { rows = JSON.parse(out); readAt = clock(Date.now()); } catch { toast(out.trim().split('\n').pop() || 'Could not read the tracker.'); rows = []; }
-  folders = new Map();
-  for (const dir of WORKSPACE_DIRS) {
-    let list = [];
-    try { list = await D.fs.readdir(`${WS}/${dir}`); } catch { /* the folder may not exist yet */ }
-    for (const e of list) if (!e.isFile) { const key = e.name.split('_')[0]; if (!folders.has(key)) folders.set(key, `${WS}/${dir}/${e.name}`); }
+const readTracker = async () => {
+  if (!plugin || !py) { paint(); return false; }
+  const r = await exec(py, [`${plugin.dir}/scripts/tracker_json.py`], { cwd: WS });
+  let next = null;
+  try { next = JSON.parse(r.stdout); } catch { /* an ohmyjob: line or a traceback */ }
+  if (!Array.isArray(next)) { // keep the last good rows: an unreadable tracker is not an empty one
+    trackerErr = (r.stdout.trim() || r.stderr.trim()).split('\n').pop().replace(/^ohmyjob: /, '') || `exit ${r.code}`;
+    paint();
+    return false;
   }
+  const found = new Map();
+  for (const dir of WORKSPACE_DIRS) {
+    for (const e of await ls(`${WS}/${dir}`)) if (!e.isFile) { const key = e.name.split('_')[0]; if (!found.has(key)) found.set(key, `${WS}/${dir}/${e.name}`); }
+  }
+  rows = next; folders = found; readAt = clock(Date.now()); trackerErr = '';
   paint();
+  return true;
+};
+// one read at a time; a call during a read gets a new one after it, never the older answer
+const loadTracker = () => {
+  if (reading) return (queued ||= reading.then(() => { queued = null; return loadTracker(); }));
+  return (reading = readTracker().finally(() => { reading = null; }));
 };
 
 // ---------- runs ----------
-const feed = (r, k, text) => { r.feed.push({ k, text: String(text).slice(0, 700), t: Date.now() }); if (r.feed.length > 500) r.feed.shift(); };
+const feed = (r, k, text) => { r.feed.push({ n: ++r.lines, k, text: String(text).slice(0, k === 'say' ? 8000 : 700) }); if (r.feed.length > 500) r.feed.shift(); };
 const send = (r, obj) => { if (r.proc) r.proc.stdin.write(`${JSON.stringify(obj)}\n`); };
 const notify = body => { if (!document.hasFocus()) D.notification?.show({ body }).catch(() => {}); };
 const ingest = (r, e) => {
@@ -126,24 +132,28 @@ const ingest = (r, e) => {
       r.tasks.set(e.id, { ...t, ...(e.state === 'started' ? { kind: e.kind || '', label: e.label || '', state: 'running' } : { state: e.state }) });
       break;
     }
-    case 'report': r.report = e.text; break;
     case 'error': feed(r, 'error', e.text); break;
     case 'limits': limits[e.window] = e; break;
-    case 'question': r.cards.push({ kind: 'question', id: e.id, questions: e.questions || [] }); notify(`${r.title} has a question for you`); if (r.cmd === 'check-chrome') location.hash = 'activity'; break;
-    case 'approval': r.cards.push({ kind: 'approval', id: e.id, tool: e.tool, input: e.input }); notify(`${r.title} needs your approval`); if (r.cmd === 'check-chrome') location.hash = 'activity'; break;
+    case 'question': r.cards.push({ kind: 'question', id: e.id, questions: e.questions || [] }); notify(`${r.title} has a question for you`); break;
+    case 'approval': r.cards.push({ kind: 'approval', id: e.id, tool: e.tool, input: e.input }); notify(`${r.title} needs your approval`); break;
     case 'resolved': r.cards = r.cards.filter(c => c.id !== e.id); break;
     case 'blocked': blocked = true; break;
     case 'result': r.status = e.stopped ? 'stopped' : e.ok ? 'done' : 'failed'; break;
-    default: break; // cost and the like: the app shows no dollar cost
+    default: break; // cost and the dollar report: the app shows no cost
   }
 };
-const startRun = (command, args = '') => {
+const startRun = async (command, args = '') => {
   const check = command === 'check-chrome'; // the Settings page's Check Chrome: a tiny session, not a command
   if (!check && !COMMANDS.includes(command)) return;
   const why = check ? (S.core ? '' : 'Finish the install steps first.') : lockReason(command);
   if (why) { toast(why); return; }
   if (live) { toast(`${live.title} is still running. Stop it first.`); return; }
-  const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], tasks: new Map(), cards: [], report: '', proc: null };
+  if (starting) return;
+  starting = true; paint();
+  // the tracker as it is before the run, for its results; null when it cannot be read: the result is then unknown, not 0
+  const before = !check && command !== 'master-resume' && await loadTracker() ? snap() : null;
+  starting = false;
+  const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], lines: 0, tasks: new Map(), cards: [], before, result: null, proc: null };
   const argv = [`${plugin.dir}/scripts/runner.py`, ROOT, command, '--cli-path', cli, ...(args ? [`--args=${args}`] : [])];
   const p = D.childProcess.spawn(py, argv, { cwd: ROOT });
   r.proc = p; live = sel = r; runs.unshift(r);
@@ -152,30 +162,71 @@ const startRun = (command, args = '') => {
     paint();
   });
   const f2 = spawnLines({ stdout: p.stderr, }, l => { feed(r, 'detail', l); });
-  p.on('error', e => { feed(r, 'error', e.message); Object.assign(r, { status: 'failed', ended: Date.now(), proc: null, cards: [] }); live = null; if (check) afterChromeCheck(r); else paint(); });
-  p.on('close', code => {
-    f1(); f2();
-    if (r.status === 'running') r.status = code === 0 ? 'done' : 'failed';
-    Object.assign(r, { ended: Date.now(), proc: null, cards: [] });
+  const end = status => {
+    if (r.ended) return;
+    Object.assign(r, { status, ended: Date.now(), proc: null, cards: [] });
     live = null;
-    notify(`${r.title}: ${r.status}`);
-    if (check) afterChromeCheck(r);
-    else if (r.cmd === 'master-resume') refreshSetup();
-    else if (r.status !== 'stopped') loadTracker(); else paint();
-  });
-  if (!check) location.hash = 'activity';
+    if (check) afterChromeCheck(r); else finishRun(r);
+  };
+  p.on('error', e => { feed(r, 'error', e.message); end('failed'); });
+  p.on('close', code => { f1(); f2(); end(r.status !== 'running' ? r.status : code === 0 ? 'done' : 'failed'); });
   paint();
 };
 const stopRun = r => {
   if (!r?.proc) return;
+  r.asking = false; r.stopping = true;
   send(r, { type: 'stop' });
   setTimeout(() => { if (r.proc) r.proc.kill?.(); }, 15000); // last resort; the runner stops through interrupt and disconnect
+  paint();
+};
+
+// ---------- results ----------
+const snap = () => new Map(rows.map(x => [String(x._key), { s: x.Status, n: x.Notes || '' }]));
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// what a run did, from the tracker: jobs compared by key, never by counts
+const results = r => {
+  const was = x => r.before.get(String(x._key)), at = (list, s) => list.filter(x => x.Status === s).length;
+  if (r.cmd === 'find-jobs') {
+    const fresh = rows.filter(x => x.Status === 'Found' && !was(x)), by = {};
+    for (const x of fresh) { const b = BOARDS[String(x.Source).toLowerCase()] || x.Source || 'other'; by[b] = (by[b] || 0) + 1; }
+    return { n: fresh.length, headline: plural(fresh.length, 'new job'), detail: Object.entries(by).map(([b, n]) => `${n} ${b}`).join(', ') };
+  }
+  if (r.cmd === 'prep-jobs') {
+    const screened = rows.filter(x => was(x)?.s === 'Found' && x.Status !== 'Found');
+    const ready = rows.filter(x => x.Status === 'Resume Built' && was(x)?.s !== 'Resume Built').length;
+    const failed = rows.filter(x => x.Status === 'Resume Failed' && was(x)?.s !== 'Resume Failed').length;
+    const unfit = at(screened, 'Skipped-LowFit'), gone = at(screened, 'Deleted');
+    const detail = [screened.length ? `${screened.length} screened: ${screened.length - unfit - gone} matched, ${unfit} not a fit, ${gone} closed or duplicate` : '', failed ? `${plural(failed, 'resume')} failed` : ''].filter(Boolean).join(', ');
+    return { n: ready, headline: `${plural(ready, 'resume')} ready`, detail };
+  }
+  const from = r.cmd === 'apply-jobs' ? 'Resume Built' : 'Needs Attention';
+  // a job that is still blocked keeps its status: only its new note shows that the run handled it
+  const done = rows.filter(x => was(x)?.s === from && (x.Status !== from || (x.Notes || '') !== was(x).n));
+  const ready = at(done, 'Pending Review');
+  const parts = [[ready, 'ready to submit'], [at(done, 'Needs Attention'), 'need a fix'], [at(done, 'Deleted'), 'closed']].filter(p => p[0]).map(p => p.join(' '));
+  return { n: ready, headline: `${ready} ready to submit`, detail: `${done.length} handled${parts.length ? `: ${parts.join(', ')}` : ''}` };
+};
+const record = r => {
+  S.history = [{ step: r.cmd, t: r.ended, ms: r.ended - r.started, outcome: r.status, headline: r.result.headline, detail: r.result.detail }, ...S.history].slice(0, 20);
+  saveState();
+};
+const finishRun = async r => {
+  paint();
+  if (r.cmd === 'master-resume') {
+    await refreshSetup();
+    r.result = { n: r.status === 'done' ? 1 : 0, headline: r.status === 'done' ? 'Draft finished' : 'No draft', detail: '' };
+  } else {
+    r.result = await loadTracker() && r.before ? results(r) : { n: 0, headline: 'Result not known', detail: 'The tracker could not be read.' };
+  }
+  record(r);
+  notify(`${r.title}: ${r.result.headline}`);
+  paint();
 };
 
 // ---------- painting ----------
-const needsYou = () => rows.filter(r => YOU.has(r.Status)).length + runs.reduce((n, r) => n + r.cards.length, 0);
+const needsYou = () => rows.filter(r => YOU.has(r.Status)).length + (live?.cards.length || 0);
 const paint = () => {
-  renderBanners(); renderLimits(); renderSide();
+  renderBanners(); renderCards(); renderLimits(); renderSide();
   if (page === 'overview') renderOverview();
   if (page === 'activity') renderActivity();
   if (page === 'jobs') renderJobs();
@@ -188,10 +239,23 @@ const renderSide = () => {
   $('#n-live').textContent = live ? '●' : '';
   D.app.dock.setBadge(n ? String(n) : '').catch(() => {});
 };
-const setIf = (el, html) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } };
+// innerHTML only when it changed, and what the person opened, scrolled or focused stays
+const sig = n => `${n.tagName}|${n.id}|${JSON.stringify(n.dataset)}|${n.type === 'checkbox' || n.type === 'radio' ? n.value : ''}`;
+const setIf = (el, html) => {
+  if (el._h === html) return;
+  const f = el.contains(document.activeElement) ? document.activeElement : null, caret = f && f.selectionStart != null ? [f.selectionStart, f.selectionEnd] : null;
+  const open = new Map($$('details[data-d]', el).map(d => [d.dataset.d, d.open]));
+  const scrolls = new Map($$('[data-sc]', el).map(x => [x.dataset.sc, x.scrollTop]));
+  el._h = html; el.innerHTML = html;
+  $$('details[data-d]', el).forEach(d => { if (open.has(d.dataset.d)) d.open = open.get(d.dataset.d); });
+  $$('[data-sc]', el).forEach(x => { x.scrollTop = scrolls.get(x.dataset.sc) || 0; });
+  const again = f && $$(f.tagName, el).find(n => sig(n) === sig(f));
+  if (again) { again.focus({ preventScroll: true }); if (caret) again.setSelectionRange(...caret); }
+};
 const renderBanners = () => {
   const stale = clash || (plugin && APP_VERSION !== plugin.version);
   setIf($('#banners'), [
+    trackerErr ? `<div class="banner bad-t" role="alert"><span>Could not read the tracker: ${esc(trackerErr.replace(/\.+$/, ''))}. ${readAt ? `The jobs shown are as read at ${readAt}.` : 'No job was read yet.'}</span><button data-retry="1">Try again</button></div>` : '',
     stale ? `<div class="banner"><span>${esc(REPUBLISH_TEXT)}</span></div>` : '',
     blocked ? `<div class="banner"><span>${esc(BLOCKED_TEXT)}</span><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a></div>` : '',
     !notifOk ? '<div class="banner"><span>Allow notifications to hear when a run needs you.</span><button data-notif="1">Allow notifications</button></div>' : '',
@@ -219,28 +283,45 @@ const renderOverview = () => {
   setIf($('#o-live'), live
     ? `<h2>Running now</h2><p><b>${esc(live.title)}</b> <span class="chip running">running</span></p><p class="sub">${esc(live.feed.filter(f => f.k !== 'detail').at(-1)?.text || '')}</p><button data-open="${live.id}">Open</button>`
     : '<h2>Nothing running</h2><p class="sub">Start a step from the line above.</p>');
-  setIf($('#o-runs'), runs.slice(0, 8).map(r => runLine(r)).join('') || '<p class="empty">No runs yet.</p>');
+  setIf($('#o-runs'), S.history.map(h => `<p><b>${esc(NAMES[h.step] || h.step)}</b> ${esc(h.headline)}</p>`).join('') || '<p class="empty">No runs yet.</p>');
 };
-const runLine = r => `<button data-open="${r.id}"><span class="chip ${r.status}">${esc(r.status)}</span><b>${esc(r.title)}</b><span class="wh">${clock(r.started)}</span></button>`;
-const cardHtml = c => {
+const cardHtml = (c, key) => {
   if (c.kind === 'approval') {
-    return `<div class="card q ap" data-card="${esc(c.id)}"><h2>Claude wants to use ${esc(c.tool)}</h2><pre>${esc(JSON.stringify(c.input, null, 2))}</pre><div class="btns"><button class="go" data-reply="${esc(c.id)}" data-allow="1">Approve</button><button class="warn" data-reply="${esc(c.id)}">Deny</button></div></div>`;
+    return `<div class="card q ap" data-card="${esc(key)}"><small class="of">${esc(live.title)}</small><h2>Claude wants to use ${esc(c.tool)}</h2><pre>${esc(JSON.stringify(c.input, null, 2))}</pre><div class="btns"><button class="go" data-reply="${esc(c.id)}" data-allow="1">Approve</button><button class="warn" data-reply="${esc(c.id)}">Deny</button></div></div>`;
   }
   const qs = c.questions.map((q, i) => {
     const kind = q.multiSelect ? 'checkbox' : 'radio';
-    return `<fieldset data-q="${i}"><legend>${esc(q.header ? `${q.header}: ` : '')}${esc(q.question)}</legend>${(q.options || []).map(o => `<label><input type="${kind}" name="q${i}" value="${esc(o.label)}"><span>${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ''}</span></label>`).join('')}<input type="text" placeholder="Other (type your own answer)" aria-label="Other"></fieldset>`;
+    return `<fieldset data-q="${i}"><legend>${esc(q.header ? `${q.header}: ` : '')}${esc(q.question)}</legend>${(q.options || []).map(o => `<label><input type="${kind}" name="q-${esc(key)}-${i}" value="${esc(o.label)}"><span>${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ''}</span></label>`).join('')}<input type="text" placeholder="Other (type your own answer)" aria-label="Other"></fieldset>`;
   }).join('');
-  return `<div class="card q" data-card="${esc(c.id)}"><h2>Claude asks</h2>${qs}<div class="btns"><button class="go" data-answer="${esc(c.id)}">Send</button><button data-answer="${esc(c.id)}" data-skip="1">Refuse to answer</button></div></div>`;
+  return `<div class="card q" data-card="${esc(key)}"><small class="of">${esc(live.title)}</small><h2>Claude asks</h2>${qs}<div class="btns"><button class="go" data-answer="${esc(c.id)}">Send</button><button data-answer="${esc(c.id)}" data-skip="1">Refuse to answer</button></div></div>`;
 };
+// one node per card of the live run: a new or resolved card leaves the text typed in the others alone
+const renderCards = () => {
+  const box = $('#cards'), want = new Map((live?.cards || []).map(c => [`${live.id}:${c.id}`, c]));
+  for (const node of [...box.children]) if (want.has(node.dataset.card)) want.delete(node.dataset.card); else node.remove();
+  for (const [key, c] of want) box.insertAdjacentHTML('beforeend', cardHtml(c, key));
+};
+const STATUS_WORDS = { running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
+const runChip = r => `<span class="chip ${esc(r.status)}">${STATUS_WORDS[r.status]}</span>`;
+const stopHtml = r => r.stopping ? '<button class="warn" disabled>Stopping…</button>'
+  : r.asking ? '<div class="ask"><p>Stop filling? The forms filled so far stay open in Chrome, but these jobs count as not filled and are filled again next time.</p><div class="btns"><button class="warn" data-stop="yes">Stop filling</button><button data-stop="no">Keep filling</button></div></div>'
+    : '<button class="warn" data-stop="ask">Stop</button>';
+const workersHtml = r => r.tasks.size ? `<div><h3>Workers</h3><div class="wk">${[...r.tasks.values()].map(t => `<div class="w ${esc(t.state)}"><b>${esc(t.kind || 'worker')}</b><small>${esc(t.label)}</small><small>${esc(t.state)}</small></div>`).join('')}</div></div>` : '';
 const renderActivity = () => {
-  setIf($('#a-list'), runs.map(r => `<button data-open="${r.id}" aria-current="${r === sel}"><span class="chip ${r.status}">${esc(r.status)}</span><b>${esc(r.title)}</b><span class="wh">${clock(r.started)}</span></button>`).join('') || '<p class="empty">No runs yet.</p>');
-  const r = sel;
-  if (!r) { setIf($('#a-head'), ''); setIf($('#a-cards'), ''); setIf($('#a-body'), ''); return; }
-  setIf($('#a-head'), `<h2>${esc(r.title)} <span class="chip ${r.status}">${esc(r.status)}</span> ${r.proc ? '<button class="warn" data-stop="1">Stop</button>' : ''}</h2>`);
-  const key = `${r.id}:${r.cards.map(c => c.id).join(',')}`; // cards re-render only when they change: typed text survives
-  if (key !== cardsKey) { cardsKey = key; $('#a-cards').innerHTML = r.cards.map(cardHtml).join(''); }
-  const tasks = [...r.tasks.values()];
-  setIf($('#a-body'), `${tasks.length ? `<div><h2>Workers</h2><div class="wk">${tasks.map(t => `<div class="w ${esc(t.state)}"><b>${esc(t.kind || 'worker')}</b><small>${esc(t.label)}</small><small>${esc(t.state)}</small></div>`).join('')}</div></div>` : ''}${r.report ? `<div class="report"><pre>${esc(r.report)}</pre></div>` : ''}<ul class="feed">${r.feed.map(f => `<li class="k-${esc(f.k)}">${esc(f.text)}</li>`).join('')}</ul>`);
+  setIf($('#a-list'), runs.map(r => `<button data-open="${r.id}" aria-current="${r === sel}">${runChip(r)}<b>${esc(r.title)}</b><span class="wh">${clock(r.started)}</span></button>`).join('') || '<p class="empty">No runs yet.</p>');
+  const r = sel, log = $('#a-feed');
+  setIf($('#a-head'), r ? `<div class="ahead"><h2>${esc(r.title)}</h2>${runChip(r)}${r.proc ? stopHtml(r) : ''}</div>` : '');
+  setIf($('#a-work'), r ? workersHtml(r) : '');
+  log.hidden = !r;
+  if (logOf !== (r?.id || 0)) { log.textContent = ''; logOf = r?.id || 0; logN = 0; }
+  // the log only appends: it keeps its scroll position, and follows the end only from the end
+  const fresh = r ? r.feed.filter(f => f.n > logN) : [];
+  if (!fresh.length) return;
+  const follow = !logN || log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+  for (const f of fresh) log.appendChild(Object.assign(document.createElement('li'), { className: `k-${f.k}`, textContent: f.text }));
+  while (log.childElementCount > r.feed.length) log.firstChild.remove();
+  logN = fresh.at(-1).n;
+  if (follow) log.scrollTop = log.scrollHeight;
 };
 const renderJobs = () => {
   const c = counts(), q = $('#j-q').value.trim().toLowerCase();
@@ -267,20 +348,21 @@ const renderPanel = async () => {
 // Steps in order: 0 plan-use card, 1 folder, 2 host and Git, 3 sign-in, 4 one-time installs, 5 candidate details.
 // Each step is checked only once the one before it passes; Chrome comes after, and gates the two apply commands.
 const FIRST_INSTALL = () => `${WIN ? 'If Git for Windows is not installed, install it (winget install Git.Git). ' : ''}If ${cli} does not exist, install Claude Code (${WIN ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'}). Then in ${ROOT} run: ${cli} plugin marketplace add Maaz77/ohmyjob and ${cli} plugin install ohmyjob@ohmyjob --scope project`;
-const exec = (cmd, args, { stdin, ...opts } = {}) => new Promise(res => {
-  let out = '', p;
-  try { p = D.childProcess.spawn(cmd, args, { cwd: ROOT, ...opts }); } catch (e) { res({ code: -1, out: e.message }); return; }
-  p.stdout.on('data', c => { out += c; });
-  p.stderr?.on('data', c => { out += c; });
-  exec.cur = p;
-  p.on('error', e => res({ code: -1, out: e.message }));
-  p.on('close', code => res({ code, out }));
+const exec = (cmd, args, { stdin, cancel, ...opts } = {}) => new Promise(res => {
+  let out = '', stdout = '', stderr = '', p;
+  const fail = e => res({ code: -1, out: e.message, stdout, stderr: e.message });
+  try { p = D.childProcess.spawn(cmd, args, { cwd: ROOT, ...opts }); } catch (e) { fail(e); return; }
+  p.stdout.on('data', c => { out += c; stdout += c; });
+  p.stderr?.on('data', c => { out += c; stderr += c; });
+  if (cancel) exec.cur = p; // what the Cancel button kills
+  p.on('error', fail);
+  p.on('close', code => res({ code, out, stdout, stderr }));
   if (stdin != null) { p.stdin.write(stdin); p.stdin.end(); }
 });
 const ls = async p => { try { return await D.fs.readdir(p); } catch { return []; } };
 const jsonAt = async p => { try { return JSON.parse(await readText(p)); } catch { return {}; } };
 const writeText = async (p, text) => { await D.fs.mkdir(p.slice(0, p.lastIndexOf('/')), { recursive: true }); await D.fs.writeFile(p, text, 'utf8'); };
-const saveState = () => writeText(`${WS}/.ohmyjob/app-state.json`, JSON.stringify({ chrome: S.chrome, ticks: S.ticks })).catch(e => toast(e.message));
+const saveState = () => writeText(`${WS}/.ohmyjob/app-state.json`, JSON.stringify({ chrome: S.chrome, ticks: S.ticks, history: S.history })).catch(e => toast(e.message));
 const older = (v, min) => { for (let i = 0; i < 3; i++) if (v[i] !== min[i]) return v[i] < min[i]; return false; };
 const sectionBody = (text, name) => {
   const lines = text.split(/\r?\n/), i = lines.findIndex(l => l.trim().toLowerCase() === `# ${name}`.toLowerCase());
@@ -400,7 +482,7 @@ const writeAck = async () => {
   await writeText(path, `${JSON.stringify({ ...base, plan_use_acknowledged: S.acked }, null, 2)}\n`);
 };
 Object.assign(act, {
-  async login() { S.busy = 'Finish the sign-in in your browser.'; renderSetup(); await exec(cli, ['auth', 'login', '--claudeai']); },
+  async login() { S.busy = 'Finish the sign-in in your browser.'; renderSetup(); await exec(cli, ['auth', 'login', '--claudeai'], { cancel: true }); },
   async recheck() { /* the refresh after every action is the check */ },
   boot() { S.ask = ''; return runBoot(); },
   uv() { S.ask = ''; return runBoot(['--install-uv']); },
@@ -526,12 +608,20 @@ document.addEventListener('click', e => {
   else if (d.f) { jf = d.f; jpage = 0; renderJobs(); }
   else if (d.k) { job = rows.find(r => String(r._key) === d.k) || null; renderPanel(); }
   else if (d.close) { job = null; renderPanel(); }
-  else if (d.open) { sel = runs.find(r => String(r.id) === d.open) || sel; cardsKey = ''; location.hash = 'activity'; paint(); }
-  else if (d.stop) stopRun(sel);
+  else if (d.open) { sel = runs.find(r => String(r.id) === d.open) || sel; location.hash = 'activity'; paint(); }
+  else if (d.retry) loadTracker();
+  else if (d.stop) { // acts on the live run, never on the one selected in Activity
+    if (!live) return;
+    if (d.stop === 'ask' && NEEDS_CHROME.includes(live.cmd)) live.asking = true;
+    else if (d.stop === 'no') live.asking = false;
+    else stopRun(live);
+    paint();
+  }
   else if (d.notif) { D.permissions.request(['notifications']).then(x => { notifOk = x.notifications === 'granted'; paint(); }).catch(() => {}); }
-  else if (d.reply) { send(sel, { type: 'reply', id: d.reply, allow: d.allow === '1' }); }
+  else if (d.reply) { send(live, { type: 'reply', id: d.reply, allow: d.allow === '1' }); }
   else if (d.answer) {
-    const card = b.closest('[data-card]'), r = sel, c = r.cards.find(x => x.id === d.answer);
+    const card = b.closest('[data-card]'), r = live, c = r?.cards.find(x => x.id === d.answer);
+    if (!c) return;
     if (d.skip) { send(r, { type: 'answer', id: d.answer, answers: null }); return; }
     const answers = {};
     $$('fieldset', card).forEach((fs, i) => {
@@ -572,7 +662,7 @@ const start = async () => {
   ROOT = `${home}/JobSearch`; WS = `${ROOT}/ohmyjob`;
   // The native installer's claude. On Windows an executable, never a .cmd or .bat (a plain spawn refuses those).
   cli = `${home}/.local/bin/claude${WIN ? '.exe' : ''}`;
-  Object.assign(S, { chrome: '', ticks: {} }, await jsonAt(`${WS}/.ohmyjob/app-state.json`));
+  Object.assign(S, { chrome: '', ticks: {}, history: [] }, await jsonAt(`${WS}/.ohmyjob/app-state.json`));
   route();
   await refreshSetup();
   if (!location.hash && !S.base) location.hash = 'setup';
