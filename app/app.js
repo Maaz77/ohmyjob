@@ -25,6 +25,13 @@ const STATIONS = [ // [status, name, command that moves its jobs on, what it doe
 const YOU = new Set(['Needs Attention', 'Pending Review']);
 const COMMANDS = ['find-jobs', 'prep-jobs', 'apply-jobs', 'continue-applying', 'reconcile', 'master-resume'];
 const NEEDS_CHROME = ['apply-jobs', 'continue-applying'];
+const NAMES = { // what the person reads; ids, hashes and command names stay
+  'find-jobs': 'Find jobs', 'prep-jobs': 'Screen and build resumes', 'apply-jobs': 'Fill applications',
+  'continue-applying': 'Continue fixed applications', reconcile: 'Close this round', 'master-resume': 'Draft master resume',
+  'check-chrome': 'Check Chrome',
+};
+const LIMITS = { five_hour: '5-hour limit', seven_day: 'Weekly limit' };
+const LIMIT_STATUS = { allowed_warning: 'Close to the limit', rejected: 'Limit reached' };
 const MIN_CLI = [2, 1, 306]; // the runner needs it
 const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
 const REQUIRED_SECTIONS = ['Fit Preferences', 'Resume', 'Follow Up Questions']; // Profile.md's level-1 sections that must be filled
@@ -131,12 +138,12 @@ const ingest = (r, e) => {
   }
 };
 const startRun = (command, args = '') => {
-  const check = command === 'check-chrome'; // the Setup page's Check Chrome: a tiny session, not a command
+  const check = command === 'check-chrome'; // the Settings page's Check Chrome: a tiny session, not a command
   if (!check && !COMMANDS.includes(command)) return;
   const why = check ? (S.core ? '' : 'Finish the install steps first.') : lockReason(command);
   if (why) { toast(why); return; }
   if (live) { toast(`${live.title} is still running. Stop it first.`); return; }
-  const r = { id: Date.now(), cmd: command, title: check ? 'Check Chrome' : command, started: Date.now(), status: 'running', feed: [], tasks: new Map(), cards: [], report: '', proc: null };
+  const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], tasks: new Map(), cards: [], report: '', proc: null };
   const argv = [`${plugin.dir}/scripts/runner.py`, ROOT, command, '--cli-path', cli, ...(args ? [`--args=${args}`] : [])];
   const p = D.childProcess.spawn(py, argv, { cwd: ROOT });
   r.proc = p; live = sel = r; runs.unshift(r);
@@ -189,15 +196,16 @@ const renderBanners = () => {
     blocked ? `<div class="banner"><span>${esc(BLOCKED_TEXT)}</span><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a></div>` : '',
     !notifOk ? '<div class="banner"><span>Allow notifications to hear when a run needs you.</span><button data-notif="1">Allow notifications</button></div>' : '',
     !plugin ? '<div class="banner"><span>The ohmyjob plugin is not installed in ~/JobSearch. Run the first-install prompt from the README.</span></div>' : '',
-    plugin && S.loaded && !S.base ? '<div class="banner"><span>Finish the setup to unlock the commands.</span><a class="btn" href="#setup">Open Setup</a></div>' : '',
+    plugin && S.loaded && !S.base ? '<div class="banner"><span>Finish the setup to unlock the commands.</span><a class="btn" href="#setup">Open Settings</a></div>' : '',
   ].join(''));
 };
+const resetText = at => `resets ${at.toDateString() === new Date().toDateString() ? '' : `${at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} `}at ${clock(at)}`;
 const renderLimits = () => setIf($('#limits'), Object.values(limits).map(l => {
   let u = l.utilization == null ? null : Number(l.utilization);
   if (!Number.isFinite(u)) u = null; else if (u <= 1) u *= 100;
   const at = l.resets_at ? new Date(l.resets_at < 1e12 ? l.resets_at * 1000 : l.resets_at) : null;
-  const label = String(l.window || 'limit').replace(/_/g, ' ');
-  return `<div class="lim${u >= 80 ? ' hi' : ''}" style="--p:${u ?? 0}%"><span>${esc(label)}</span><b>${u === null ? esc(l.status || '') : `${Math.round(u)}%`}</b><i></i>${at ? `<span>resets ${esc(at.toLocaleString())}</span>` : ''}</div>`;
+  const status = l.status && l.status !== 'allowed' ? LIMIT_STATUS[l.status] || String(l.status).replace(/_/g, ' ') : '';
+  return `<div class="lim${u >= 80 ? ' hi' : ''}" style="--p:${Math.min(u ?? 0, 100)}%"><span>${esc(LIMITS[l.window] || l.window || 'limit')}</span><b>${u === null ? '' : `${Math.round(u)}%`}</b>${u === null ? '' : '<i></i>'}${status ? `<span class="st-w">${esc(status)}</span>` : ''}${at ? `<small>${esc(resetText(at))}</small>` : ''}</div>`;
 }).join(''));
 const counts = () => { const c = {}; for (const r of rows) c[r.Status] = (c[r.Status] || 0) + 1; return c; };
 const renderOverview = () => {
@@ -206,7 +214,7 @@ const renderOverview = () => {
   $('#o-sub').textContent = readAt ? `Tracker read at ${readAt}.` : '';
   setIf($('#line'), STATIONS.map(([status, name, cmd, note]) => {
     const k = c[status] || 0;
-    return `<div class="st ${YOU.has(status) ? 'you ' : ''}${k ? 'has' : 'zero'}"><span class="c">${k}</span><span class="o"></span><button class="nm" data-st="${esc(status)}">${esc(name)}</button><small>${esc(note)}</small>${cmd ? `<button class="go" data-run="${cmd}" title="${esc(lockReason(cmd))}" ${!lockReason(cmd) && !live && !clash ? '' : 'disabled'}>${esc(cmd)}</button>` : ''}</div>`;
+    return `<div class="st ${YOU.has(status) ? 'you ' : ''}${k ? 'has' : 'zero'}"><span class="c">${k}</span><span class="o"></span><button class="nm" data-st="${esc(status)}">${esc(name)}</button><small>${esc(note)}</small>${cmd ? `<button class="go" data-run="${cmd}" title="${esc(lockReason(cmd))}" ${!lockReason(cmd) && !live && !clash ? '' : 'disabled'}>${esc(NAMES[cmd])}</button>` : ''}</div>`;
   }).join(''));
   setIf($('#o-live'), live
     ? `<h2>Running now</h2><p><b>${esc(live.title)}</b> <span class="chip running">running</span></p><p class="sub">${esc(live.feed.filter(f => f.k !== 'detail').at(-1)?.text || '')}</p><button data-open="${live.id}">Open</button>`
@@ -354,7 +362,7 @@ const refreshSetup = async () => {
   S.chromeOk = S.base && !!S.chrome && S.chrome === S.extVersion;
   if (py) await loadTracker(); else paint();
 };
-const lockReason = cmd => !S.loaded ? 'Checking the setup.' : cmd === 'master-resume' ? (S.core ? '' : 'Finish the install steps first.') : !S.base ? 'Finish the setup first.' : NEEDS_CHROME.includes(cmd) && !S.chromeOk ? 'Run Check Chrome on the Setup page first.' : '';
+const lockReason = cmd => !S.loaded ? 'Checking the setup.' : cmd === 'master-resume' ? (S.core ? '' : 'Finish the install steps first.') : !S.base ? 'Finish the setup first.' : NEEDS_CHROME.includes(cmd) && !S.chromeOk ? 'Run Check Chrome on the Settings page first.' : '';
 
 const runBoot = async (flags = []) => { // flags last for this one run: each install has its own consent card
   S.busy = 'Installing. The first run downloads packages and can take several minutes.'; S.msg = ''; renderSetup();
