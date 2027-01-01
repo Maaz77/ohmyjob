@@ -130,7 +130,7 @@ Plugin agents ignore `permissionMode`, so a hook returns an explicit allow for e
 | `ohmyjob prep <cmd>` | `pj.py` (hooks: `pj_hooks.py`) | Prep queue, briefs, yaml checks, build, records. |
 | `ohmyjob prep <cmd>` | `pj.py` (hooks: `pj_hooks.py`) | Prep queue, briefs, yaml checks, build, records. `work_auth.py` is its work authorization pre-pass. |
 | `ohmyjob apply <cmd>` | `aa.py`, `aa_lib.py` (hooks: `hooks.py`; `judge.py`, `lexicon.py`) | Apply queue, briefs, result checks, tab groups, questions. `gaps` and `authorize` (main session only, not the master) ask for and write the `# Work Authorization` lines before a run. |
-| `ohmyjob reconcile` | `reconcile.py` | Tracker versus folders; `--apply` also clears `questions.json`. |
+| `ohmyjob reconcile` | `reconcile.py` | Tracker versus folders, with an optional answer per job (`--submitted`, `--dropped`) and a `--json` report; `--apply` also clears `questions.json`, unless a job is kept. |
 | `ohmyjob resume build`, `build-all`, `build-jobs` | `resume_build.py` | Render one yaml (or every yaml of a folder except `Template*.yaml`, or the one named) to LaTeX, run `lualatex`, count pages. `build-jobs "<names>"` builds the single yaml of each named job folder and sets its row to `Resume Built`. The template is always the plugin's `resume/resume.tex.j2`; it also gets the raw yaml as `data`. |
 | `ohmyjob resume template` | `resume_build.py` | Print `TEMPLATE <path>` (the plugin's `resume.tex.j2`) and `WORKSPACE <path>`; creates nothing. |
 | `ohmyjob dream <cmd>` | `dream.py` (with `ledger.py`) | Group the new traces by ATS key, hand out one worker per key, check the notes, write `Dream_Report.md`, move the watermark; `reject` restores the last backup. |

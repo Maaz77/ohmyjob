@@ -449,3 +449,239 @@ def test_undo_find_jobs_backups_are_listed_by_dry_run_and_deleted_by_apply(works
     assert undo.name in out and "to delete" in out and undo.exists()
     run(workspace, "--apply")
     assert not undo.exists() and profile.exists()
+
+
+def snapshot_tree(workspace):
+    """The tracker bytes, the questions and every path in the job folders: what a refusal must not touch."""
+    roots = ("Applications", "Pending-Review", "Needs-Attention", "Submitted", ".ohmyjob")
+    paths = sorted(p.relative_to(workspace).as_posix() for r in roots for p in (workspace / r).rglob("*"))
+    return (workspace / "Job_Tracker.xlsx").read_bytes(), paths
+
+
+def undo_backup(workspace):
+    path = workspace / ".ohmyjob" / "backup" / "Job_Tracker-20261117T090000Z.pre-undo.xlsx"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x")
+    return path
+
+
+@pytest.mark.parametrize("option", ["--submitted=", "--dropped="])
+def test_an_empty_answer_keeps_the_reviewed_jobs(workspace, option):
+    make(workspace, [(url(2001), "Pending Review"), (url(2002), "Needs Attention"), (url(2003), "Found")])
+    a = folder(workspace, "Pending-Review", 2001)
+    b = folder(workspace, "Needs-Attention", 2002)
+    r = run(workspace, "--apply", option)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert a.is_dir() and b.is_dir()
+    assert [status(workspace, n)["Status"] for n in (1, 2, 3)] == ["Pending Review", "Needs Attention", "Deleted"]
+    assert "Jobs kept: 2" in r.stdout
+
+
+def test_an_unnamed_job_is_kept_while_named_jobs_change(workspace):
+    make(workspace, [(url(2004), "Pending Review"), (url(2005), "Pending Review")])
+    folder(workspace, "Pending-Review", 2004)
+    unnamed = folder(workspace, "Pending-Review", 2005)
+    r = run(workspace, "--apply", "--submitted", "2004")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert status(workspace, 1)["Status"] == "Submitted" and status(workspace, 2)["Status"] == "Pending Review"
+    assert unnamed.is_dir() and (workspace / "Submitted" / "2004_Acme_Analyst").is_dir()
+
+
+def test_submitted_from_applications_moves_the_folder(workspace):
+    make(workspace, [(url(2006), "Resume Built")])
+    src = folder(workspace, "Applications", 2006)
+    r = run(workspace, "--apply", "--submitted=2006")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert status(workspace, 1)["Status"] == "Submitted"
+    assert not src.exists() and (workspace / "Submitted" / src.name / "job.md").exists()
+
+
+def test_a_failed_move_out_of_applications_is_finished_by_the_next_answer(workspace, rc, monkeypatch, capsys):
+    make(workspace, [(url(2007), "Resume Built")])
+    folder(workspace, "Applications", 2007)
+
+    def broken(src, dest):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(rc.shutil, "move", broken)
+    assert rc.main(["--apply", "--submitted=2007", "--json"]) == 0
+    assert "with --submitted or --dropped moves them" in json.loads(capsys.readouterr().out)["warnings"][0]
+    monkeypatch.undo()
+    r = run(workspace, "--apply", "--submitted=")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (workspace / "Submitted" / "2007_Acme_Analyst").is_dir()
+
+
+@pytest.mark.parametrize("where", ["Applications", "Pending-Review", "Needs-Attention", None])
+def test_dropped_deletes_the_folder(workspace, where):
+    make(workspace, [(url(2008), "Pending Review")])
+    path = folder(workspace, where, 2008) if where else None
+    r = run(workspace, "--apply", "--dropped=2008")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert status(workspace, 1)["Status"] == "Deleted"
+    assert path is None or not path.exists()
+    assert "Invariant: 0 Submitted rows == 0 Submitted folders  PASS" in r.stdout
+
+
+def test_dropped_with_a_folder_in_submitted_writes_nothing(workspace):
+    make(workspace, [(url(2009), "Pending Review")])
+    folder(workspace, "Submitted", 2009)
+    before = snapshot_tree(workspace)
+    r = run(workspace, "--apply", "--dropped=2009")
+    assert r.returncode == 2 and "(folder in Submitted/ is not deleted)" in r.stdout
+    assert snapshot_tree(workspace) == before
+
+
+@pytest.mark.parametrize(
+    "options, message",
+    [
+        (["--submitted=abc"], "not a job key"),
+        (["--dropped=2010,x"], "not a job key"),
+        (["--submitted=2010", "--dropped=2010"], "both"),
+        (["--dropped=9999"], "No tracker row"),
+        (["--dropped=2011"], "not open"),
+        (["--submitted=2012"], "has no folder"),
+    ],
+)
+def test_refusals_exit_3_and_write_nothing(workspace, options, message):
+    make(workspace, [(url(2010), "Pending Review"), (url(2011), "Submitted"), (url(2012), "Found")])
+    folder(workspace, "Pending-Review", 2010)
+    folder(workspace, "Submitted", 2011)
+    questions_file(workspace)
+    undo_backup(workspace)
+    before = snapshot_tree(workspace)
+    r = run(workspace, "--apply", "--json", *options)
+    assert r.returncode == 3 and r.stdout == ""
+    assert r.stderr.startswith("FATAL: ") and message in r.stderr and len(r.stderr.strip().splitlines()) == 1
+    assert snapshot_tree(workspace) == before
+
+
+def test_a_named_ambiguous_row_stays_untouched(workspace):
+    make(workspace, [(url(2013), "Pending Review"), (url(2013), "Matched")])
+    path = folder(workspace, "Pending-Review", 2013)
+    r = run(workspace, "--apply", "--dropped=2013", "--json")
+    assert r.returncode == 1, r.stdout + r.stderr
+    out = json.loads(r.stdout)
+    assert out["unresolved"] == [{"folder": f"Pending-Review/{path.name}", "reason": "ambiguous-row"}]
+    assert out["dropped"] == [] and path.is_dir()
+    assert status(workspace, 1)["Status"] == "Pending Review"
+
+
+@pytest.mark.parametrize("option", ["--submitted=2025", "--dropped=2025"])
+def test_a_named_job_with_two_folders_stays_untouched(workspace, option):
+    make(workspace, [(url(2025), "Pending Review")])
+    folder(workspace, "Pending-Review", 2025)
+    folder(workspace, "Applications", 2025)
+    before = snapshot_tree(workspace)
+    r = run(workspace, "--apply", option, "--json")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert {u["reason"] for u in json.loads(r.stdout)["unresolved"]} == {"shared-folder"}
+    assert snapshot_tree(workspace)[1] == before[1] and status(workspace, 1)["Status"] == "Pending Review"
+
+
+def test_digest_covers_the_folders_to_delete(workspace):
+    make(workspace, [(url(2014), "Pending Review")])
+    path = folder(workspace, "Pending-Review", 2014)
+    digest = json.loads(run(workspace, "--dropped=2014", "--json").stdout)["digest"]
+    shutil.rmtree(path)  # same row change, but nothing left to delete
+    before = (workspace / "Job_Tracker.xlsx").read_bytes()
+    r = run(workspace, "--apply", "--expect", digest, "--dropped=2014")
+    assert r.returncode == 3 and "plan changed" in r.stderr
+    assert (workspace / "Job_Tracker.xlsx").read_bytes() == before
+
+
+@pytest.mark.parametrize("other_change", [True, False])
+def test_a_kept_job_keeps_the_round_open(workspace, other_change):
+    rows = [(url(2015), "Pending Review")] + ([(url(2016), "Found")] if other_change else [])
+    make(workspace, rows)
+    folder(workspace, "Pending-Review", 2015)
+    questions, backup = questions_file(workspace), undo_backup(workspace)
+    r = run(workspace, "--apply", "--submitted=")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert questions.exists() and backup.exists()
+    assert "the round stays open" in r.stdout and "backups kept (1)" in r.stdout
+    r = run(workspace, "--apply", "--submitted=2015")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not questions.exists() and not backup.exists()
+
+
+def test_json_dry_run_and_apply(workspace):
+    make(
+        workspace,
+        [(url(2017), "Pending Review"), (url(2018), "Found"), (url(2019), "Matched"), (url(2020), "Pending Review")],
+    )
+    folder(workspace, "Pending-Review", 2017)
+    folder(workspace, "Applications", 2018)
+    folder(workspace, "Pending-Review", 2020)
+    questions_file(workspace)
+    undo_backup(workspace)
+
+    def job(n, was):
+        return {"key": str(n), "company": "Acme", "title": "Analyst", "status": was}
+
+    dry = run(workspace, "--submitted=2017", "--dropped=2018", "--json")
+    assert dry.returncode == 0, dry.stderr
+    plan = json.loads(dry.stdout)
+    assert plan == {
+        "applied": False,
+        "ok": True,
+        "digest": plan["digest"],
+        "changes": 3,
+        "closes_round": False,
+        "submitted": [job(2017, "Pending Review")],
+        "dropped": [job(2018, "Found")],
+        "missing": [job(2019, "Matched")],
+        "kept": [job(2020, "Pending Review")],
+        "unresolved": [],
+        "questions": 1,
+        "backups": 1,
+        "problems": [],
+        "warnings": [],
+    }
+    done = run(workspace, "--apply", "--expect", plan["digest"], "--submitted=2017", "--dropped=2018", "--json")
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {**plan, "applied": True}
+
+
+def test_json_without_answers_closes_the_round(workspace):
+    make(workspace, [(url(2021), "Pending Review")])
+    folder(workspace, "Pending-Review", 2021)
+    out = json.loads(run(workspace, "--apply", "--json").stdout)
+    assert out["applied"] and out["closes_round"] and out["kept"] == [] and out["changes"] == 1
+
+
+def test_json_when_the_invariant_fails(workspace):
+    make(workspace, [(url(2022), "Submitted")])
+    r = run(workspace, "--apply", "--json")
+    assert r.returncode == 2
+    out = json.loads(r.stdout)
+    assert not out["ok"] and not out["applied"] and not out["closes_round"]
+    assert out["problems"] == ["Submitted row without a folder in Submitted/: sheet row 2, Acme - Analyst"]
+
+
+def test_a_folder_that_cannot_be_deleted_is_a_warning(workspace, rc, monkeypatch, capsys):
+    make(workspace, [(url(2023), "Pending Review")])
+    path = folder(workspace, "Pending-Review", 2023)
+
+    def broken(target):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(rc.shutil, "rmtree", broken)
+    assert rc.main(["--apply", "--dropped=2023"]) == 0
+    assert f"WARNING 1 folder(s) were not deleted; delete them by hand: Pending-Review/{path.name}" in (
+        capsys.readouterr().out
+    )
+    assert status(workspace, 1)["Status"] == "Deleted"
+
+
+def test_a_failed_save_deletes_nothing(workspace, rc, monkeypatch):
+    make(workspace, [(url(2024), "Pending Review")])
+    path = folder(workspace, "Pending-Review", 2024)
+
+    def broken(self):
+        raise rc.TrackerError("the workbook is open elsewhere")
+
+    monkeypatch.setattr(rc.Tracker, "save", broken)
+    with pytest.raises(SystemExit) as exc:
+        rc.main(["--apply", "--dropped=2024"])
+    assert exc.value.code == 3 and path.is_dir()

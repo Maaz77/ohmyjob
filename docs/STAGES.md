@@ -142,12 +142,19 @@ This closes the round: it brings the tracker in line with your folders, moves th
 
 Rows already at `Deleted` or `Skipped-LowFit` are never changed.
 
+**An answer per job.** The script `ohmyjob reconcile` can also take your answer for each job, as a list of job keys. A job key is the number at the start of the folder name. The chat command does not ask for these lists.
+
+- `--submitted=KEYS`: the row becomes `Submitted` and the folder moves to `Submitted/`, also from `Applications/`.
+- `--dropped=KEYS`: the row becomes `Deleted`. The folder in `Applications/`, `Pending-Review/` or `Needs-Attention/` is deleted after the tracker is saved. A folder that cannot be deleted is named in a `WARNING` line.
+
+When you give one of the two lists, a job that you do not name and that is in `Pending-Review/` or `Needs-Attention/` is **kept**: nothing changes. An empty list (`--submitted=`) also counts. While a job is kept, the round stays open: the follow-up questions and the undo backups are not cleared. All other rows follow the rules above. The script refuses a wrong key and writes nothing. `--json` prints the report as one JSON object.
+
 **The undo backups are deleted.** The tracker copies `/ohmyjob:undo-find-jobs` keeps in `.ohmyjob/backup/` (`Job_Tracker-*.pre-undo.xlsx`) are listed by the dry run, which you confirm, and deleted by the apply. `Profile-*.md` backups are never touched.
 
-**The follow-up questions are dropped.** Closing the round clears `.ohmyjob/questions.json`: every question the workers asked that you did not answer (one you skipped, or one you never got to) is forgotten and is not asked again at the end of the next round. Answer the ones you care about with `/ohmyjob:apply-jobs` or `/ohmyjob:continue-applying` before you reconcile. Nothing in `Profile.md` is touched — the answers you did save stay there — and a job that runs again asks its question again. The dry run shows the count before you confirm; a reconcile that writes nothing (a dry run, or an invariant failure) drops nothing.
+**The follow-up questions are dropped.** Closing the round clears `.ohmyjob/questions.json`: every question the workers asked that you did not answer (one you skipped, or one you never got to) is forgotten and is not asked again at the end of the next round. Answer the ones you care about with `/ohmyjob:apply-jobs` or `/ohmyjob:continue-applying` before you reconcile. While a job is kept (see above), no question is dropped. Nothing in `Profile.md` is touched — the answers you did save stay there — and a job that runs again asks its question again. The dry run shows the count before you confirm; a reconcile that writes nothing (a dry run, or an invariant failure) drops nothing.
 
 > [!WARNING]
-> **Read this before you run it.** Reconciliation treats a folder in `Pending-Review/` or `Needs-Attention/` as **sent**. It does not and cannot check whether you actually submitted the form. So, before you reconcile:
+> **Read this before you run it.** Without the per-job lists above, reconciliation treats a folder in `Pending-Review/` or `Needs-Attention/` as **sent**. It does not and cannot check whether you actually submitted the form. So, before you reconcile:
 >
 > - **Any job you did not send, move its folder back to `Applications/` or delete it.** Otherwise it is marked `Submitted` and you will never see it again.
 > - **Delete the folder of every job you dropped**, at whatever stage you dropped it. Deleting a folder is how you drop a job, and reconcile records it as `Deleted`.
