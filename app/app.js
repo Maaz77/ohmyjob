@@ -35,6 +35,12 @@ const MIN_CLI = [2, 1, 306]; // the runner needs it
 const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
 const REQUIRED_SECTIONS = ['Fit Preferences', 'Resume', 'Follow Up Questions']; // Profile.md's level-1 sections that must be filled
 const PAGE = 100;
+const TABS = { // every tracker status is in exactly one; a blank or hand-typed one shows in the first
+  'In progress': ['Found', 'Matched', 'Resume Built', 'Resume Failed'], 'Needs you': ['Needs Attention', 'Pending Review'],
+  Submitted: ['Submitted'], 'Not pursued': ['Skipped-LowFit', 'Deleted'],
+};
+const TONES = { Found: 'blue', Matched: 'blue', 'Resume Built': 'blue', 'Resume Failed': 'red', 'Needs Attention': 'amber', 'Pending Review': 'amber', Submitted: 'green' };
+const tabOf = status => Object.keys(TABS).find(t => TABS[t].includes(status)) || 'In progress';
 const STEPS = { // what one line says about each of the five steps
   'find-jobs': 'Searches your job boards for new postings.', 'prep-jobs': 'Scores the found jobs and builds a resume for each match.',
   'apply-jobs': 'Fills the application forms and stops before Submit.', 'continue-applying': 'Goes on with the applications you fixed in Chrome.',
@@ -115,7 +121,7 @@ let edits = {}, typed = {}; // the search form's draft: only the keys the person
 let round = null; // Close this round while it is open: { choice: Map(key -> s|n|d), view, plan, err }
 let trackerErr = '', reading = null, queued = null, logOf = 0, logN = 0;
 let limits = {}, blocked = false, clash = false, notifOk = true;
-let jf = 'All', jpage = 0, job = null, page = '';
+let jtab = 'In progress', jstatus = '', jpage = 0, job = null, page = '';
 let fileItems = [], editFile = '', editErr = '';
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 4200); };
@@ -594,25 +600,56 @@ const renderActivity = () => {
   logN = fresh.at(-1).n;
   if (follow) log.scrollTop = log.scrollHeight;
 };
+const statusName = s => STATUS_NAMES[s] || s || 'No status';
+const statusPill = s => pill([TONES[s] || '', statusName(s)]);
 const renderJobs = () => {
-  const c = counts(), q = $('#j-q').value.trim().toLowerCase();
-  $('#j-sub').textContent = `${rows.length} jobs${readAt ? `, read at ${readAt}` : ''}.`;
-  setIf($('#j-chips'), ['All', ...STATIONS.map(s => s[0]), 'Skipped-LowFit', 'Resume Failed', 'Deleted'].map(s => `<button data-f="${esc(s)}" aria-pressed="${s === jf}">${esc(s)}${s === 'All' ? '' : ` ${c[s] || 0}`}</button>`).join(''));
-  const list = rows.filter(r => (jf === 'All' || r.Status === jf) && (!q || [r.Company, r['Job Title'], r.Location].join(' ').toLowerCase().includes(q)));
+  const q = $('#j-q').value.trim().toLowerCase();
+  $('#j-sub').textContent = readAt ? `${plural(rows.length, 'job')}, read at ${readAt}.` : '';
+  setIf($('#j-tabs'), Object.keys(TABS).map(t => `<button data-tab="${t}" aria-pressed="${t === jtab}">${t} <span>${rows.filter(r => tabOf(r.Status) === t).length}</span></button>`).join(''));
+  setIf($('#j-status'), `<option value="">All statuses</option>${TABS[jtab].map(s => `<option value="${s}">${esc(statusName(s))}</option>`).join('')}`);
+  $('#j-status').value = jstatus;
+  const found = r => String(r['Date Found'] || '');
+  const list = rows.filter(r => tabOf(r.Status) === jtab && (!jstatus || r.Status === jstatus) && (!q || [r.Company, r['Job Title'], r.Location].join(' ').toLowerCase().includes(q)))
+    .sort($('#j-sort').value === 'score' ? byScore : (a, b) => found(b).localeCompare(found(a)));
   jpage = Math.max(0, Math.min(jpage, Math.ceil(list.length / PAGE) - 1));
   const shown = list.slice(jpage * PAGE, (jpage + 1) * PAGE);
-  setIf($('#j-rows'), shown.map(r => `<tr data-k="${esc(r._key)}"><td>${esc(r.Status)}</td><td><b>${esc(r.Company)}</b></td><td>${esc(r['Job Title'])}</td><td>${esc(r.Location)}</td><td>${esc(r['Match Score'])}</td><td>${esc(String(r['Date Found'] || '').slice(0, 10))}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No jobs.</td></tr>');
+  setIf($('#j-rows'), shown.map(r => `<tr data-k="${esc(r._key)}" tabindex="0"><td><b>${esc(r.Company)}</b><small>${esc(r['Job Title'])}</small></td><td>${esc(r.Location)}</td><td class="num">${esc(score(r))}</td><td class="num">${esc(found(r).slice(0, 10))}</td><td>${statusPill(r.Status)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No jobs.</td></tr>');
   $('#j-cnt').textContent = `${list.length} shown`;
   $('#j-prev').disabled = jpage <= 0; $('#j-next').disabled = (jpage + 1) * PAGE >= list.length;
 };
+// the lines under a heading of job.md; the posting's own text comes earlier, so the last such heading counts
+const section = (md, head) => {
+  const lines = md.split(/\r?\n/), from = lines.findLastIndex(l => head.test(l));
+  if (from < 0) return [];
+  const to = lines.findIndex((l, i) => i > from && /^#{1,6} /.test(l));
+  return lines.slice(from + 1, to < 0 ? lines.length : to).map(l => l.replace(/^\s*[-*] /, '').trim()).filter(Boolean);
+};
+const bullets = (title, items) => items.length ? `<h3>${title}</h3><ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
 const renderPanel = async () => {
-  const p = $('#panel');
-  if (!job) { p.hidden = true; return; }
+  const p = $('#panel'), j = job;
+  if (!j) { p.hidden = true; return; }
+  const dir = folders.get(String(j._key));
+  const files = dir ? (await ls(dir)).filter(e => e.isFile).map(e => e.name) : [];
+  const md = dir ? await readText(`${dir}/job.md`) : '';
+  if (job !== j) return; // another job, or none, was opened while this one was read
+  const notes = String(j.Notes || ''), why = notes.split('\n').filter(l => l.trim()).pop();
+  const button = (path, text) => `<button data-open-path="${esc(path)}">${esc(text)}</button>`;
+  p.innerHTML = `<button data-close="1">Close</button><h2>${esc(j.Company)}</h2><p>${esc(j['Job Title'])}</p><p>${statusPill(j.Status)}</p>
+${j.Status === 'Needs Attention' ? `<p class="todo">${esc(todo(notes))}</p>` : ''}
+<dl class="kv"><dt>Location</dt><dd>${esc(j.Location)}</dd><dt>Score</dt><dd>${esc(score(j))}</dd><dt>Source</dt><dd>${esc(BOARDS[low(j.Source)] || j.Source)}</dd><dt>Found</dt><dd>${esc(String(j['Date Found'] || '').slice(0, 10))}</dd></dl>
+${dir ? '' : `<p class="sub">No folder for this job. ${esc(why || '')}</p>`}
+<div class="btns">${files.filter(f => /\.pdf$/i.test(f)).map(f => button(`${dir}/${f}`, files.filter(x => /\.pdf$/i.test(x)).length > 1 ? f : 'Open the resume')).join('')}${dir ? button(dir, 'Open the folder') : ''}${/^https?:\/\//i.test(j['Job URL']) ? `<a class="btn" href="${esc(j['Job URL'])}" target="_blank" rel="noopener">Open the posting</a>` : ''}</div>
+${bullets('Why it matches', section(md, /^### Why Matched\??\s*$/i))}${bullets('Gaps', section(md, /^### Gaps\??\s*$/i))}
+${notes ? `<details><summary>Notes</summary><div class="notes">${esc(notes)}</div></details>` : ''}`;
   p.hidden = false;
-  const dir = folders.get(job._key);
-  let files = [];
-  if (dir) { try { files = (await D.fs.readdir(dir)).filter(e => e.isFile).map(e => e.name); } catch { /* folder gone */ } }
-  p.innerHTML = `<button data-close="1">Close</button><h2>${esc(job.Company)}</h2><p class="sub">${esc(job['Job Title'])}</p><dl class="kv"><dt>Status</dt><dd>${esc(job.Status)}</dd><dt>Location</dt><dd>${esc(job.Location)}</dd><dt>Score</dt><dd>${esc(job['Match Score'])}</dd><dt>Source</dt><dd>${esc(job.Source)}</dd><dt>Found</dt><dd>${esc(String(job['Date Found'] || '').slice(0, 10))}</dd></dl>${job.Notes ? `<h2>Notes</h2><pre class="notes">${esc(job.Notes)}</pre>` : ''}<h2>Files</h2>${dir ? `<div class="btns"><button data-open-path="${esc(dir)}">Open the folder</button>${files.map(f => `<button data-open-path="${esc(`${dir}/${f}`)}">${esc(f)}</button>`).join('')}</div>` : '<p class="sub">No folder for this job.</p>'}${/^https?:\/\//.test(job['Job URL']) ? `<p><a class="btn" href="${esc(job['Job URL'])}" target="_blank" rel="noopener">Open the posting</a></p>` : ''}`;
+  p.scrollTop = 0;
+  $('[data-close]', p).focus();
+};
+const closePanel = () => {
+  const key = job?._key;
+  job = null;
+  renderPanel();
+  if (key !== undefined && page === 'jobs') $(`#j-rows tr[data-k="${CSS.escape(String(key))}"]`)?.focus();
 };
 
 // ---------- guided setup ----------
@@ -957,7 +994,8 @@ document.addEventListener('click', e => {
   }
   else if (d.round) roundAct(d.round);
   else if (d.run) startRun(d.run, d.args || '');
-  else if (d.st !== undefined) { jf = d.st || 'All'; jpage = 0; location.hash = 'jobs'; }
+  else if (d.st !== undefined) { jtab = tabOf(d.st); jstatus = d.st; jpage = 0; location.hash = 'jobs'; }
+  else if (d.tab) { jtab = d.tab; jstatus = ''; jpage = 0; renderJobs(); }
   else if (d.fill) { fill.mode = d.fill; paint(); }
   else if (d.set) {
     if (d.set === 'recency_days') setVal(d.set, Number(d.v));
@@ -966,9 +1004,8 @@ document.addEventListener('click', e => {
     paint();
   }
   else if (d.drop) { setVal(d.drop, list(val(d.drop)).filter((_, i) => i !== Number(d.i))); paint(); }
-  else if (d.f) { jf = d.f; jpage = 0; renderJobs(); }
   else if (d.k) { job = rows.find(r => String(r._key) === d.k) || null; renderPanel(); }
-  else if (d.close) { job = null; renderPanel(); }
+  else if (d.close) closePanel();
   else if (d.open) { sel = runs.find(r => String(r.id) === d.open) || sel; location.hash = 'activity'; paint(); }
   else if (d.retry) loadTracker();
   else if (d.stop) { // acts on the live run, never on the one selected in Activity
@@ -1032,11 +1069,18 @@ document.addEventListener('change', e => {
   if (pick) { fill.picked[e.target.checked ? 'add' : 'delete'](pick); paint(); }
 });
 $('#j-q').addEventListener('input', () => { jpage = 0; renderJobs(); });
+$('#j-status').addEventListener('change', e => { jstatus = e.target.value; jpage = 0; renderJobs(); });
+$('#j-sort').addEventListener('change', () => { jpage = 0; renderJobs(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && job) closePanel();
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-k]')) { e.preventDefault(); e.target.click(); }
+});
 $('#j-prev').onclick = () => { jpage--; renderJobs(); };
 $('#j-next').onclick = () => { jpage++; renderJobs(); };
 const route = () => {
   page = ['overview', 'activity', 'jobs', 'setup', 'files'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
   if (page === 'files' && !fileItems.length) refreshFileList().then(() => { if (!editFile && fileItems.length) openFile(fileItems[0].path); });
+  if (job && page !== 'jobs') closePanel();
   $$('.page').forEach(p => p.classList.toggle('on', p.id === `pg-${page}`));
   $$('a.nav').forEach(a => a.setAttribute('aria-current', a.dataset.go === page ? 'page' : 'false'));
   paint();
