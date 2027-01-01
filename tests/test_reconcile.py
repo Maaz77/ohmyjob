@@ -213,7 +213,7 @@ def test_stale_tracker_is_fatal_and_nothing_moves(workspace, monkeypatch):
     monkeypatch.setenv("OHMYJOB_WORKSPACE", str(workspace))
     monkeypatch.syspath_prepend(str(SCRIPTS))
     for name in ("workspace", "reconcile"):
-        sys.modules.pop(name, None)
+        monkeypatch.delitem(sys.modules, name, raising=False)
     import reconcile as rc
 
     # Another run saves the tracker after this run loaded it.
@@ -273,13 +273,15 @@ def test_created_submitted_dir(workspace):
 def rc(workspace, monkeypatch):
     monkeypatch.setenv("OHMYJOB_WORKSPACE", str(workspace))
     monkeypatch.syspath_prepend(str(SCRIPTS))
-    for name in ("workspace", "reconcile"):
-        sys.modules.pop(name, None)
+    # Put the originals back: other test files hold them and their exception classes. Not with monkeypatch.delitem,
+    # because a test that calls monkeypatch.undo() would restore them early and the pops below would drop them.
+    originals = {name: sys.modules.pop(name) for name in ("workspace", "reconcile") if name in sys.modules}
     import reconcile
 
     yield reconcile
     for name in ("workspace", "reconcile"):
         sys.modules.pop(name, None)
+    sys.modules.update(originals)
 
 
 def test_failed_move_after_save_is_healed_by_the_next_run(workspace, rc, monkeypatch, capsys):
