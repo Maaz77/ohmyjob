@@ -863,11 +863,12 @@ const doAct = async name => {
     return;
   }
   if (S.busy || !act[name]) return;
-  try { await act[name](); } catch (e) { toast(e.message); }
+  let own = ''; // the busy text this action set: it sets it before its first wait, a later read could be another's
+  try { const run = act[name](); own = S.busy; await run; } catch (e) { toast(e.message); }
   if (name === 'chrome') return;
   paint();
   // the busy text stays until the setup is read again: S.steps is still the old list, with its button
-  try { await refreshSetup(); } finally { S.busy = ''; renderSetup(); }
+  try { await refreshSetup(); } finally { if (own) S.busy = ''; renderSetup(); }
 };
 
 // ---------- the search form ----------
