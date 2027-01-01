@@ -797,7 +797,6 @@ const runBoot = async (flags = []) => { // flags last for this one run: each ins
   } else if (err.includes('uv is not installed')) S.ask = 'uv';
   else if (err.includes('no working lualatex')) S.ask = 'tex';
   else S.msg = err || lines.slice(-3).join('\n') || 'The install did not finish.';
-  S.busy = '';
 };
 const afterChromeCheck = async r => {
   const m = /\[AA on ([0-9][\w.+-]*)\]/.exec(r.feed.filter(f => f.k === 'say').map(f => f.text).join('\n'));
@@ -865,8 +864,10 @@ const doAct = async name => {
   }
   if (S.busy || !act[name]) return;
   try { await act[name](); } catch (e) { toast(e.message); }
-  S.busy = '';
-  if (name !== 'chrome') { paint(); await refreshSetup(); renderSetup(); }
+  if (name === 'chrome') return;
+  paint();
+  // the busy text stays until the setup is read again: S.steps is still the old list, with its button
+  try { await refreshSetup(); } finally { S.busy = ''; renderSetup(); }
 };
 
 // ---------- the search form ----------
