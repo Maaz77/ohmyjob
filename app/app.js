@@ -29,6 +29,7 @@ const NAMES = { // what the person reads; ids, hashes and command names stay
 const LIMITS = { five_hour: '5-hour limit', seven_day: 'Weekly limit' };
 const BOARDS = { linkedin: 'LinkedIn', freehire: 'freehire', indeed: 'Indeed', glassdoor: 'Glassdoor', google: 'Google', zip_recruiter: 'ZipRecruiter', hellowork: 'HelloWork', bayt: 'Bayt', naukri: 'Naukri', bdjobs: 'BDJobs' };
 const JOB_TYPES = { fulltime: 'Full-time', parttime: 'Part-time', contract: 'Contract', temporary: 'Temporary', internship: 'Internship', perdiem: 'Per diem', volunteer: 'Volunteer', other: 'Other' };
+const STATUS_NAMES = { 'Resume Built': 'Resume built', 'Resume Failed': 'Resume failed', 'Needs Attention': 'Needs you', 'Pending Review': 'Pending review', 'Skipped-LowFit': 'Not a fit' };
 const LIMIT_STATUS = { allowed_warning: 'Close to the limit', rejected: 'Limit reached' };
 const MIN_CLI = [2, 1, 306]; // the runner needs it
 const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
@@ -110,6 +111,7 @@ let S = { steps: [], loaded: false, busy: '', ask: '', msg: '', chromeMsg: '', t
 let rows = [], folders = new Map(), readAt = '';
 let runs = [], live = null, sel = null, last = null, starting = false;
 const fill = { mode: 'all', picked: new Set() };
+let round = null; // Close this round while it is open: { choice: Map(key -> s|n|d), view, plan, err }
 let trackerErr = '', reading = null, queued = null, logOf = 0, logN = 0;
 let limits = {}, blocked = false, clash = false, notifOk = true;
 let jf = 'All', jpage = 0, job = null, page = '';
@@ -212,7 +214,8 @@ const startRun = async (command, args = '') => {
   const why = check ? (S.core ? '' : 'Finish the install steps first.') : lockReason(command);
   if (why) { toast(why); return; }
   if (live) { toast(`${live.title} is still running. Stop it first.`); return; }
-  if (starting) return;
+  if (starting || round?.view === 'busy') return;
+  round = null;
   starting = true; paint();
   // the tracker as it is before the run, for its results; null when it cannot be read: the result is then unknown, not 0
   const before = !check && command !== 'master-resume' && await loadTracker() ? snap() : null;
@@ -242,6 +245,79 @@ const stopRun = r => {
   r.asking = false; r.stopping = true;
   send(r, { type: 'stop' });
   setTimeout(() => { if (r.proc) r.proc.kill?.(); }, 15000); // last resort; the runner stops through interrupt and disconnect
+  paint();
+};
+
+// ---------- close this round ----------
+// No runner: the app calls reconcile.py with the person's answers, a dry run first, then the apply of that very plan
+const IN_ROUND = ['Pending Review', 'Needs Attention', 'Resume Built'];
+const roundKeys = answer => rows.filter(x => IN_ROUND.includes(x.Status) && round.choice.get(String(x._key)) === answer).map(x => String(x._key)).filter(k => /^\d+$/.test(k)).join(',');
+const reconcile = async extra => {
+  const r = await exec(py, [`${plugin.dir}/scripts/reconcile.py`, '--json', `--submitted=${roundKeys('s')}`, `--dropped=${roundKeys('d')}`, ...extra], { cwd: WS });
+  try { return { json: JSON.parse(r.stdout) }; } catch { return { err: (r.stderr.trim() || r.stdout.trim()).split('\n').pop() || `exit ${r.code}` }; }
+};
+const dryRun = async (note = '') => {
+  const at = Date.now();
+  round.view = 'busy'; paint();
+  const { json, err } = await reconcile([]);
+  Object.assign(round, json ? { view: 'confirm', plan: json, err: note, at } : { view: 'error', err });
+  paint();
+};
+const applyRound = async () => {
+  const at = round.at;
+  round.view = 'busy'; paint();
+  const { json, err } = await reconcile(['--apply', '--expect', round.plan.digest]);
+  if (!json) {
+    if (/plan changed/i.test(err)) { await loadTracker(); await dryRun(err); return; }
+    Object.assign(round, { view: 'error', err }); paint();
+    return;
+  }
+  if (!json.ok) { Object.assign(round, { view: 'confirm', plan: json, err: '' }); paint(); return; }
+  const [s, d, k, gone, odd] = [json.submitted, json.dropped, json.kept, json.missing, json.unresolved].map(x => x.length);
+  const detail = [`${s} submitted`, `${d} dropped`, `${k} still open`, gone ? `${gone} deleted with no folder` : '', odd ? `${plural(odd, 'folder')} left unresolved` : ''].filter(Boolean).join(', ');
+  round = null;
+  last = { id: Date.now(), cmd: 'reconcile', title: NAMES.reconcile, started: at, ended: Date.now(), status: 'done', feed: [], notes: json.warnings, result: { n: s + d, headline: `${s} submitted`, detail } };
+  record(last);
+  paint();
+  await loadTracker();
+  notify(`${NAMES.reconcile}: ${s} submitted`);
+};
+const UNRESOLVED = { 'no-match': 'matches no job', 'ambiguous-row': 'two jobs have this number', 'shared-folder': 'two folders for one job' };
+const roundRow = x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(STATUS_NAMES[x.Status] || x.Status)}</small></span><span class="choose" role="radiogroup" aria-label="${esc(x.Company)}">${[['s', 'Submitted'], ['n', 'Not yet'], ['d', 'Dropped']].map(([v, text]) => `<label><input type="radio" name="rc-${esc(x._key)}" data-close-key="${esc(x._key)}" value="${v}" ${(round.choice.get(String(x._key)) || 'n') === v ? 'checked' : ''}>${text}</label>`).join('')}</span></div>`;
+const planList = (title, jobs, note = '', tone = '') => jobs.length ? `<h3 class="${tone}">${title}</h3>${note ? `<p class="${tone}">${note}</p>` : ''}<ul>${jobs.map(j => `<li>${esc(j.company)}, ${esc(j.title)}</li>`).join('')}</ul>` : '';
+const roundParts = () => {
+  const back = '<button data-round="back">Back to the list</button>', cancel = '<button data-round="cancel">Cancel</button>';
+  if (round.view === 'busy') return [stepHead('Close this round', 'One moment…', ''), '', ''];
+  if (round.view === 'error') return [stepHead('Close this round', 'It did not work', ''), `<p class="bad">${esc(round.err.replace(/^FATAL: /, ''))}</p>`, `<div class="btns">${back}${cancel}</div>`];
+  if (round.view === 'pick') {
+    const asked = rows.filter(x => x.Status === 'Pending Review' || x.Status === 'Needs Attention'), built = rows.filter(x => x.Status === 'Resume Built');
+    return [
+      stepHead('Close this round', 'Which jobs did you submit?', 'What you leave at Not yet stays as it is.'),
+      `<div class="list">${asked.map(roundRow).join('') || '<p class="sub">No job waits for your check.</p>'}</div>${built.length ? `<details data-d="built"><summary data-s="built">Jobs with a resume (${built.length}): applied to by hand, or given up</summary>${built.map(roundRow).join('')}</details>` : ''}`,
+      `<div class="btns"><button class="go" data-round="check">Show what will happen</button>${asked.some(x => x.Status === 'Pending Review') ? '<button data-round="all">All submitted</button>' : ''}${cancel}</div>`,
+    ];
+  }
+  const p = round.plan, extra = p.questions + p.backups, what = [p.questions ? plural(p.questions, 'question') : '', p.backups ? `${p.backups} undo ${p.backups === 1 ? 'copy' : 'copies'}` : ''].filter(Boolean).join(' and ');
+  const body = !p.ok ? `<p class="bad">Nothing can be written until this is fixed.</p><ul>${p.problems.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
+    : [
+      planList('These become Submitted', p.submitted),
+      planList('These are dropped', p.dropped, 'For each, the folder and its resume are deleted for good.', 'bad'),
+      planList('These become Deleted: their folder is gone', p.missing),
+      planList('These stay open', p.kept),
+      extra ? `<p>${esc(what)} ${p.closes_round ? `${extra === 1 ? 'is' : 'are'} cleared as the round closes.` : `${extra === 1 ? 'stays' : 'stay'} until no job is kept open.`}</p>` : '',
+      !p.changes && !extra ? '<p>There is nothing to change.</p>' : '',
+    ].join('');
+  return [
+    stepHead('Close this round', 'What will happen', ''),
+    `${round.err ? `<p class="bad">${esc(round.err.replace(/^FATAL: /, ''))}</p>` : ''}${body}${p.unresolved.length ? `<h3>These folders stay as they are</h3><ul>${p.unresolved.map(u => `<li>${esc(u.folder)}: ${esc(UNRESOLVED[u.reason] || u.reason)}</li>`).join('')}</ul>` : ''}${p.warnings.map(w => `<p class="bad">${esc(w)}</p>`).join('')}`,
+    `<div class="btns">${p.ok && (p.changes || (p.closes_round && extra)) ? `<button class="${p.dropped.length ? 'warn' : 'go'}" data-round="apply">${p.dropped.length ? `Close the round and delete ${plural(p.dropped.length, 'folder')}` : 'Close the round'}</button>` : ''}${back}${cancel}</div>`,
+  ];
+};
+const roundAct = name => {
+  if (name === 'cancel') round = null;
+  else if (name === 'back') round.view = 'pick';
+  else if (name === 'all') for (const x of rows) { if (x.Status === 'Pending Review') round.choice.set(String(x._key), 's'); }
+  else if (name === 'check') { dryRun(); return; } else if (name === 'apply') { applyRound(); return; }
   paint();
 };
 
@@ -439,14 +515,15 @@ const stepCardParts = () => {
     return [stepHead('Setup', 'Finish the setup', `Missing: ${esc(SETUP_STEPS[i] || 'a setup step')}.`),
       what.map(w => `<p class="sub">${esc(w)}</p>`).join(''), '<div class="btns"><a class="btn" href="#setup">Open Settings</a></div>'];
   }
+  if (round) return roundParts();
   if (!last) return ['', '', nextStep()];
   const r = last, res = r.result, msg = r.feed.filter(f => f.k === 'say').at(-1)?.text, err = r.status === 'failed' && r.feed.filter(f => f.k === 'error').at(-1)?.text;
   const how = { done: 'Finished in', stopped: 'Stopped after', failed: 'Failed after' }[r.status];
   const tone = r.status === 'failed' ? 'red' : r.status === 'done' && res?.n ? 'green' : ''; // a result of zero is not a success
   return [
     stepHead(`${how} ${took(r.ended - r.started)}`, res ? res.headline : 'Reading the tracker…', res ? esc(res.detail) : '', tone),
-    `${err ? `<p class="bad">${esc(err)}</p>` : ''}${msg ? `<details data-d="msg-${r.id}"><summary data-s="msg">Last message of the run</summary><div class="full" data-sc="msg">${esc(msg)}</div></details>` : ''}`,
-    `${r.feed ? `<div class="btns"><button data-open="${r.id}">See the log</button></div>` : ''}<div class="then">${nextStep()}</div>`,
+    `${err ? `<p class="bad">${esc(err)}</p>` : ''}${(r.notes || []).map(w => `<p class="bad">${esc(w)}</p>`).join('')}${msg ? `<details data-d="msg-${r.id}"><summary data-s="msg">Last message of the run</summary><div class="full" data-sc="msg">${esc(msg)}</div></details>` : ''}`,
+    `${r.feed.length ? `<div class="btns"><button data-open="${r.id}">See the log</button></div>` : ''}<div class="then">${nextStep()}</div>`,
   ];
 };
 const renderOverview = () => {
@@ -796,7 +873,11 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button, a.nav, tr[data-k]');
   if (!b) return;
   const d = b.dataset;
-  if (d.run) startRun(d.run, d.args || '');
+  if (d.run === 'reconcile') { // not a runner: the card asks first
+    if (!blockedStep(d.run)) { round = { choice: new Map(), view: 'pick' }; paint(); $('main').scrollTop = 0; }
+  }
+  else if (d.round) roundAct(d.round);
+  else if (d.run) startRun(d.run, d.args || '');
   else if (d.st !== undefined) { jf = d.st || 'All'; jpage = 0; location.hash = 'jobs'; }
   else if (d.fill) { fill.mode = d.fill; paint(); }
   else if (d.f) { jf = d.f; jpage = 0; renderJobs(); }
@@ -833,6 +914,8 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const k = e.target.dataset?.tick;
   if (k) { S.ticks[k] = e.target.checked; saveState(); }
+  const answer = e.target.dataset?.closeKey;
+  if (answer && round) { round.choice.set(answer, e.target.value); paint(); }
   const pick = e.target.dataset?.pick;
   if (pick) { fill.picked[e.target.checked ? 'add' : 'delete'](pick); paint(); }
 });
