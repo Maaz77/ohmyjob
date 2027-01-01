@@ -9,6 +9,7 @@ import pytest
 
 import aa_lib
 import runner
+import scrape_core
 import tracker
 import workspace as W
 from conftest import REPO, SCRIPTS
@@ -94,6 +95,16 @@ def test_every_blocker_code_has_plain_words():
     for code in aa_lib.BLOCKER_CODES:
         assert code == aa_lib.CLOSED or re.search(rf"\b{code}: '", texts), code
     assert f"'{W.QUESTIONS_BLOCKER}':" in texts and f"'{aa_lib.ALREADY_SUBMITTED}':" in texts
+
+
+def test_the_job_panel_reads_headings_the_job_search_writes():
+    panel = APP.split("const renderPanel = ")[1].split("\n};")[0]
+    heads = re.findall(r"section\(md, /(.+?)/(i?)[,)]", panel)
+    assert len(heads) == 3
+    job = dict.fromkeys(("title", "company", "url", "source", "found", "description"), "x")
+    lines = scrape_core.job_md(job).split("\n")
+    for pattern, flag in heads:
+        assert any(re.search(pattern, line, re.I if flag else 0) for line in lines), pattern
 
 
 def test_the_job_options_pass_the_engines_guard():

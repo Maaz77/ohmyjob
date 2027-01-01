@@ -205,9 +205,15 @@ tr:focus-visible{outline-offset:-2px}
 .pager span{margin-right:auto}
 .panel{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--bg);border-left:1px solid var(--line);box-shadow:-18px 0 40px -24px rgba(0,0,0,.35);z-index:20;padding:48px 24px 32px;overflow:auto;display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere}
 .panel>*{flex:none;margin:0}
-.panel>button{align-self:flex-start}
+/* sticky counts from inside the panel's padding: -80px is 48px of it plus the 32px hidden above the button */
+.panel .top{display:flex;position:sticky;top:-80px;z-index:1;margin:-48px -24px -8px;padding:48px 24px 8px;background:var(--bg)}
 .panel h3{margin:4px 0 0}
 .panel ul{padding-left:16px}
+.jd>*{margin:8px 0 0}
+.jd>h4+*{margin-top:4px}
+.jd>h4{margin-top:16px;font-size:14px;font-weight:600}
+.jd>:first-child{margin-top:0}
+.jd b{font-weight:600}
 .panel .todo{padding:8px 12px;border-radius:8px;background:var(--amber2)}
 .kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 12px;margin:0}
 .kv dt{color:var(--mute)}

@@ -646,13 +646,22 @@ const renderJobs = () => {
   $('#j-prev').disabled = jpage <= 0; $('#j-next').disabled = (jpage + 1) * PAGE >= list.length;
 };
 // the lines under a heading of job.md; the posting's own text comes earlier, so the last such heading counts
-const section = (md, head) => {
+const section = (md, head, end = /^#{1,6} /) => {
   const lines = md.split(/\r?\n/), from = lines.findLastIndex(l => head.test(l));
   if (from < 0) return [];
-  const to = lines.findIndex((l, i) => i > from && /^#{1,6} /.test(l));
-  return lines.slice(from + 1, to < 0 ? lines.length : to).map(l => l.replace(/^\s*[-*] /, '').trim()).filter(Boolean);
+  const to = lines.findIndex((l, i) => i > from && end.test(l));
+  return lines.slice(from + 1, to < 0 ? lines.length : to).filter(l => l.trim());
 };
-const bullets = (title, items) => items.length ? `<h3>${title}</h3><ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+const bullets = (title, lines) => {
+  const items = lines.map(l => l.replace(/^\s*[-*] /, '').trim()).filter(Boolean);
+  return items.length ? `<h3>${title}</h3><ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+};
+// a posting's markdown is third-party text: escaped first, then only these marks are replaced; links stay as written
+const postingHtml = lines => lines.map(l => l.trim()).filter(l => /[\p{L}\p{N}]/u.test(l)).map(l => {
+  const t = esc(l), head = /^(?:#{1,6}\s+(.*)|(\*{2,3})((?:(?!\*\*).)+)\2(\s*:)?)$/.exec(t), li = /^(?:[-*+]\s+|[•·▪]\s*)/;
+  const [tag, x] = head ? ['h4', head[1] ?? head[3] + (head[4] || '')] : li.test(t) ? ['li', t.replace(li, '')] : ['p', t];
+  return `<${tag}>${x.replace(/(\*{2,3})(.+?)\1/g, '<b>$2</b>').replace(/(^|[\s(])\*(?![\s*])(.+?)(?<![\s*\\])\*(?![\p{L}*])/gu, '$1$2').replace(/\\([!-/:-@[-`{-~])/g, '$1')}</${tag}>`;
+}).join('').replace(/(?:<li>.*?<\/li>)+/g, '<ul>$&</ul>');
 const renderPanel = async () => {
   const p = $('#panel'), j = job;
   if (!j) { p.hidden = true; return; }
@@ -662,13 +671,15 @@ const renderPanel = async () => {
   if (job !== j) return; // another job, or none, was opened while this one was read
   const notes = String(j.Notes || ''), why = notes.split('\n').filter(l => l.trim()).pop();
   const button = (path, text) => `<button data-open-path="${esc(path)}">${esc(text)}</button>`;
-  p.innerHTML = `<button data-close="1">Close</button><h2>${esc(j.Company)}</h2><p>${esc(j['Job Title'])}</p><p>${statusPill(j.Status)}</p>
+  const jd = postingHtml(section(md, /^## 2\. Job Description\s*$/, /^#{1,2} /));
+  p.innerHTML = `<div class="top"><button data-close="1">Close</button></div><h2>${esc(j.Company)}</h2><p>${esc(j['Job Title'])}</p><p>${statusPill(j.Status)}</p>
 ${j.Status === 'Needs Attention' ? `<p class="todo">${esc(todo(notes))}</p>` : ''}
-<dl class="kv"><dt>Location</dt><dd>${esc(j.Location)}</dd><dt>Score</dt><dd>${esc(score(j))}</dd><dt>Source</dt><dd>${esc(BOARDS[low(j.Source)] || j.Source)}</dd><dt>Found</dt><dd>${esc(String(j['Date Found'] || '').slice(0, 10))}</dd></dl>
+<dl class="kv"><dt>Location</dt><dd>${esc(j.Location)}</dd>${score(j) ? `<dt>Score</dt><dd>${esc(score(j))}</dd>` : ''}<dt>Source</dt><dd>${esc(BOARDS[low(j.Source)] || j.Source)}</dd><dt>Found</dt><dd>${esc(String(j['Date Found'] || '').slice(0, 10))}</dd></dl>
 ${dir ? '' : `<p class="sub">No folder for this job. ${esc(why || '')}</p>`}
 <div class="btns">${files.filter(f => /\.pdf$/i.test(f)).map(f => button(`${dir}/${f}`, files.filter(x => /\.pdf$/i.test(x)).length > 1 ? f : 'Open the resume')).join('')}${dir ? button(dir, 'Open the folder') : ''}${/^https?:\/\//i.test(j['Job URL']) ? `<a class="btn" href="${esc(j['Job URL'])}" target="_blank" rel="noopener">Open the posting</a>` : ''}</div>
 ${bullets('Why it matches', section(md, /^### Why Matched\??\s*$/i))}${bullets('Gaps', section(md, /^### Gaps\??\s*$/i))}
-${notes ? `<details><summary>Notes</summary><div class="notes">${esc(notes)}</div></details>` : ''}`;
+${notes ? `<details><summary>Notes</summary><div class="notes">${esc(notes)}</div></details>` : ''}
+${jd ? `<h3>Job description</h3><div class="jd">${jd}</div>` : ''}`;
   p.hidden = false;
   p.scrollTop = 0;
   $('[data-close]', p).focus();
