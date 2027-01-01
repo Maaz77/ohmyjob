@@ -46,7 +46,7 @@ This is the line you use every time, not only the first time. Two things about i
 
 ## Set up
 
-Using the ohmyjob app? Its Setup page does everything below for you, one checked step at a time (see [the app in ARCHITECTURE.md](ARCHITECTURE.md#the-ohmyjob-app-app)), and `/ohmyjob:setup` keeps working for chat use. Otherwise, run this once:
+Using the ohmyjob app? Its Settings page does everything below for you, one checked step at a time (see [the app in ARCHITECTURE.md](ARCHITECTURE.md#the-ohmyjob-app-app)), and `/ohmyjob:setup` keeps working for chat use. Otherwise, run this once:
 
 ```
 /ohmyjob:setup
@@ -125,7 +125,7 @@ Two rules for this folder:
 
 ### 2. Draft your master resume
 
-In the app, click **Draft master resume** on the Setup page (step 5). Or in a Code-tab session:
+In the app, click **Draft master resume** on the Settings page (step 5 of Setup). Or in a Code-tab session:
 
 ```
 /ohmyjob:master-resume

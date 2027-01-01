@@ -23,7 +23,7 @@ The workspace holds personal data (name, contact details, work history, applicat
 
 This section covers the ohmyjob app only. The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one. Today, plan-signed-in use like this draws from your plan's limits, but Anthropic says that holds "for now". Anthropic may limit or block it. See [Claude Code's legal page](https://code.claude.com/docs/en/legal-and-compliance) and the Claude [Help Center](https://support.claude.com/) article on using Claude Code with your plan.
 
-A round uses your plan's limits, and a Pro plan can run out partway through a round (apply-jobs with many workers uses the most). The limits strip in the app shows each plan-limit window.
+A round uses your plan's limits, and a Pro plan can run out partway through a round (apply-jobs with many workers uses the most). The foot of the app's sidebar shows each plan limit.
 
 ## No warranty
 

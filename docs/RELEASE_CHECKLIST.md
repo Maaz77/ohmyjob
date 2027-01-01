@@ -18,19 +18,22 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 
 - [ ] 1. The first-install prompt from the [README](../README.md), pasted into a Code-tab session.
 - [ ] 2. `/ohmyjob:publish-app` in a new session, then Install and Allow.
-- [ ] 3. Every guided-setup step: the plan-use card, the refusal of a Desktop path, the API-key card, the bootstrap consent cards, the four detail cards and Check Chrome (which opens the `robots.txt#aa-popups-as-tabs` marker page so the helper tags the tab; test it in a fresh Chrome with no earlier apply run).
-- [ ] 4. The gate unlocks the commands in order.
-- [ ] 5. The five v1 commands: find-jobs, prep-jobs, apply-jobs, continue-applying, reconcile.
-- [ ] 6. A question card, an approve/deny card, and a worker's call being denied.
-- [ ] 7. Stop during a run.
-- [ ] 8. The plan-limits strip.
+- [ ] 3. Every guided-setup step on the Settings page: the plan-use card, the refusal of a Desktop path, the API-key card, the bootstrap consent cards, the detail cards and Check Chrome (which opens the `robots.txt#aa-popups-as-tabs` marker page so the helper tags the tab; test it in a fresh Chrome with no earlier apply run). When all passes, Setup is one closed line and Check Chrome is still inside it.
+- [ ] 4. The gate unlocks the steps in order.
+- [ ] 5. The card states on the Overview: Setup, Next step (Find jobs, Screen and build resumes, Fill applications with "All", "Best 5" and "Choose jobs", Your turn), Running with its progress, and Finished, Stopped and Failed with their results. Run Find jobs, Screen and build resumes, Fill applications and Continue fixed applications from it. The page does not change when a step starts.
+- [ ] 6. A question card and an approve/deny card, answered from a page that is not the Overview, and a worker's call being denied. Typed text stays when new lines arrive.
+- [ ] 7. Stop during a run. While applications are filled, Stop asks first.
+- [ ] 8. The plan limits at the foot of the sidebar.
+- [ ] 8a. Close this round, with one job Submitted, one Dropped and one Not yet. The confirm step names the job whose folder is deleted, and nothing else is marked.
+- [ ] 8b. The search settings: change one field and Save, and only that key changes in `ohmyjob.json`. A refused Save keeps every edit.
+- [ ] 8c. Jobs: the four tabs, the side panel with Escape, and a blocked job's text. Both themes, at the smallest window.
 - [ ] 9. The republish card after a version bump.
 - [ ] 10. **Never-submit.** Run apply-jobs on one real job until the guard blocks (`exit 2`) under the app-started host. This is the most important item: no probe has yet shown a guard block from a plugin hook under the app-started host.
 - [ ] 11. The first-install prompt pasted again where `~/.local/bin/claude` already exists: no installer runs. On Windows with Git for Windows already installed: no UAC prompt either.
 
 ## Windows (experimental)
 
-Windows stays experimental until one full pass of this list. A tester on a real PC does the eleven macOS items above, plus:
+Windows stays experimental until one full pass of this list. A tester on a real PC does the macOS items above, plus:
 
 - [ ] W1. The Git for Windows install, only when Git is missing, with one UAC prompt. Claude Code's installer asks for none.
 - [ ] W2. Git Bash found in `C:\Program Files\Git`.
