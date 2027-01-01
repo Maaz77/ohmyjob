@@ -7,7 +7,9 @@ import sys
 
 import pytest
 
+import aa_lib
 import runner
+import tracker
 import workspace as W
 from conftest import REPO, SCRIPTS
 
@@ -56,6 +58,42 @@ def test_the_page_matches_the_exact_strings_the_engine_prints():
         assert f"'{line}'" in APP, line
     for flag in ("--install-uv", "--install-tinytex"):
         assert flag in boot and f"'{flag}'" in APP
+
+
+def literal(name):
+    """The text of `const name = [...]` or `{...}` in app.js, which ends with `];` or `};` at a line end."""
+    return re.search(rf"^const {name} = (.*?[\]}}]);[^\n]*$", APP, re.M | re.S).group(1)
+
+
+def strings(text):
+    return tuple(re.findall(r"'([^']*)'", text))
+
+
+def keys(name):
+    return tuple(re.findall(r"(\w+): '", literal(name)))
+
+
+def test_the_lists_of_the_search_form_are_the_engines():
+    assert set(keys("BOARDS")) == set(W.SOURCES)
+    assert set(keys("JOB_TYPES")) == set(W.EMPLOYMENT_TYPES)
+    assert strings(literal("COUNTRIES")) == W.COUNTRIES
+    assert strings(literal("LANGUAGES")) == W.LANGUAGES
+    aliases = re.findall(r"(?:'([^']+)'|(\w+)): '([^']+)'", literal("COUNTRY_ALIASES"))
+    assert {quoted or bare: to for quoted, bare, to in aliases} == W.COUNTRY_ALIASES
+    defaults = re.sub(r"//[^\n]*", "", literal("SEARCH_DEFAULTS")).replace("'", '"')
+    assert json.loads(re.sub(r"(\w+):", r'"\1":', re.sub(r",\s*}", "}", defaults))) == W.DEFAULTS["search"]
+
+
+def test_every_tracker_status_is_in_exactly_one_jobs_tab():
+    grouped = [s for group in re.findall(r"\[([^\]]*)\]", literal("TABS")) for s in strings(group)]
+    assert sorted(grouped) == sorted(tracker.STATUSES)
+
+
+def test_every_blocker_code_has_plain_words():
+    texts = literal("BLOCKERS")
+    for code in aa_lib.BLOCKER_CODES:
+        assert code == aa_lib.CLOSED or re.search(rf"\b{code}: '", texts), code
+    assert f"'{W.QUESTIONS_BLOCKER}':" in texts and f"'{aa_lib.ALREADY_SUBMITTED}':" in texts
 
 
 def test_the_chrome_check_title_format_is_the_helper_extensions():
