@@ -9,6 +9,17 @@ The rule, for every OPEN row (Found, Matched, Resume Built, Resume Failed, Pendi
   - its folder is already in Submitted/: the row becomes Submitted (nothing to move);
   - its folder is in Applications/: the row is left alone (the job is not reviewed yet);
   - no folder anywhere: the row becomes Deleted.
+With --submitted and/or --dropped (comma-separated job keys; an empty list counts as given) the candidate answers per job:
+  - a --submitted job becomes Submitted; its folder moves to Submitted/, also out of Applications/;
+  - a --dropped job becomes Deleted; its folder in Applications/, Pending-Review/ or Needs-Attention/ is deleted after
+    the tracker is saved;
+  - a job that is not named and has its folder in Pending-Review/ or Needs-Attention/ is kept: nothing changes;
+  - every other row follows the rule above. A Submitted row whose folder is still in Applications/ gets it moved.
+A key that is not a number, is in both lists, has no tracker row or no open row, a --submitted key without a folder, or a
+--dropped key whose only folder is in Submitted/ is refused (exit 3, nothing written).
+While a job is kept the round stays open: the questions and undo backups stay.
+--json prints one JSON object instead of the text report.
+
 Rows that are already Deleted or Skipped-LowFit, and rows with a blank or hand-typed status, are never written. A Submitted row whose folder is still in
 Pending-Review/ or Needs-Attention/ (an earlier run stopped after saving) only gets the folder moved. All terminal rows
 take part in matching and in the invariant. A row whose id is shared by several rows, or whose folder is claimed twice, is left untouched.
@@ -19,7 +30,7 @@ dropped: an unanswered or skipped question never carries over into the next roun
 Any undo-find-jobs tracker backup (.ohmyjob/backup/Job_Tracker-*.pre-undo.xlsx) is listed by the dry run and deleted by --apply.
 
 Invariant: the number of Submitted rows equals the number of folders in Submitted/ (after the planned changes).
-Default is a dry run; --apply writes the tracker and moves the folders. The dry run prints a plan digest; with
+Default is a dry run; --apply writes the tracker, moves the folders and deletes the dropped ones. The dry run prints a plan digest; with
 `--apply --expect <digest>` the run refuses (nothing written) when the plan has changed since.
 
 Exit codes: 0 clean, 1 done but some folder is unresolved, 2 invariant failed (nothing written), 3 fatal.
@@ -154,12 +165,50 @@ class Change:
     new_status: Optional[str]  # None: leave Status alone, append the note only
     note_line: str
     move_entry: Optional[FolderEntry]
+    delete_entry: Optional[FolderEntry] = None  # not a move: the invariant counts every move as a folder in Submitted/
 
 
-def plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes) -> list[Change]:
+def parse_keys(option: str, value: Optional[str]) -> set[str]:
+    keys = {k.strip() for k in (value or "").split(",") if k.strip()}
+    for key in sorted(keys):
+        if not key.isdigit():
+            fatal(f"{option}: '{key}' is not a job key (a number)")
+    return keys
+
+
+def read_answers(args, rows, entries) -> Optional[dict[str, str]]:
+    """{job key: new status} from --submitted and --dropped, or None when neither is given."""
+    if args.submitted is None and args.dropped is None:  # an empty list is an answer too: "none"
+        return None
+    submitted = parse_keys("--submitted", args.submitted)
+    dropped = parse_keys("--dropped", args.dropped)
+    if submitted & dropped:
+        fatal(f"In both --submitted and --dropped: {', '.join(sorted(submitted & dropped))}")
+    folder_roots = defaultdict(list)
+    for e in entries:
+        folder_roots[e.key].append(e.root)
+    for key in sorted(submitted | dropped):
+        statuses = [r["Status"] for r in rows if r["_key"] == key]
+        if not statuses:
+            fatal(f"No tracker row for job key {key}")
+        if not OPEN_STATUSES.intersection(statuses):
+            fatal(f"Job key {key} is not open (status: {statuses[0] or 'blank'})")
+        if key in submitted and key not in folder_roots:
+            fatal(f"--submitted: job key {key} has no folder")
+        # two rows with one id are ambiguous: they stay unresolved, like a job with two folders
+        if key in dropped and len(statuses) == 1 and folder_roots.get(key) == [W.SUBMITTED]:
+            fatal(f"--dropped: job key {key} has its folder in {W.SUBMITTED.name}/, so it was sent")
+    return {**dict.fromkeys(submitted, "Submitted"), **dict.fromkeys(dropped, "Deleted")}
+
+
+def plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes, answers=None):
+    """Returns (changes, kept rows). `answers` is read_answers(); None keeps nothing."""
     row_to_folder = {row["_index"]: path for path, row in final_resolved.items()}
     today = date.today().isoformat()
     changes: list[Change] = []
+    kept: list[dict] = []
+    # --submitted moves folders out of Applications/ too, so a move that failed there is finished like any other
+    unfinished_roots = REVIEWED_ROOTS if answers is None else (*REVIEWED_ROOTS, W.APPLICATIONS)
 
     for row in rows:
         if row["_index"] in entangled:
@@ -167,18 +216,27 @@ def plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes
         folder = row_to_folder.get(row["_index"])
         if row["Status"] == "Submitted":
             # An earlier run saved the tracker but did not finish the move: finish it now.
-            if folder is not None and entry_by_path[folder].root in REVIEWED_ROOTS:
+            if folder is not None and entry_by_path[folder].root in unfinished_roots:
                 changes.append(Change(row, None, "", entry_by_path[folder]))
             continue
         if row["Status"] not in OPEN_STATUSES:
             continue
-        if folder is None:
+        entry = entry_by_path[folder] if folder is not None else None
+        answer = (answers or {}).get(row["_key"])
+        if answer == "Deleted":
+            note = f"Reconciled {today}: dropped by the candidate, marked Deleted"
+            changes.append(Change(row, "Deleted", note, None, entry))  # read_answers refused Submitted/
+            continue
+        if entry is None:
             changes.append(Change(row, "Deleted", f"Reconciled {today}: no folder found, marked Deleted", None))
             continue
-        entry = entry_by_path[folder]
-        if entry.root == W.APPLICATIONS:
-            continue  # not reviewed yet
-        move = entry if entry.root in REVIEWED_ROOTS else None
+        if answer is None:
+            if entry.root == W.APPLICATIONS:
+                continue  # not reviewed yet
+            if answers is not None and entry.root in REVIEWED_ROOTS:
+                kept.append(row)
+                continue
+        move = entry if entry.root != W.SUBMITTED else None
         changes.append(
             Change(row, "Submitted", f"Reconciled {today}: folder found in {entry.root.name}/, marked Submitted", move)
         )
@@ -188,7 +246,7 @@ def plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes
         if stamp in (row["Notes"] or ""):
             continue  # already annotated; do not repeat on every run
         changes.append(Change(row, None, f"Reconciled {today}: {stamp}", None))
-    return changes
+    return changes, kept
 
 
 def compute_invariant(rows, changes, entries, final_resolved):
@@ -212,17 +270,31 @@ def compute_invariant(rows, changes, entries, final_resolved):
     )
 
 
-def plan_digest(changes: list[Change]) -> str:
-    """A short hash of what the plan would do (rows, statuses, moves), not of the dated note text."""
+def plan_digest(changes: list[Change], kept: list[dict]) -> str:
+    """A short hash of what the plan would do (rows, statuses, moves), not of the dated note text. A kept job counts
+    too: it decides whether the round closes."""
     parts = sorted(
         f"{c.row['_index']}|{c.new_status}|{c.move_entry.path if c.move_entry else ''}|{'n' if c.note_line else ''}"
+        + (f"|delete {c.delete_entry.path}" if c.delete_entry else "")
         for c in changes
     )
+    if kept:
+        parts.append("kept")
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:12]
 
 
-def build_report(apply_mode, applied, changes, unresolved, invariant, questions) -> str:
-    count_rows, count_folders, passed, rows_without_folder, folders_without_row = invariant
+def invariant_problems(invariant) -> list[str]:
+    """The lines that name the rows and folders that break the invariant."""
+    _, _, _, rows_without_folder, folders_without_row = invariant
+    return [
+        f"Submitted row without a folder in {W.SUBMITTED.name}/: sheet row {r['_index'] + 1}, "
+        f"{r['Company'] or '?'} - {r['Job Title'] or '?'}"
+        for r in rows_without_folder
+    ] + [f"folder in {W.SUBMITTED.name}/ without a Submitted row: {f.name}" for f in folders_without_row]
+
+
+def build_report(apply_mode, applied, changes, unresolved, invariant, questions, kept) -> str:
+    count_rows, count_folders, passed, _, _ = invariant
     lines: list[str] = []
     if not apply_mode:
         lines.append("DRY RUN - no changes written")
@@ -239,39 +311,88 @@ def build_report(apply_mode, applied, changes, unresolved, invariant, questions)
                 who
                 + f"{c.row['Status']} -> {c.new_status} (folder in {c.move_entry.root.name}/ moves to {W.SUBMITTED.name}/)"
             )
+        elif c.delete_entry is not None:
+            lines.append(
+                who + f"{c.row['Status']} -> {c.new_status} (folder in {c.delete_entry.root.name}/ is deleted)"
+            )
         elif c.new_status == "Submitted":
             lines.append(who + f"{c.row['Status']} -> Submitted (already in {W.SUBMITTED.name}/)")
         else:
             lines.append(who + f"{c.row['Status']} -> {c.new_status} (no folder)")
     for u in unresolved:
         lines.append(f"  unresolved ({u.reason}): {u.path.parent.name}/{u.path.name}")
+    for r in kept:
+        lines.append(
+            f"  kept (not named): sheet row {r['_index'] + 1}: {r['Company'] or '?'} - {r['Job Title'] or '?'}: "
+            f"stays {r['Status']}"
+        )
+    if kept:
+        lines.append(f"Jobs kept: {len(kept)} (the round stays open: questions and undo backups are not cleared)")
     if not apply_mode or applied:
         lines.append(f"Rows -> Submitted: {sum(1 for c in changes if c.new_status == 'Submitted')}")
         lines.append(f"Rows -> Deleted:   {sum(1 for c in changes if c.new_status == 'Deleted')}")
         lines.append(f"Folders moved:     {sum(1 for c in changes if c.move_entry is not None)}")
+        deleted = sum(1 for c in changes if c.delete_entry is not None)
+        if deleted:
+            lines.append(f"Folders deleted:   {deleted}")
         lines.append(
             f"Duplicate-row notes added: {sum(1 for c in changes if c.new_status is None and c.move_entry is None)}"
         )
-        lines.append(
-            f"Unanswered questions {'cleared' if applied else 'to clear'}: {questions}"
-            + ("  (they are dropped with the round; a job that runs again asks again)" if questions else "")
-        )
+        if kept:
+            lines.append(f"Unanswered questions kept: {questions}")
+        else:
+            lines.append(
+                f"Unanswered questions {'cleared' if applied else 'to clear'}: {questions}"
+                + ("  (they are dropped with the round; a job that runs again asks again)" if questions else "")
+            )
     lines.append(
         f"Invariant: {count_rows} Submitted rows == {count_folders} Submitted folders  {'PASS' if passed else 'FAIL'}"
     )
-    for r in rows_without_folder:
-        lines.append(
-            f"  Submitted row without a folder in {W.SUBMITTED.name}/: sheet row {r['_index'] + 1}, {r['Company'] or '?'} - {r['Job Title'] or '?'}"
-        )
-    for f in folders_without_row:
-        lines.append(f"  folder in {W.SUBMITTED.name}/ without a Submitted row: {f.name}")
+    lines += [f"  {line}" for line in invariant_problems(invariant)]
     lines.append(f"Unresolved folders: {len(unresolved)}")
-    lines.append(f"Plan digest: {plan_digest(changes)}")
+    lines.append(f"Plan digest: {plan_digest(changes, kept)}")
     return "\n".join(lines)
 
 
-def apply_changes(tracker: Tracker, changes: list[Change]) -> None:
-    """Save the tracker first (a stale file stops the run with nothing moved), then move the folders."""
+def json_report(applied, changes, kept, unresolved, invariant, questions, backups, warnings, answers) -> str:
+    def job(row: dict) -> dict:
+        return {
+            "key": row["_key"],
+            "company": str(row["Company"] or ""),
+            "title": str(row["Job Title"] or ""),
+            "status": row["Status"],  # the status before the change
+        }
+
+    submitted, dropped, missing = [], [], []
+    for c in changes:
+        if c.new_status == "Submitted":
+            submitted.append(job(c.row))
+        elif c.new_status == "Deleted":
+            (dropped if (answers or {}).get(c.row["_key"]) == "Deleted" else missing).append(job(c.row))
+    ok = invariant[2]
+    return json.dumps(
+        {
+            "applied": applied,
+            "ok": ok,
+            "digest": plan_digest(changes, kept),
+            "changes": len(changes),
+            "closes_round": ok and not kept,
+            "submitted": submitted,
+            "dropped": dropped,
+            "missing": missing,
+            "kept": [job(r) for r in kept],
+            "unresolved": [{"folder": f"{u.path.parent.name}/{u.path.name}", "reason": u.reason} for u in unresolved],
+            "questions": questions,
+            "backups": backups,
+            "problems": invariant_problems(invariant),
+            "warnings": warnings,
+        }
+    )
+
+
+def apply_changes(tracker: Tracker, changes: list[Change]) -> list[str]:
+    """Save the tracker first (a stale file stops the run with nothing moved or deleted), then move the folders and
+    delete the dropped ones. Returns what could not be moved or deleted."""
     moves = [(c.move_entry.path, W.SUBMITTED / c.move_entry.path.name) for c in changes if c.move_entry is not None]
     for _, dest in moves:
         if dest.exists():
@@ -288,18 +409,31 @@ def apply_changes(tracker: Tracker, changes: list[Change]) -> None:
         tracker.save()
     if moves:
         W.SUBMITTED.mkdir(parents=True, exist_ok=True)
-    left = []
+    warnings = []
+    left, left_applications = [], False
     for src, dest in moves:
         try:
             shutil.move(str(src), str(dest))
         except OSError as exc:
             # the tracker is saved already: the folders that stayed are listed, and the next run moves them
             left.append(f"{src.name} ({exc.strerror or exc})")
+            left_applications = left_applications or src.parent == W.APPLICATIONS
     if left:
-        print(
-            f"WARNING {len(left)} folder(s) were not moved to Submitted/ and stay where they are; the next "
-            f"reconcile moves them: {', '.join(left)}"
+        again = "the next reconcile" + (" with --submitted or --dropped" if left_applications else "")
+        warnings.append(
+            f"{len(left)} folder(s) were not moved to Submitted/ and stay where they are; {again} moves them: "
+            f"{', '.join(left)}"
         )
+    stuck = []
+    for path in (c.delete_entry.path for c in changes if c.delete_entry is not None):
+        try:
+            shutil.rmtree(path)
+        except OSError as exc:
+            stuck.append(f"{path.parent.name}/{path.name} ({exc.strerror or exc})")
+    if stuck:
+        # their rows are Deleted already, so no later run comes back for them
+        warnings.append(f"{len(stuck)} folder(s) were not deleted; delete them by hand: {', '.join(stuck)}")
+    return warnings
 
 
 def run(args) -> int:
@@ -312,37 +446,57 @@ def run(args) -> int:
     entry_by_path = {e.path: e for e in entries}
 
     final_resolved, unresolved, entangled, duplicate_notes = resolve(entries, rows)
-    changes = plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes)
+    answers = read_answers(args, rows, entries)
+    changes, kept = plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes, answers)
     invariant = compute_invariant(rows, changes, entries, final_resolved)
 
-    if args.apply and args.expect is not None and args.expect != plan_digest(changes):
+    if args.apply and args.expect is not None and args.expect != plan_digest(changes, kept):
         fatal(
-            f"The plan changed since the dry run (expected digest {args.expect}, now {plan_digest(changes)}). "
+            f"The plan changed since the dry run (expected digest {args.expect}, now {plan_digest(changes, kept)}). "
             "Nothing was applied; run the dry run again."
         )
     questions = pending_questions()
     applied = False
-    if invariant[2] and args.apply and (changes or questions):
+    warnings: list[str] = []
+
+    def clear(path: Path) -> None:
         try:
-            apply_changes(tracker, changes)
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            if not args.json:
+                raise
+            # the tracker is saved by now: the object must still say what was done
+            warnings.append(f"{path.name} could not be deleted; delete it by hand ({exc.strerror or exc})")
+
+    if invariant[2] and args.apply and (changes or (questions and not kept)):
+        try:
+            warnings = apply_changes(tracker, changes)
         except (TrackerError, OSError) as exc:
             fatal(str(exc))
-        # the tracker is written: the round is closed, so the questions nobody answered do not reach the next round
-        W.QUESTIONS_FILE.unlink(missing_ok=True)
+        if not args.json:  # at once: an error below must not swallow them
+            for warning in warnings:
+                print(f"WARNING {warning}")
+        if not kept:
+            # the tracker is written: the round is closed, so the questions nobody answered do not reach the next round
+            clear(W.QUESTIONS_FILE)
         applied = True
 
     backups = sorted((W.STATE_DIR / "backup").glob(UNDO_BACKUPS))
-    if args.apply and invariant[2]:  # the round is closed (or nothing was left to close): the undo backups go with it
+    done = args.apply and invariant[2] and not kept
+    if done:  # the round is closed (or nothing was left to close): the undo backups go with it
         for b in backups:
-            b.unlink(missing_ok=True)
-    print(build_report(args.apply, applied, changes, unresolved, invariant, questions))
-    if backups:
-        done = args.apply and invariant[2]
-        print(
-            f"Undo-find-jobs tracker backups {'deleted' if done else 'to delete'} ({len(backups)}): "
-            + ", ".join(b.name for b in backups)
-            + ("" if done else "  (reconcile --apply deletes them for good)")
-        )
+            clear(b)
+    if args.json:
+        print(json_report(applied, changes, kept, unresolved, invariant, questions, len(backups), warnings, answers))
+    else:
+        print(build_report(args.apply, applied, changes, unresolved, invariant, questions, kept))
+    if backups and not args.json:
+        state, hint = "to delete", "  (reconcile --apply deletes them for good)"
+        if done:
+            state, hint = "deleted", ""
+        elif kept:
+            state, hint = "kept", "  (the round stays open)"
+        print(f"Undo-find-jobs tracker backups {state} ({len(backups)}): {', '.join(b.name for b in backups)}{hint}")
     if not invariant[2]:
         return 2
     return 1 if unresolved else 0
@@ -354,6 +508,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     mode.add_argument("--dry-run", action="store_true", help="report only (the default)")
     mode.add_argument("--apply", action="store_true", help="write the tracker and move the folders")
     parser.add_argument("--expect", metavar="DIGEST", help="with --apply: refuse when the plan digest differs")
+    parser.add_argument("--submitted", metavar="KEYS", help="comma-separated job keys you submitted")
+    parser.add_argument("--dropped", metavar="KEYS", help="comma-separated job keys you gave up")
+    parser.add_argument("--json", action="store_true", help="print one JSON object instead of the text report")
     args = parser.parse_args(argv)
     if args.expect is not None and not args.apply:
         parser.error("--expect needs --apply")

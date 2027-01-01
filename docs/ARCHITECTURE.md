@@ -124,13 +124,13 @@ Plugin agents ignore `permissionMode`, so a hook returns an explicit allow for e
 
 | Command | Script | Job |
 |---|---|---|
-| `ohmyjob scrape` | `scrape.py`, `scrape_core.py` | Search, filter, dedupe, write job folders and tracker rows. |
+| `ohmyjob scrape` | `scrape.py`, `scrape_core.py` | Search, filter, dedupe, write job folders and tracker rows. While it searches, it keeps `.ohmyjob/run/scrape.json` up to date (not in a dry run). |
 | `ohmyjob add-job` | `add_job.py` | Add postings found by hand: fetch the page, read its schema.org JobPosting, check what is known (id, twin), write the folder, `job.md` and the `Found` row. No search filter applies. |
 | `ohmyjob undo-find-jobs [run] [--apply --expect D]` | `undo_find_jobs.py` | Remove the rows of one find run (by `Date Found` prefix, default the newest date) that are still `Found`/`Deleted`, and their `Applications/` folders; dry run first, tracker backup before the write. |
 | `ohmyjob prep <cmd>` | `pj.py` (hooks: `pj_hooks.py`) | Prep queue, briefs, yaml checks, build, records. |
 | `ohmyjob prep <cmd>` | `pj.py` (hooks: `pj_hooks.py`) | Prep queue, briefs, yaml checks, build, records. `work_auth.py` is its work authorization pre-pass. |
 | `ohmyjob apply <cmd>` | `aa.py`, `aa_lib.py` (hooks: `hooks.py`; `judge.py`, `lexicon.py`) | Apply queue, briefs, result checks, tab groups, questions. `gaps` and `authorize` (main session only, not the master) ask for and write the `# Work Authorization` lines before a run. |
-| `ohmyjob reconcile` | `reconcile.py` | Tracker versus folders; `--apply` also clears `questions.json`. |
+| `ohmyjob reconcile` | `reconcile.py` | Tracker versus folders, with an optional answer per job (`--submitted`, `--dropped`) and a `--json` report; `--apply` also clears `questions.json`, unless a job is kept. |
 | `ohmyjob resume build`, `build-all`, `build-jobs` | `resume_build.py` | Render one yaml (or every yaml of a folder except `Template*.yaml`, or the one named) to LaTeX, run `lualatex`, count pages. `build-jobs "<names>"` builds the single yaml of each named job folder and sets its row to `Resume Built`. The template is always the plugin's `resume/resume.tex.j2`; it also gets the raw yaml as `data`. |
 | `ohmyjob resume template` | `resume_build.py` | Print `TEMPLATE <path>` (the plugin's `resume.tex.j2`) and `WORKSPACE <path>`; creates nothing. |
 | `ohmyjob dream <cmd>` | `dream.py` (with `ledger.py`) | Group the new traces by ATS key, hand out one worker per key, check the notes, write `Dream_Report.md`, move the watermark; `reject` restores the last backup. |
@@ -340,7 +340,7 @@ The workspace is the `ohmyjob/` folder inside the project folder (the folder Cla
 | `ats/` | The ATS notes this workspace learned (Dream writes them). A note here replaces the plugin's note of the same name; the plugin ships only four generic notes. |
 | `Worker_Limits.json` | The progress watchdog of the application workers: `stall_nudge_calls`, `stall_stop_calls`, `repeat_deny_stop`, `call_budget`, `idle_minutes`. A missing file, key or unusable value falls back to the default. |
 | `Dream_Report.md` | What the last dream pass found: the metrics per ATS, the lessons, the proposals and the bugs. |
-| `.ohmyjob/` | `env.sh`, run state (`run/prep`, `run/apply`, `run/dream`), `catalog/` (the screening text catalog), `questions.json`, `last_report.txt`, `judge_cache.json` (the Haiku check's context-free button verdicts, kept across runs and voided when the prompts or the model alias change; never a failed check), `traces/` (`ledger.jsonl` and the redacted traces; never deleted with a run folder), `usage.jsonl` (the cost log of every prep, apply and continue run), `dream/` (the watermark and the backup of the last dream), `retro/` (the reviewed skips, refused proposals and the open pass; `retro/backup/` holds the state before the last pass) and `backup/` (`Profile-<timestamp>.md`, written before `resume master --apply` and before the first accepted retro edit). Do not edit. |
+| `.ohmyjob/` | `env.sh`, run state (`run/prep`, `run/apply`, `run/dream`, and `run/scrape.json`: the progress of the last search, per board its state, its terms done and the postings read), `catalog/` (the screening text catalog), `questions.json`, `last_report.txt`, `judge_cache.json` (the Haiku check's context-free button verdicts, kept across runs and voided when the prompts or the model alias change; never a failed check), `traces/` (`ledger.jsonl` and the redacted traces; never deleted with a run folder), `usage.jsonl` (the cost log of every prep, apply and continue run), `dream/` (the watermark and the backup of the last dream), `retro/` (the reviewed skips, refused proposals and the open pass; `retro/backup/` holds the state before the last pass) and `backup/` (`Profile-<timestamp>.md`, written before `resume master --apply` and before the first accepted retro edit). Do not edit. |
 | `.claude/settings.json` | Plugin enablement, environment, the allow rules for every tool call the masters and workers of the app commands make (`Bash(ohmyjob *)`, `Read`, `Edit`, `Agent`, `ToolSearch`, `Monitor`, `TaskStop` and the Claude in Chrome tools) and the `javascript_tool` deny; merged by setup. The runner passes the same allow list to the SDK as `allowed_tools`, because the CLI ignores a project's `permissions.allow` in a folder that was never trusted and a forked master's denied call cannot ask. A worker call that an allow rule covers never reaches the runner's worker deny; the PreToolUse guard hooks are the backstop for those. |
 | `.claude/CLAUDE.md` | In the project folder, like `settings.json`: a short guide with the never-submit rule, loaded by Claude Code at startup (plugin agents omit it); created by setup only when missing. |
 
@@ -399,6 +399,8 @@ Matching is by the leading job id of each folder name against the id of the row'
 | `Applications/` | Left alone; the job is not reviewed yet. `Applications/` is never touched. |
 | nowhere | Row becomes `Deleted`. |
 
+The table and the chart are for a run without `--submitted` and `--dropped`: with them, a named job follows the answer (also out of `Applications/`, and a dropped folder is deleted) and an unnamed job in `Pending-Review/` or `Needs-Attention/` is kept.
+
 `Deleted`, `Skipped-LowFit` and `Submitted` rows, and rows with a blank or hand-typed status, are never rewritten (a `Submitted` row only gets a stray folder moved), but all rows take part in matching and in the invariant. A row whose id is shared by several rows, or whose folder is claimed twice, is left untouched and reported. Folders without a leading id are ignored.
 
 Invariant: the number of `Submitted` rows equals the number of folders in `Submitted/` after the planned changes. If it fails, nothing is written (exit 2).
@@ -421,7 +423,7 @@ flowchart TD
     J -- no --> K["Report, exit 2, nothing written"]
     J -- yes --> L{"--apply?"}
     L -- no --> M["Dry run: report and plan digest"]
-    L -- yes --> N["Save the tracker once, move folders, report"]
+    L -- yes --> N["Save the tracker once, move folders, delete dropped folders, report"]
 ```
 
 Exit codes: 0 clean, 1 done but some folder unresolved, 2 invariant failed (nothing written), 3 fatal. The dry run prints a plan digest; `--apply --expect <digest>` refuses when the plan changed since.

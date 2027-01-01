@@ -14,6 +14,7 @@ matches exclude_companies is not dropped: it is recorded as a Deleted tracker ro
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import math
 import random
@@ -25,7 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from typing import Any, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 import freehire_source
 import languages as LANG
@@ -181,8 +182,11 @@ class Scraped(NamedTuple):
     repeated: int = 0  # freehire jobs met again under another term
 
 
-def scrape_board(board: str, search: dict, verbose: bool = False) -> Scraped:
-    """All rows of one board for every search term, its error text and its warnings (JobSpy reports both in attrs)."""
+def scrape_board(
+    board: str, search: dict, verbose: bool = False, on_term: Callable[[int, int], None] = lambda terms, read: None
+) -> Scraped:
+    """All rows of one board for every search term, its error text and its warnings (JobSpy reports both in attrs).
+    `on_term(terms finished, postings received)` is called in the calling thread as results arrive."""
     shown = SOURCE_NAMES.get(board, board.title())
     log.info("BOARD_START | board=%s | terms=%d", board, len(search["search_query"]), extra={"source": shown})
     if board == "freehire":
@@ -193,6 +197,7 @@ def scrape_board(board: str, search: dict, verbose: bool = False) -> Scraped:
             search["recency_days"],
             search["uk_sponsor_only"],
         )
+        on_term(len(search["search_query"]), found.fetched)
         log.info(
             "%s_SCRAPE_SUMMARY | terms=%d | results=%d | before filtering",
             board.upper(),
@@ -245,7 +250,10 @@ def scrape_board(board: str, search: dict, verbose: bool = False) -> Scraped:
 
     terms = search["search_query"]
     with ThreadPoolExecutor(max_workers=max(1, min(len(terms), workers_for(board)))) as pool:
-        results = list(pool.map(one_term, terms))  # map keeps the order of the terms: the first copy of a job wins
+        results = []
+        for result in pool.map(one_term, terms):  # map keeps the order of the terms: the first copy of a job wins
+            results.append(result)
+            on_term(1, 0 if result[1] is None else len(result[1]))
     rows: list[dict] = []
     errors: list[str] = []
     warnings: list[str] = []
@@ -266,6 +274,45 @@ def scrape_board(board: str, search: dict, verbose: bool = False) -> Scraped:
         extra={"source": shown},
     )
     return Scraped(rows, "; ".join(errors) or None, warnings)
+
+
+def write_progress(root: Path, progress: dict) -> None:
+    """<workspace>/.ohmyjob/run/scrape.json, for a reader that watches the search. It must never stop the search."""
+    path = root / ".ohmyjob" / "run" / "scrape.json"
+    tmp = path.with_name("scrape.json.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(progress), encoding="utf-8")
+        W.replace_file(tmp, path)
+    except OSError:
+        pass
+
+
+def search_boards(root: Path, boards: list[str], search: dict, verbose: bool, dry_run: bool) -> dict[str, Scraped]:
+    """scrape_board for each board in order, keeping the progress file up to date (a dry run writes none)."""
+    terms = len(search["search_query"])
+    states = [{"board": b, "state": "waiting", "terms": terms, "done": 0, "read": 0} for b in boards]
+    progress = {"started": time.time(), "boards": states}
+
+    def save() -> None:
+        if not dry_run:
+            write_progress(root, progress)
+
+    save()
+    scraped = {}
+    for board, state in zip(boards, states):
+
+        def on_term(finished: int, read: int) -> None:
+            state["done"] += finished
+            state["read"] += read
+            save()
+
+        state["state"] = "searching"
+        save()
+        got = scraped[board] = scrape_board(board, search, verbose, on_term)
+        state["state"] = "failed" if got.error and not got.rows else "done"
+        save()
+    return scraped
 
 
 def known_keys(root: Path) -> set[str]:
@@ -418,9 +465,7 @@ def run(root: Path, search: dict, dry_run: bool = False, git_snapshot: bool = Fa
     if git_snapshot and not dry_run:
         snapshot(root)
 
-    scraped = {
-        board: scrape_board(board, search, verbose) for board in boards
-    }  # minutes; the tracker is not open meanwhile
+    scraped = search_boards(root, boards, search, verbose, dry_run)  # minutes; the tracker is not open meanwhile
 
     tracker = open_tracker(root)  # a short load, change, save
     rows = tracker.rows()
