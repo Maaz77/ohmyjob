@@ -34,14 +34,6 @@ const LIMIT_STATUS = { allowed_warning: 'Close to the limit', rejected: 'Limit r
 const MIN_CLI = [2, 1, 306]; // the runner needs it
 const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
 const REQUIRED_SECTIONS = ['Fit Preferences', 'Resume', 'Follow Up Questions']; // Profile.md's level-1 sections that must be filled
-const SETTINGS = [ // [key in ohmyjob.json's search section, label, kind]
-  ['sources', 'Job boards (comma separated)', 'list'], ['search_query', 'Job titles (comma separated)', 'list'],
-  ['location', 'Location', 'text'], ['country', 'Country (needed for indeed and glassdoor)', 'text'],
-  ['recency_days', 'Only postings from the last N days (0 = no limit)', 'num'], ['results_per_term', 'Results per title and board', 'num'],
-  ['employment_types', 'Employment types (empty = all)', 'list'], ['exclude_companies', 'Skip these companies', 'list'],
-  ['exclude_seniority_level', 'Skip these seniority words', 'list'], ['filter_title_terms', 'Drop titles with these words', 'list'],
-  ['title_filter', 'Title filter: strict or off', 'text'], ['languages', 'Posting languages', 'list'], ['uk_sponsor_only', 'freehire: UK visa sponsors only', 'bool'],
-];
 const PAGE = 100;
 const STEPS = { // what one line says about each of the five steps
   'find-jobs': 'Searches your job boards for new postings.', 'prep-jobs': 'Scores the found jobs and builds a resume for each match.',
@@ -72,6 +64,14 @@ const BLOCKERS = {
   FAIL: 'The checks failed. Look the form over before you submit it.',
 };
 // ---------- search settings ----------
+const RECENCY = { 1: '24 hours', 3: '3 days', 7: '7 days', 30: '30 days', 0: 'Any time' };
+const LEVELS = ['Intern', 'Junior', 'Senior', 'Lead', 'Director'];
+const LANGUAGES = [
+  'ar', 'ast', 'bg', 'ca', 'cs', 'cy', 'da', 'de', 'el', 'en', 'enm', 'eo', 'es', 'et', 'fa', 'fi', 'fr', 'ga', 'gd', 'gl', 'grc', 'gv', 'hbs', 'he',
+  'hi', 'hu', 'hy', 'id', 'is', 'it', 'ka', 'la', 'lb', 'lt', 'lv', 'mk', 'ml', 'ms', 'nb', 'nl', 'nn', 'pl', 'pt', 'ro', 'ru', 'se', 'sk', 'sl',
+  'sq', 'sv', 'sw', 'tl', 'tr', 'uk',
+];
+const languageName = code => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(low(code)); } catch { return code; } };
 const SEARCH_DEFAULTS = { // the engine's, shown for a key the file does not have
   sources: ['linkedin'], search_query: [], location: '', country: '', recency_days: 1, results_per_term: 30,
   employment_types: ['fulltime', 'parttime', 'contract'], exclude_companies: [], exclude_seniority_level: [],
@@ -111,6 +111,7 @@ let S = { steps: [], loaded: false, busy: '', ask: '', msg: '', chromeMsg: '', t
 let rows = [], folders = new Map(), readAt = '';
 let runs = [], live = null, sel = null, last = null, starting = false;
 const fill = { mode: 'all', picked: new Set() };
+let edits = {}, typed = {}; // the search form's draft: only the keys the person changed, and what the text fields hold
 let round = null; // Close this round while it is open: { choice: Map(key -> s|n|d), view, plan, err }
 let trackerErr = '', reading = null, queued = null, logOf = 0, logN = 0;
 let limits = {}, blocked = false, clash = false, notifOk = true;
@@ -686,9 +687,9 @@ const checkDetails = async () => {
   const profile = await readText(`${WS}/Profile.md`);
   const empty = REQUIRED_SECTIONS.filter(n => !sectionBody(profile, n));
   const profileMsg = !profile ? 'Profile.md is missing.' : profile.includes('OHMYJOB-TEMPLATE') ? 'Profile.md still has the template marker line at its top. Delete it once the details are yours.' : empty.length ? `Fill in these Profile.md sections: ${empty.join(', ')}.` : '';
-  let settingsMsg = 'ohmyjob.json is missing.';
-  if (S.cfg) {
-    settingsMsg = '_template' in S.cfg ? 'Save the form below to replace the mock values.' : '';
+  let settingsMsg = S.broken ? 'ohmyjob.json is not valid JSON. Fix it first.' : 'ohmyjob.json is missing.';
+  if (S.cfg && !S.broken) {
+    settingsMsg = '_template' in S.cfg ? 'Save the search settings above to replace the example values.' : '';
     if (!settingsMsg) { const r = await exec(py, [`${plugin.dir}/scripts/settings_check.py`], { stdin: JSON.stringify(S.cfg) }); settingsMsg = r.out.trim().startsWith('ok') ? '' : r.out.trim().split('\n').pop(); }
   }
   return { ok: !!pdfs.length && !profileMsg && !settingsMsg, resumes: pdfs.length, profileMsg, settingsMsg };
@@ -697,8 +698,10 @@ const checkDetails = async () => {
 const refreshSetup = async () => {
   plugin = await findPlugin();
   py = await findPython();
-  S.cfg = await jsonAt(`${WS}/ohmyjob.json`);
-  if (!Object.keys(S.cfg).length) S.cfg = null;
+  // a file that no longer parses keeps the last readable settings, so the form and its draft stay on screen
+  const text = await readText(`${WS}/ohmyjob.json`), read = await jsonAt(`${WS}/ohmyjob.json`);
+  S.broken = !!text.trim() && !Object.keys(read).length && text.trim() !== '{}';
+  if (!S.broken) S.cfg = Object.keys(read).length ? read : null;
   if (plugin && S.acked && !S.cfg?.plan_use_acknowledged) { await writeAck(); S.cfg = await jsonAt(`${WS}/ohmyjob.json`); }
   S.extVersion = plugin ? (await jsonAt(`${plugin.dir}/chrome-extension/manifest.json`)).version || '' : '';
   const steps = [];
@@ -758,16 +761,24 @@ Object.assign(act, {
   uv() { S.ask = ''; return runBoot(['--install-uv']); },
   tex() { S.ask = ''; return runBoot(['--install-tinytex']); },
   async no() { S.ask = ''; S.msg = 'Not installed. The setup cannot go on without it.'; },
+  async discard() { edits = {}; typed = {}; S.formErr = ''; for (const i of $$('[data-add]')) i.value = ''; },
   async save() {
-    const f = $('form[data-form=settings]'), next = { ...S.cfg, search: { ...S.cfg?.search } };
-    for (const [k, , kind] of SETTINGS) {
-      const i = f.elements[k];
-      next.search[k] = kind === 'bool' ? i.checked : kind === 'num' ? Number(i.value) : kind === 'list' ? i.value.split(/[,\n]/).map(x => x.trim()).filter(Boolean) : i.value.trim();
-    }
+    for (const i of $$('[data-add]')) addTags(i);
+    S.formErr = '';
+    if (!list(val('search_query')).length) { S.formErr = '"search.search_query" Add at least one job title.'; return; }
+    const path = `${WS}/ohmyjob.json`, raw = await readText(path); // the file as it is now: only the changed keys go on top
+    let base;
+    if (raw.trim()) { try { base = JSON.parse(raw); } catch (e) { S.formErr = `ohmyjob.json is not valid JSON, fix it first: ${e.message}`; return; } }
+    else if ((await ls(WS)).some(e => e.name === 'ohmyjob.json')) { S.formErr = 'ohmyjob.json could not be read.'; return; }
+    else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
+    const sent = { ...edits }, next = { ...base, search: { ...base.search, ...sent } };
     delete next._template; // saving means the values are the candidate's
     const text = `${JSON.stringify(next, null, 2)}\n`, r = await exec(py, [`${plugin.dir}/scripts/settings_check.py`], { stdin: text });
-    S.formErr = r.out.trim().startsWith('ok') ? '' : r.out.trim().split('\n').pop();
-    if (!S.formErr) { await writeText(`${WS}/ohmyjob.json`, text); toast('Settings saved.'); }
+    if (!r.out.trim().startsWith('ok')) { S.formErr = r.out.trim().split('\n').pop().replace(/^ohmyjob: /, '') || 'The settings could not be checked.'; return; }
+    await writeText(path, text);
+    S.cfg = next;
+    for (const k of Object.keys(sent)) if (edits[k] === sent[k]) { delete edits[k]; if (k === 'location') delete typed.city; if (k === 'results_per_term') delete typed.results; }
+    toast('Settings saved.');
   },
   async chrome() { startRun('check-chrome'); },
   async extpage() {
@@ -778,20 +789,87 @@ Object.assign(act, {
 });
 const doAct = async name => {
   if (name === 'cancel') { exec.cur?.kill?.(); return; } // ends a sign-in that never returns
+  if (name === 'discard') { act.discard(); paint(); return; }
   if (S.busy || !act[name]) return;
   try { await act[name](); } catch (e) { toast(e.message); }
   S.busy = '';
   if (name !== 'chrome') { await refreshSetup(); renderSetup(); }
 };
 
-const settingsForm = () => {
-  const cur = S.cfg?.search || {};
-  return `<form data-form="settings" class="card form"><h2>Search settings</h2>${SETTINGS.map(([k, label, kind]) => {
-    const v = cur[k];
-    return kind === 'bool'
-      ? `<label class="row"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}><span>${esc(label)}</span></label>`
-      : `<label class="row"><span>${esc(label)}</span><input type="${kind === 'num' ? 'number' : 'text'}" name="${k}" value="${esc(kind === 'list' ? (v || []).join(', ') : v ?? '')}"></label>`;
-  }).join('')}${S.formErr ? `<p class="bad">${esc(S.formErr)}</p>` : ''}<div class="btns"><button type="button" class="go" data-act="save">Save settings</button></div></form>`;
+// ---------- the search form ----------
+// The text fields are in index.html and are never replaced: only the buttons and tags around them are rendered.
+const list = v => Array.isArray(v) ? v : [];
+const saved = k => S.cfg?.search?.[k] ?? SEARCH_DEFAULTS[k];
+const val = k => k in edits ? edits[k] : saved(k);
+// equal as the engine reads them, so a value set back to the saved one is no change and keeps its spelling
+const norm1 = (k, v) => k === 'country' ? countryKey(v) : k === 'title_filter' ? low(v) : k === 'sources' ? list(v).map(low)
+  : ['employment_types', 'exclude_seniority_level', 'languages'].includes(k) ? list(v).map(low).sort() : v;
+const same = (k, v) => JSON.stringify(norm1(k, v)) === JSON.stringify(norm1(k, saved(k)));
+const setVal = (k, v) => {
+  if (same(k, v)) delete edits[k]; else edits[k] = v;
+  S.formErr = '';
+};
+const has = (items, v) => list(items).some(x => low(x) === low(v));
+// the buttons of a list: the known values, then any other the file holds, so a Save can never drop it
+const options = (k, known) => [...known, ...[...list(saved(k)), ...list(val(k))].filter((v, i, all) => !has(known, v) && all.findIndex(x => low(x) === low(v)) === i)];
+const toggle = (k, v) => {
+  const now = list(val(k)), on = has(now, v);
+  if (k === 'sources' && on && now.length === 1) return; // at least one board
+  setVal(k, on ? now.filter(x => low(x) !== low(v)) : [...now, v]);
+};
+const addTags = input => {
+  const k = input.dataset.add, parts = k === 'exclude_companies' ? [input.value] : input.value.split(',');
+  let now = list(val(k));
+  for (const p of parts.map(x => x.trim()).filter(Boolean)) if (!has(now, p)) now = [...now, p];
+  if (input.value) { input.value = ''; setVal(k, now); }
+};
+const where = () => whereOf({ location: val('location'), country: val('country') });
+const setWhere = () => {
+  typed.city = $('#s-city').value;
+  const city = typed.city.trim(), country = $('#s-country').value, was = whereOf({ location: saved('location'), country: saved('country') });
+  if (city === was.city && country === was.country) { delete edits.location; delete edits.country; S.formErr = ''; return; }
+  setVal('location', [city, country && !low(city).includes(low(countryName(country))) ? countryName(country) : ''].filter(Boolean).join(', '));
+  setVal('country', country);
+};
+const pick = (k, v, text, on) => `<button data-set="${k}" data-v="${esc(v)}" aria-pressed="${on}">${esc(text)}</button>`;
+const tags = (k, name = x => x) => list(val(k)).map((v, i) => `<span class="tag">${esc(name(v))}<button data-drop="${k}" data-i="${i}" aria-label="Remove ${esc(name(v))}">×</button></span>`).join('');
+const SEARCH_ROWS = { location: 'where', country: 'where', uk_sponsor_only: 'where', exclude_companies: 'leave', exclude_seniority_level: 'leave' };
+const renderSearch = () => {
+  $('#search').hidden = !S.core;
+  if (!S.core) return;
+  for (const k of Object.keys(edits)) if (same(k, edits[k])) delete edits[k]; // the file caught up with the draft
+  const now = Object.fromEntries(Object.keys(SEARCH_DEFAULTS).map(k => [k, val(k)])), { city, country } = where();
+  $('#s-sum').textContent = searchText(now);
+  for (const k of ['search_query', 'exclude_companies', 'filter_title_terms']) setIf($(`#t-${k}`), tags(k));
+  setIf($('#t-languages'), tags('languages', languageName));
+  const days = [1, 3, 7, 30, 0], other = Number(saved('recency_days'));
+  if (!days.includes(other)) days.push(other);
+  setIf($('#t-recency_days'), days.map(n => pick('recency_days', n, RECENCY[n] || `${n} days`, Number(now.recency_days) === n)).join(''));
+  setIf($('#t-employment_types'), pick('employment_types', '', 'All types', !list(now.employment_types).length)
+    + options('employment_types', Object.keys(JOB_TYPES)).map(v => pick('employment_types', v, JOB_TYPES[low(v)] || v, has(now.employment_types, v))).join(''));
+  const on = list(now.sources), boards = [...on, ...options('sources', Object.keys(BOARDS)).filter(b => !has(on, b))];
+  setIf($('#t-sources'), boards.map(b => pick('sources', b, `${has(on, b) ? `${on.findIndex(x => low(x) === low(b)) + 1}. ` : ''}${BOARDS[low(b)] || b}`, has(on, b))).join(''));
+  setIf($('#t-exclude_seniority_level'), options('exclude_seniority_level', LEVELS).map(v => pick('exclude_seniority_level', v, v, has(now.exclude_seniority_level, v))).join(''));
+  setIf($('#s-country'), [['', 'No country'], ...[...COUNTRIES, ...(country && !COUNTRIES.includes(country) ? [country] : [])].map(c => [c, countryName(c)]).sort((a, b) => a[1].localeCompare(b[1]))]
+    .map(([c, name]) => `<option value="${esc(c)}">${esc(name)}</option>`).join(''));
+  setIf($('#s-lang'), `<option value="">Add a language</option>${LANGUAGES.filter(c => !has(now.languages, c)).map(c => [c, languageName(c)]).sort((a, b) => a[1].localeCompare(b[1])).map(([c, name]) => `<option value="${c}">${esc(name)}</option>`).join('')}`);
+  const put = (el, v) => { if (el.value !== v) el.value = v; };
+  put($('#s-country'), country);
+  put($('#s-city'), typed.city ?? city);
+  put($('#s-results'), typed.results ?? String(now.results_per_term ?? ''));
+  $('#s-strict').checked = low(now.title_filter) !== 'off';
+  $('#s-uk').hidden = !(country === 'uk' && has(now.sources, 'freehire'));
+  $('#s-uk input').checked = !!now.uk_sponsor_only;
+  // the engine's message goes next to the field it names, else into the save bar
+  const key = /"search\.(\w+)"/.exec(S.formErr || '')?.[1], at = key && $(`#e-${SEARCH_ROWS[key] || key}`);
+  for (const p of $$('#search [id^="e-"]')) { p.hidden = p !== at; p.textContent = p === at ? S.formErr.replace(/^"search\.search_query" /, '') : ''; }
+  if (at && S.formErr !== S.shownErr && at.closest('details')) at.closest('details').open = true;
+  S.shownErr = S.formErr;
+  const n = Object.keys(edits).length, example = !!S.cfg && '_template' in S.cfg;
+  $('#s-msg').textContent = S.formErr && !at ? S.formErr : at ? 'Not saved.' : example ? 'These are example values. Change them to yours, then save.' : n ? plural(n, 'unsaved change') : 'No unsaved changes';
+  $('#s-msg').className = S.formErr ? 'bad' : '';
+  $('#s-undo').hidden = !n;
+  $('#s-save').hidden = !n && !example;
 };
 const copyBtn = text => `<button data-copy="${esc(text)}">Copy</button>`;
 const installCard = (msg, old) => `<p class="bad">${esc(msg)}</p>${old ? '' : `<p>Repeat the first install in a Code-tab session in ${esc(ROOT)}. Paste this:</p><pre>${esc(FIRST_INSTALL())}</pre>`}<div class="btns">${old ? '' : copyBtn(FIRST_INSTALL())}<button data-act="recheck">Check again</button></div>`;
@@ -803,22 +881,23 @@ const chromeCard = () => {
 ${ext ? `<pre>${esc(ext)}</pre><div class="btns">${copyBtn(ext)}<button data-act="extpage">Open the Chrome extensions page</button></div>` : `<p class="sub">The helper folder path appears after the install step passes.</p><div class="btns"><button data-act="extpage">Open the Chrome extensions page</button></div>`}
 ${tick('sites', 'In the Claude extension\'s settings, per-site access is allowed for the job boards and company sites I will use.')}
 ${tick('signins', 'I am signed in to the job boards I use and to Google in this Chrome profile.')}
-<div class="btns"><button class="go" data-act="chrome" ${!S.core || live ? 'disabled' : ''}>Check Chrome</button></div>${!S.core ? '<p class="sub">Available after the install step passes.</p>' : ''}${S.chromeMsg ? `<p class="bad">${esc(S.chromeMsg)}</p>` : ''}`;
+<div class="btns"><button class="go" data-act="chrome" ${!S.core || live ? 'disabled' : ''}>Check Chrome</button></div>${live?.cmd === 'check-chrome' ? '<p class="sub">Checking Chrome…</p>' : ''}${!S.core ? '<p class="sub">Available after the install step passes.</p>' : ''}${S.chromeMsg ? `<p class="bad">${esc(S.chromeMsg)}</p>` : ''}`;
 };
 const stepCard = (n, title, st, body) => {
   const ok = st?.ok, locked = st?.locked;
-  return `<article class="card step${locked ? ' locked' : ''}"><h2>${n}. ${esc(title)} <span class="chip ${ok ? 'done' : locked ? '' : 'running'}">${ok ? 'done' : locked ? 'waiting' : 'to do'}</span></h2>${ok || locked ? (ok && st.msg ? `<p class="sub">${esc(st.msg)}</p>` : '') : body}</article>`;
+  return `<article class="card step${locked ? ' locked' : ''}"><h2>${n}. ${esc(title)} <span class="chip ${ok ? 'done' : locked ? '' : 'amber'}">${ok ? 'Done' : locked ? 'Waiting' : 'To do'}</span></h2>${ok || locked ? (ok && st.msg ? `<p class="sub">${esc(st.msg)}</p>` : '') : body}</article>`;
 };
 const renderSetup = () => {
+  renderSearch();
   if (!S.loaded) { setIf($('#setup'), '<p class="sub">Checking the setup…</p>'); return; }
-  if (S.chromeOk) { setIf($('#setup'), `<p class="sub">Setup is complete. These are your search settings.</p>${settingsForm()}`); return; }
+  const done = S.base && S.chromeOk;
   const [ack, folder, host, auth, boot, details] = S.steps, busy = S.busy ? `<p class="sub">${esc(S.busy)}</p>` : '';
   const cancelBtn = '<div class="btns"><button data-act="cancel">Cancel</button></div>';
   const yn = (what, yes) => `<p>${esc(what)}</p><div class="btns"><button class="go" data-act="${yes}">Yes, install it</button><button data-act="no">No</button></div>`;
   const askUv = yn('uv (a Python tool) is not installed. Install it with its official installer into the plugin\'s data folder?', 'uv');
   const askTex = yn('No working LaTeX was found. Install TinyTeX (about 250 MB, into the plugin\'s data folder, no admin rights) so resume PDFs can be built?', 'tex');
   const consent = '<p>This installs a Python environment, the app\'s Python package, a LaTeX check for resume PDFs and a copy of the helper extension, all into the plugin\'s data folder. Nothing goes to your PATH.</p><div class="btns"><button class="go" data-act="boot">OK to install</button></div>';
-  setIf($('#setup'), [
+  setIf($('#setup'), `<details data-d="setup-${done ? 'done' : 'todo'}" ${done ? '' : 'open'}><summary data-s="setup">${done ? 'Setup is complete' : 'Setup'}</summary>${[
     stepCard(0, 'Using your Claude plan', ack, `<p>The app starts Claude Code for you, signed in with your own plan. Anthropic's terms tell developers to use API keys and are not clear about apps like this one, so Anthropic may limit or block it. A round uses your plan's limits, and a Pro plan can run out partway through one.</p>${S.ackErr ? `<p class="bad">${esc(S.ackErr)}</p>` : ''}<div class="btns"><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a><button class="go" data-act="ack">I understand</button></div>`),
     stepCard(1, 'Job-search folder', folder, installCard(folder.msg || '')),
     stepCard(2, 'Claude Code and Git', host, installCard(host.msg || '', host.old)),
@@ -829,9 +908,9 @@ const renderSetup = () => {
     stepCard(5, 'Your details', details, `<p>${details.resumes ? `${details.resumes} resume PDF found.` : 'Put at least one resume PDF (not a Template) in your resumes folder.'} <button data-open-path="${esc(`${WS}/Default_Resume_Files`)}">Open folder</button></p>
 <p>Master resume: drafts the Resume section of Profile.md from your resume files; then fill in the rest and delete its first line.</p><div class="btns"><button class="go" data-run="master-resume" ${!S.core || live ? 'disabled' : ''}>Draft master resume</button><a class="btn" href="#files">Edit Profile.md</a></div>
 ${details.profileMsg ? `<p class="bad">${esc(details.profileMsg)}</p>` : '<p class="sub">Profile.md is filled in.</p>'}
-${settingsForm()}${details.settingsMsg && !S.formErr ? `<p class="sub">${esc(details.settingsMsg)}</p>` : ''}`),
+${details.settingsMsg ? `<p class="bad">${esc(details.settingsMsg.replace(/^ohmyjob: /, ''))}</p>` : ''}`),
     stepCard(6, 'Chrome (needed to apply)', { ok: S.chromeOk }, chromeCard()),
-  ].join(''));
+  ].join('')}${done ? `<article class="card">${chromeCard()}</article>` : ''}</details>`);
 };
 
 // ---------- files ----------
@@ -880,6 +959,13 @@ document.addEventListener('click', e => {
   else if (d.run) startRun(d.run, d.args || '');
   else if (d.st !== undefined) { jf = d.st || 'All'; jpage = 0; location.hash = 'jobs'; }
   else if (d.fill) { fill.mode = d.fill; paint(); }
+  else if (d.set) {
+    if (d.set === 'recency_days') setVal(d.set, Number(d.v));
+    else if (d.set === 'employment_types' && !d.v) setVal(d.set, []);
+    else toggle(d.set, d.v);
+    paint();
+  }
+  else if (d.drop) { setVal(d.drop, list(val(d.drop)).filter((_, i) => i !== Number(d.i))); paint(); }
   else if (d.f) { jf = d.f; jpage = 0; renderJobs(); }
   else if (d.k) { job = rows.find(r => String(r._key) === d.k) || null; renderPanel(); }
   else if (d.close) { job = null; renderPanel(); }
@@ -911,6 +997,32 @@ document.addEventListener('click', e => {
   else if (d.copy) navigator.clipboard.writeText(d.copy).then(() => toast('Copied.')).catch(() => toast('Could not copy.'));
   else if (d.openPath) D.shell.openPath(d.openPath).catch(err => toast(err.message));
 });
+// a click on a button of the form leaves the text field focused: nothing moves under the pointer before the click lands
+$('#search').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+$('#search').addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 's-city') setWhere();
+  else if (t.id === 's-results') { typed.results = t.value; setVal('results_per_term', t.value.trim() === '' ? saved('results_per_term') : Number(t.value)); }
+  else return; // a tag is added by Enter, a comma or leaving the field
+  renderSearch();
+});
+$('#search').addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 's-country') setWhere();
+  else if (t.id === 's-lang' && t.value) toggle('languages', t.value);
+  else if (t.dataset.flag === 'uk_sponsor_only') setVal('uk_sponsor_only', t.checked);
+  else if (t.dataset.flag === 'title_filter') setVal('title_filter', t.checked ? 'strict' : 'off');
+  else return;
+  renderSearch();
+});
+$('#search').addEventListener('keydown', e => {
+  const t = e.target;
+  if (!t.dataset.add || !(e.key === 'Enter' || (e.key === ',' && t.dataset.add !== 'exclude_companies'))) return;
+  e.preventDefault();
+  addTags(t);
+  renderSearch();
+});
+$('#search').addEventListener('focusout', e => { if (e.target.dataset.add && e.target.value) { addTags(e.target); renderSearch(); } });
 document.addEventListener('change', e => {
   const k = e.target.dataset?.tick;
   if (k) { S.ticks[k] = e.target.checked; saveState(); }

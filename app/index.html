@@ -204,14 +204,39 @@ tbody tr:hover td{background:var(--panel)}
 #f-btns{margin-top:8px}
 
 /* settings */
-#setup{display:grid;gap:12px;max-width:760px;margin-top:16px}
+#setup{max-width:760px;margin-top:16px}
+#setup>details>summary{padding:8px 0}
+#setup .card{margin-top:12px}
+.search{max-width:760px;margin-top:16px;padding:0;overflow:hidden}
+.sum{padding:16px 24px;background:var(--panel)}
+.sum small{color:var(--mute);font-size:12px}
+.sum p{margin:4px 0 0;overflow-wrap:anywhere}
+.set{display:grid;grid-template-columns:144px minmax(0,1fr);gap:16px;padding:12px 24px;border-top:1px solid var(--line)}
+.set .l{font-weight:500;padding-top:6px;line-height:20px}
+.set .l small{display:block;font-weight:400;font-size:12px;color:var(--mute)}
+.set p{margin:8px 0 0}
+.c{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+span.c{display:contents}
+.c button[aria-pressed=true]{background:var(--blue2);border-color:var(--blue);color:var(--blue)}
+.c input[type=text]{flex:0 1 176px}
+.c select{flex:0 1 200px}
+.c input[type=number]{width:96px}
+.c .sub{margin:0}
+.levels{margin-top:8px}
+.check{display:inline-flex;gap:8px;align-items:center;min-height:32px;cursor:pointer}
+.tag{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding-left:12px;border-radius:8px;background:var(--side);overflow-wrap:anywhere}
+.tag button{min-height:30px;padding:0 8px;border:0;background:none}
+.adv{margin:0;border-top:1px solid var(--line)}
+.adv>summary{padding:12px 24px;border-radius:0}
+.save{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 24px;border-top:1px solid var(--edge)}
+.save span{flex:1 1 200px;color:var(--mute)}
+.save span.bad{color:var(--red)}
 .step.locked{opacity:.55}
 .step p{margin:8px 0}
-.row{display:flex;gap:8px;align-items:center;margin:8px 0}
-.form .row{flex-wrap:wrap}
-.form .row span{flex:1 1 260px}
-.form .row input[type=text],.form .row input[type=number]{flex:1 1 220px}
-@media(max-width:900px){.aw,.menu .r{grid-template-columns:minmax(0,1fr)}}
+.step .btns{margin:8px 0}
+.row{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
+.row input{margin-top:2px}
+@media(max-width:900px){.aw,.menu .r{grid-template-columns:minmax(0,1fr)}.set{grid-template-columns:104px minmax(0,1fr);gap:12px;padding:12px 16px}.sum,.save,.adv>summary{padding-left:16px;padding-right:16px}}
 </style>
 </head>
 <body>
@@ -268,6 +293,22 @@ tbody tr:hover td{background:var(--panel)}
     </section>
     <section class="page" id="pg-setup">
       <h1>Settings</h1>
+      <div class="card search" id="search" hidden>
+        <div class="sum"><small>Your search</small><p id="s-sum" aria-live="polite"></p></div>
+          <div class="set"><div class="l">Job titles<small>One search per title</small></div><div><div class="c"><span class="c" id="t-search_query"></span><input type="text" id="add-search_query" data-add="search_query" aria-label="Add title" placeholder="Add title"></div><p class="bad" id="e-search_query" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Where</div><div><div class="c"><input type="text" id="s-city" data-where="1" aria-label="City or region" placeholder="City or region"><select id="s-country" data-where="1" aria-label="Country"></select><label class="check" id="s-uk" hidden><input type="checkbox" data-flag="uk_sponsor_only">Only UK visa sponsors</label></div><p class="bad" id="e-where" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Posted in the last</div><div><div class="c" id="t-recency_days"></div><p class="bad" id="e-recency_days" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Job type</div><div><div class="c" id="t-employment_types"></div><p class="bad" id="e-employment_types" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Job boards<small>Searched in this order</small></div><div><div class="c" id="t-sources"></div><p class="bad" id="e-sources" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Leave out<small>Companies and levels</small></div><div><div class="c"><span class="c" id="t-exclude_companies"></span><input type="text" id="add-exclude_companies" data-add="exclude_companies" aria-label="Add a company" placeholder="Add a company"></div><div class="c levels" id="t-exclude_seniority_level" role="group" aria-label="Levels to leave out"></div><p class="bad" id="e-leave" role="alert" hidden></p></div></div>
+          <details class="adv" id="s-adv"><summary>Advanced</summary>
+          <div class="set"><div class="l">Results<small>Per title and board</small></div><div><div class="c"><input type="number" id="s-results" min="1" aria-label="Results per title and board"><span class="sub">freehire ignores this.</span></div><p class="bad" id="e-results_per_term" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Drop titles<small>Words that drop a job</small></div><div><div class="c"><span class="c" id="t-filter_title_terms"></span><input type="text" id="add-filter_title_terms" data-add="filter_title_terms" aria-label="Add a word" placeholder="Add a word"></div><p class="bad" id="e-filter_title_terms" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Title match</div><div><label class="check"><input type="checkbox" id="s-strict" data-flag="title_filter">Keep only titles that match a job title</label><p class="bad" id="e-title_filter" role="alert" hidden></p></div></div>
+          <div class="set"><div class="l">Languages<small>Of the job titles</small></div><div><div class="c"><span class="c" id="t-languages"></span><select id="s-lang" aria-label="Add a language"></select></div><p class="sub">Helps to match word forms. It does not filter by language.</p><p class="bad" id="e-languages" role="alert" hidden></p></div></div>
+          </details>
+        <div class="save"><span id="s-msg" aria-live="polite"></span><button id="s-undo" data-act="discard">Discard</button><button id="s-save" class="go" data-act="save">Save changes</button></div>
+      </div>
       <div id="setup"></div>
     </section>
   </main>
