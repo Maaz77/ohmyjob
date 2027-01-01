@@ -14,13 +14,9 @@ const DISCLAIMER = 'https://github.com/Maaz77/ohmyjob/blob/main/DISCLAIMER.md#ru
 const BLOCKED_TEXT = 'Anthropic no longer lets the app run Claude Code on your plan. ohmyjob still works in Claude Code: open the Code tab in your job-search folder and type /ohmyjob:find-jobs (or the command you wanted).';
 const REPUBLISH_TEXT = 'Open Claude, run /ohmyjob:publish-app in your JobSearch folder, then click Allow again: each new version asks once.';
 const WORKSPACE_DIRS = ['Applications', 'Pending-Review', 'Needs-Attention', 'Submitted'];
-const STATIONS = [ // [status, name, command that moves its jobs on, what it does]
-  ['Found', 'Found', 'find-jobs', 'finds new jobs'],
-  ['Matched', 'Matched', 'prep-jobs', 'screens Found, builds resumes'],
-  ['Resume Built', 'Resume built', 'apply-jobs', 'fills forms, stops before submit'],
-  ['Needs Attention', 'Needs you', 'continue-applying', 'continues the tabs you fixed'],
-  ['Pending Review', 'Pending review', 'reconcile', 'files what you submitted'],
-  ['Submitted', 'Submitted', null, ''],
+const STATIONS = [ // [status, name, colour of its dot when it has jobs]
+  ['Found', 'Found', 'blue'], ['Matched', 'Matched', 'blue'], ['Resume Built', 'Resume built', 'blue'],
+  ['Needs Attention', 'Needs you', 'amber'], ['Pending Review', 'Pending review', 'amber'], ['Submitted', 'Submitted', 'green'],
 ];
 const YOU = new Set(['Needs Attention', 'Pending Review']);
 const COMMANDS = ['find-jobs', 'prep-jobs', 'apply-jobs', 'continue-applying', 'reconcile', 'master-resume'];
@@ -32,6 +28,7 @@ const NAMES = { // what the person reads; ids, hashes and command names stay
 };
 const LIMITS = { five_hour: '5-hour limit', seven_day: 'Weekly limit' };
 const BOARDS = { linkedin: 'LinkedIn', freehire: 'freehire', indeed: 'Indeed', glassdoor: 'Glassdoor', google: 'Google', zip_recruiter: 'ZipRecruiter', hellowork: 'HelloWork', bayt: 'Bayt', naukri: 'Naukri', bdjobs: 'BDJobs' };
+const JOB_TYPES = { fulltime: 'Full-time', parttime: 'Part-time', contract: 'Contract', temporary: 'Temporary', internship: 'Internship', perdiem: 'Per diem', volunteer: 'Volunteer', other: 'Other' };
 const LIMIT_STATUS = { allowed_warning: 'Close to the limit', rejected: 'Limit reached' };
 const MIN_CLI = [2, 1, 306]; // the runner needs it
 const PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library/Mobile Documents']; // under home; the last is iCloud Drive
@@ -45,12 +42,74 @@ const SETTINGS = [ // [key in ohmyjob.json's search section, label, kind]
   ['title_filter', 'Title filter: strict or off', 'text'], ['languages', 'Posting languages', 'list'], ['uk_sponsor_only', 'freehire: UK visa sponsors only', 'bool'],
 ];
 const PAGE = 100;
+const STEPS = { // what one line says about each of the five steps
+  'find-jobs': 'Searches your job boards for new postings.', 'prep-jobs': 'Scores the found jobs and builds a resume for each match.',
+  'apply-jobs': 'Fills the application forms and stops before Submit.', 'continue-applying': 'Goes on with the applications you fixed in Chrome.',
+  reconcile: 'Records what you submitted and tidies the tracker.',
+};
+const RUNNING = {
+  'find-jobs': 'Searching for jobs', 'prep-jobs': 'Screening jobs and building resumes', 'apply-jobs': 'Filling applications',
+  'continue-applying': 'Continuing your fixed applications', 'master-resume': 'Drafting your master resume', 'check-chrome': 'Checking Chrome',
+};
+const SETUP_STEPS = ['Using your Claude plan', 'Job-search folder', 'Claude Code and Git', 'Sign in', 'One-time installs', 'Your details'];
+const CLOSED = new Set(['Skipped-LowFit', 'Submitted', 'Deleted']); // not open
+const PREP_PILL = { Matched: ['blue', 'Building resume'], 'Resume Built': ['green', 'Resume ready'], 'Resume Failed': ['red', 'Resume failed'], 'Skipped-LowFit': ['', 'Not a fit'], Deleted: ['', 'Closed or duplicate'] };
+const BOARD_STATE = { waiting: ['', 'Waiting'], searching: ['blue', 'Searching'], done: ['green', 'Done'], failed: ['red', 'Failed'] };
+// what to do for a blocked job, by what follows "Needs Attention, " (and "blocked: ") in its last note
+const BLOCKERS = {
+  CAPTCHA: 'Solve the CAPTCHA.', ACCOUNT_WALL: 'Sign in, or create your account on the site.',
+  GOOGLE_NO_REF: 'Sign in with Google by hand.', GOOGLE_MISSED: 'Sign in with Google by hand.',
+  NOT_ACCESSIBLE: 'The form cannot be read. Fill it in by hand.', LOAD_FAIL: 'The page did not load. Reload it.',
+  NO_APPLY_CONTROL: 'No apply button was found. Read the posting for another way to apply.',
+  UPLOAD_HANG: 'The resume upload got stuck. Attach the resume by hand.',
+  FILL_REVIEW: 'Your profile does not back up some of the answers. Check them.',
+  STALLED: 'The form is only partly filled. Finish it by hand.', TIMEOUT: 'The form is only partly filled. Finish it by hand.',
+  OTHER: 'The form is only partly filled. Finish it by hand.',
+  'questions for the candidate': 'It needs an answer from you. Continue fixed applications asks again.',
+  'already submitted': 'The site says this application is already in. Check it.',
+  ALARM: 'The page shows a submission message. Check now whether it was sent.',
+  FAIL: 'The checks failed. Look the form over before you submit it.',
+};
+// ---------- search settings ----------
+const SEARCH_DEFAULTS = { // the engine's, shown for a key the file does not have
+  sources: ['linkedin'], search_query: [], location: '', country: '', recency_days: 1, results_per_term: 30,
+  employment_types: ['fulltime', 'parttime', 'contract'], exclude_companies: [], exclude_seniority_level: [],
+  filter_title_terms: [], title_filter: 'strict', languages: ['en'], uk_sponsor_only: false,
+};
+const COUNTRIES = [
+  'argentina', 'australia', 'austria', 'bahrain', 'belgium', 'brazil', 'canada', 'chile', 'china', 'colombia', 'costa rica',
+  'czech republic', 'denmark', 'ecuador', 'egypt', 'finland', 'france', 'germany', 'greece', 'hong kong', 'hungary', 'india',
+  'indonesia', 'ireland', 'israel', 'italy', 'japan', 'kuwait', 'luxembourg', 'malaysia', 'mexico', 'morocco', 'netherlands',
+  'new zealand', 'nigeria', 'norway', 'oman', 'pakistan', 'panama', 'peru', 'philippines', 'poland', 'portugal', 'qatar',
+  'romania', 'saudi arabia', 'singapore', 'south africa', 'south korea', 'spain', 'sweden', 'switzerland', 'taiwan',
+  'thailand', 'türkiye', 'ukraine', 'united arab emirates', 'uk', 'usa', 'uruguay', 'venezuela', 'vietnam',
+];
+const COUNTRY_ALIASES = { czechia: 'czech republic', turkey: 'türkiye', uae: 'united arab emirates', 'united kingdom': 'uk', us: 'usa', 'united states': 'usa' };
+const COUNTRY_NAMES = { uk: 'United Kingdom', usa: 'United States' };
+const low = v => String(v ?? '').trim().toLowerCase();
+const countryKey = v => COUNTRY_ALIASES[low(v)] || low(v);
+const countryName = k => COUNTRY_NAMES[k] || k.replace(/(^| )\p{L}/gu, c => c.toUpperCase());
+const whereOf = s => { // location is "City, Country": split off the country for the two controls
+  const key = countryKey(s.country), parts = String(s.location || '').split(',').map(x => x.trim()), tail = countryKey(parts.at(-1));
+  if (COUNTRIES.includes(tail) && (!key || tail === key)) return { city: parts.slice(0, -1).join(', '), country: tail };
+  return { city: String(s.location || '').trim(), country: key };
+};
+const andList = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
+const searchText = s => {
+  const titles = s.search_query || [];
+  if (!titles.length) return 'Add a job title to start a search.';
+  const boards = (s.sources || []).map(b => BOARDS[low(b)] || b), { city, country } = whereOf(s);
+  const place = [city, country && !low(city).includes(low(countryName(country))) ? countryName(country) : ''].filter(Boolean).join(', ');
+  const days = Number(s.recency_days), types = (s.employment_types || []).map(t => (JOB_TYPES[low(t)] || t).toLowerCase());
+  return `Searches ${boards.join(', then ')}${boards.length > 1 ? ',' : ''} for ${andList(titles)}${place ? ` in ${place}` : ''}. Posted ${days === 0 ? 'at any time' : days === 1 ? 'in the last 24 hours' : `in the last ${days} days`}, ${types.length ? `${andList(types)} only` : 'all job types'}.`;
+};
 
 let D = null, home = '', ROOT = '', WS = '', WIN = false;
 let plugin = null, py = '', cli = '', bash = '', installs = [];
 let S = { steps: [], loaded: false, busy: '', ask: '', msg: '', chromeMsg: '', ticks: {}, chrome: '', cfg: null, history: [] };
 let rows = [], folders = new Map(), readAt = '';
-let runs = [], live = null, sel = null, starting = false;
+let runs = [], live = null, sel = null, last = null, starting = false;
+const fill = { mode: 'all', picked: new Set() };
 let trackerErr = '', reading = null, queued = null, logOf = 0, logN = 0;
 let limits = {}, blocked = false, clash = false, notifOk = true;
 let jf = 'All', jpage = 0, job = null, page = '';
@@ -106,6 +165,11 @@ const readTracker = async () => {
     for (const e of await ls(`${WS}/${dir}`)) if (!e.isFile) { const key = e.name.split('_')[0]; if (!found.has(key)) found.set(key, `${WS}/${dir}/${e.name}`); }
   }
   rows = next; folders = found; readAt = clock(Date.now()); trackerErr = '';
+  if (live?.changed && live.before) for (const x of rows) { // the jobs of a screening run, oldest change first
+    const key = String(x._key);
+    if (live.seen.get(key) !== x.Status) { live.changed.delete(key); if (x.Status !== 'Found') live.changed.add(key); }
+    live.seen.set(key, x.Status);
+  }
   paint();
   return true;
 };
@@ -153,7 +217,8 @@ const startRun = async (command, args = '') => {
   // the tracker as it is before the run, for its results; null when it cannot be read: the result is then unknown, not 0
   const before = !check && command !== 'master-resume' && await loadTracker() ? snap() : null;
   starting = false;
-  const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], lines: 0, tasks: new Map(), cards: [], before, result: null, proc: null };
+  const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], lines: 0, tasks: new Map(), cards: [], before, result: null, proc: null, ticks: 0 };
+  if (command === 'prep-jobs' && before) Object.assign(r, { changed: new Set(), seen: new Map([...before].map(([k, v]) => [k, v.s])) });
   const argv = [`${plugin.dir}/scripts/runner.py`, ROOT, command, '--cli-path', cli, ...(args ? [`--args=${args}`] : [])];
   const p = D.childProcess.spawn(py, argv, { cwd: ROOT });
   r.proc = p; live = sel = r; runs.unshift(r);
@@ -189,7 +254,7 @@ const results = r => {
   if (r.cmd === 'find-jobs') {
     const fresh = rows.filter(x => x.Status === 'Found' && !was(x)), by = {};
     for (const x of fresh) { const b = BOARDS[String(x.Source).toLowerCase()] || x.Source || 'other'; by[b] = (by[b] || 0) + 1; }
-    return { n: fresh.length, headline: plural(fresh.length, 'new job'), detail: Object.entries(by).map(([b, n]) => `${n} ${b}`).join(', ') };
+    return { n: fresh.length, headline: plural(fresh.length, 'new job'), detail: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([b, n]) => `${n} ${b}`).join(', ') };
   }
   if (r.cmd === 'prep-jobs') {
     const screened = rows.filter(x => was(x)?.s === 'Found' && x.Status !== 'Found');
@@ -211,6 +276,7 @@ const record = r => {
   saveState();
 };
 const finishRun = async r => {
+  last = r;
   paint();
   if (r.cmd === 'master-resume') {
     await refreshSetup();
@@ -260,7 +326,7 @@ const renderBanners = () => {
     blocked ? `<div class="banner"><span>${esc(BLOCKED_TEXT)}</span><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a></div>` : '',
     !notifOk ? '<div class="banner"><span>Allow notifications to hear when a run needs you.</span><button data-notif="1">Allow notifications</button></div>' : '',
     !plugin ? '<div class="banner"><span>The ohmyjob plugin is not installed in ~/JobSearch. Run the first-install prompt from the README.</span></div>' : '',
-    plugin && S.loaded && !S.base ? '<div class="banner"><span>Finish the setup to unlock the commands.</span><a class="btn" href="#setup">Open Settings</a></div>' : '',
+    plugin && S.loaded && !S.base && page !== 'overview' && page !== 'setup' ? '<div class="banner"><span>Finish the setup to start the steps.</span><a class="btn" href="#setup">Open Settings</a></div>' : '',
   ].join(''));
 };
 const resetText = at => `resets ${at.toDateString() === new Date().toDateString() ? '' : `${at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} `}at ${clock(at)}`;
@@ -272,18 +338,144 @@ const renderLimits = () => setIf($('#limits'), Object.values(limits).map(l => {
   return `<div class="lim${u >= 80 ? ' hi' : ''}" style="--p:${Math.min(u ?? 0, 100)}%"><span>${esc(LIMITS[l.window] || l.window || 'limit')}</span><b>${u === null ? '' : `${Math.round(u)}%`}</b>${u === null ? '' : '<i></i>'}${status ? `<span class="st-w">${esc(status)}</span>` : ''}${at ? `<small>${esc(resetText(at))}</small>` : ''}</div>`;
 }).join(''));
 const counts = () => { const c = {}; for (const r of rows) c[r.Status] = (c[r.Status] || 0) + 1; return c; };
+const took = ms => { const s = Math.floor(ms / 1000); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min`; };
+const dayText = t => {
+  const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400000);
+  return `${days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${clock(d)}`;
+};
+const score = x => x['Match Score'] === null || x['Match Score'] === '' || x['Match Score'] === undefined ? '' : `${x['Match Score']}/10`;
+const byScore = (a, b) => (Number(b['Match Score']) || 0) - (Number(a['Match Score']) || 0);
+const pill = ([tone, text]) => `<span class="chip ${tone}">${esc(text)}</span>`;
+const todo = notes => {
+  const line = String(notes || '').split('\n').filter(l => /^Application Assistant [^:]*: Needs Attention, /.test(l)).pop();
+  if (!line) return 'Its notes give no reason.';
+  const why = line.replace(/^.*?: Needs Attention, (blocked: )?/, '');
+  const code = Object.keys(BLOCKERS).find(c => why.startsWith(c));
+  return code ? BLOCKERS[code] : why;
+};
+const lastSay = r => r.feed.filter(f => f.k === 'say' || f.k === 'error').at(-1)?.text || '';
+// why a step cannot start now; Continue and Close this round stay open at a count of 0
+const blockedStep = cmd => {
+  const c = counts();
+  return lockReason(cmd) || (clash ? 'Publish the app again first.' : '') || (live ? `${live.title} is still running.` : '')
+    || (cmd === 'prep-jobs' && readAt && !c.Found && !c.Matched ? 'No job to screen.' : '') || (cmd === 'apply-jobs' && readAt && !c['Resume Built'] ? 'No resume is ready.' : '');
+};
+const stepButton = (cmd, text, primary, args = '') => {
+  const why = blockedStep(cmd);
+  return `<button ${primary ? 'class="go"' : ''} data-run="${cmd}" ${args ? `data-args="${esc(args)}"` : ''} title="${esc(why)}" ${why || starting ? 'disabled' : ''}>${esc(text)}</button>`;
+};
+const otherSteps = () => `<details class="menu" data-d="other"><summary data-s="other">Other steps</summary>${Object.entries(STEPS).map(([cmd, text]) => {
+  const why = blockedStep(cmd);
+  return `<div class="r one">${stepButton(cmd, NAMES[cmd])}<span>${esc(text)}${why ? `<small>${esc(why)}</small>` : ''}</span></div>`;
+}).join('')}</details>`;
+const seeJobs = status => `<button data-st="${status}">See the jobs</button>`;
+const stepHead = (eye, title, text, tone = '') => `<div class="eye ${tone}">${eye}</div><h2>${esc(title)}</h2>${text ? `<p class="sub">${text}</p>` : ''}`;
+const chromeNote = () => S.chromeOk ? '' : '<p class="sub">Run Check Chrome first. <a href="#setup">Open Settings</a></p>';
+const yourTurn = c => {
+  const ready = c['Pending Review'] || 0, fix = rows.filter(x => x.Status === 'Needs Attention');
+  return `${stepHead('Your turn, in Chrome', `${plural(ready + fix.length, 'application')} wait${ready + fix.length === 1 ? 's' : ''} for you`, '', 'amber')}
+${ready ? `<p>${ready} ready to submit: in Chrome, open the tab group Pending Review, check each form, then press Submit.</p>` : ''}
+${fix.length ? `<div class="list">${fix.slice(0, 5).map(x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(todo(x.Notes))}</small></span>${pill(['amber', 'Needs you'])}</div>`).join('')}</div>${fix.length > 5 ? `<p><button data-st="Needs Attention">All ${fix.length} in Jobs</button></p>` : ''}` : ''}
+<div class="btns">${stepButton('continue-applying', NAMES['continue-applying'], fix.length > 0)}${stepButton('reconcile', NAMES.reconcile, !fix.length)}${seeJobs(fix.length ? 'Needs Attention' : 'Pending Review')}${otherSteps()}</div>${chromeNote()}`;
+};
+const fillStep = () => {
+  const ready = rows.filter(x => x.Status === 'Resume Built').sort(byScore), n = ready.length;
+  const mode = fill.mode === 'best' && n <= 5 ? 'all' : fill.mode;
+  const keys = ready.map(x => String(x._key)).filter(k => fill.picked.has(k) && /^\d+$/.test(k));
+  const count = mode === 'all' ? n : mode === 'best' ? 5 : keys.length;
+  const args = mode === 'best' ? '--top-k-match 5' : mode === 'pick' ? `--selected ${keys.join(',')}` : '';
+  const seg = (m, text) => `<button data-fill="${m}" aria-pressed="${m === mode}">${text}</button>`;
+  return `${stepHead('Next step', NAMES['apply-jobs'], 'Opens one Chrome tab per job, fills the form and stops before Submit. Keep Chrome open.')}
+<div class="seg" role="group" aria-label="Which jobs">${seg('all', `All ${n}`)}${n > 5 ? seg('best', 'Best 5') : ''}${seg('pick', 'Choose jobs')}</div>
+${mode === 'pick' ? `<div class="pick" data-sc="pick">${ready.map(x => `<label><input type="checkbox" data-pick="${esc(x._key)}" ${fill.picked.has(String(x._key)) ? 'checked' : ''}><span>${esc(x.Company)}<small>${esc(x['Job Title'])}</small></span><span>${esc(score(x))}</span></label>`).join('')}</div>` : ''}
+<div class="btns">${count ? stepButton('apply-jobs', `Fill ${plural(count, 'application')}`, true, args) : '<button class="go" disabled>Tick the jobs to fill</button>'}${seeJobs('Resume Built')}${otherSteps()}</div>${chromeNote()}`;
+};
+const nextStep = () => {
+  if (!readAt) return `${stepHead('Next step', trackerErr ? 'The jobs could not be read' : 'Reading the jobs…', '')}${otherSteps()}`;
+  const c = counts();
+  if (c['Needs Attention'] || c['Pending Review']) return yourTurn(c);
+  if (c['Resume Built']) return fillStep();
+  if (c.Found || c.Matched) {
+    const only = !c.Found;
+    return `${stepHead('Next step', only ? `Build ${plural(c.Matched, 'resume')}` : `Screen ${plural(c.Found, 'new job')}`, only ? 'Builds a resume for each job that already matched.' : 'Scores each job against your profile and builds a resume for every match.')}
+<div class="btns">${stepButton('prep-jobs', NAMES['prep-jobs'], true)}${seeJobs(only ? 'Matched' : 'Found')}${otherSteps()}</div>`;
+  }
+  const search = { ...SEARCH_DEFAULTS, ...S.cfg?.search };
+  return `${stepHead('Next step', NAMES['find-jobs'], `${esc(searchText(search))} <a href="#setup">Change the search</a>`)}
+<div class="btns">${stepButton('find-jobs', NAMES['find-jobs'], true)}${seeJobs('')}${otherSteps()}</div>`;
+};
+const prepProgress = r => {
+  if (!r.before) return '<p class="sub">The tracker could not be read, so there is no progress to show.</p>';
+  const was = x => r.before.get(String(x._key))?.s, first = [...r.before.values()].filter(v => v.s === 'Found').length;
+  const screened = rows.filter(x => was(x) === 'Found' && x.Status !== 'Found');
+  const ready = rows.filter(x => x.Status === 'Resume Built' && was(x) !== 'Resume Built').length;
+  const matched = screened.filter(x => x.Status !== 'Skipped-LowFit' && x.Status !== 'Deleted').length;
+  const total = first || [...r.before.values()].filter(v => v.s === 'Matched').length, done = first ? screened.length : ready;
+  const text = first ? `${done} of ${total} screened, ${matched} matched, ${plural(ready, 'resume')} ready` : `${done} of ${total} resumes ready`;
+  const recent = [...r.changed].slice(-8).reverse().map(k => rows.find(x => String(x._key) === k)).filter(Boolean);
+  return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-label="${esc(text)}"><i style="width:${total ? Math.min(100, 100 * done / total) : 0}%"></i></div><p class="sub">${esc(text)}</p>
+<div class="list">${recent.map(x => `<div class="r"><span>${esc(x.Company)}<small>${esc(x['Job Title'])}</small></span><span>${esc(score(x))}</span>${pill(PREP_PILL[x.Status] || ['', x.Status])}</div>`).join('')}</div>`;
+};
+const progressHtml = r => {
+  if (r.cmd === 'find-jobs') {
+    return `<div class="list">${(r.progress || []).map(b => `<div class="r one"><span>${esc(BOARDS[b.board] || b.board)}: ${Number(b.done) || 0} of ${Number(b.terms) || 0} job titles searched, ${Number(b.read) || 0} postings read</span>${pill(BOARD_STATE[b.state] || ['', b.state])}</div>`).join('')}</div>`;
+  }
+  return r.cmd === 'prep-jobs' ? prepProgress(r) : workersHtml(r);
+};
+// the step card in three parts, so a new line of the run does not replace the buttons around it
+const stepCardParts = () => {
+  if (live) {
+    const msg = lastSay(live);
+    return [
+      `<div class="eye blue"><span>Running for <span data-since="${live.started}"></span></span>${live.asking ? '' : stopHtml(live)}</div><h2>${esc(RUNNING[live.cmd])}</h2>${live.asking ? stopHtml(live) : ''}`,
+      `${progressHtml(live)}${msg ? `<p class="msg">${esc(msg)}</p>` : ''}`,
+      `<div class="btns"><button data-open="${live.id}">See the log</button></div>`,
+    ];
+  }
+  if (!S.loaded) return [stepHead('Setup', 'Checking the setup…', ''), '', ''];
+  if (!S.base) {
+    const i = S.steps.findIndex(s => !s.ok), d = S.steps[5] || {};
+    const what = [i === 5 && !d.resumes ? 'Add a resume PDF.' : '', d.profileMsg, d.settingsMsg].filter(Boolean);
+    return [stepHead('Setup', 'Finish the setup', `Missing: ${esc(SETUP_STEPS[i] || 'a setup step')}.`),
+      what.map(w => `<p class="sub">${esc(w)}</p>`).join(''), '<div class="btns"><a class="btn" href="#setup">Open Settings</a></div>'];
+  }
+  if (!last) return ['', '', nextStep()];
+  const r = last, res = r.result, msg = r.feed.filter(f => f.k === 'say').at(-1)?.text, err = r.status === 'failed' && r.feed.filter(f => f.k === 'error').at(-1)?.text;
+  const how = { done: 'Finished in', stopped: 'Stopped after', failed: 'Failed after' }[r.status];
+  const tone = r.status === 'failed' ? 'red' : r.status === 'done' && res?.n ? 'green' : ''; // a result of zero is not a success
+  return [
+    stepHead(`${how} ${took(r.ended - r.started)}`, res ? res.headline : 'Reading the tracker…', res ? esc(res.detail) : '', tone),
+    `${err ? `<p class="bad">${esc(err)}</p>` : ''}${msg ? `<details data-d="msg-${r.id}"><summary data-s="msg">Last message of the run</summary><div class="full" data-sc="msg">${esc(msg)}</div></details>` : ''}`,
+    `${r.feed ? `<div class="btns"><button data-open="${r.id}">See the log</button></div>` : ''}<div class="then">${nextStep()}</div>`,
+  ];
+};
 const renderOverview = () => {
-  const c = counts(), n = needsYou();
-  $('#o-title').textContent = !rows.length ? 'No jobs yet' : n ? `${n} need${n === 1 ? 's' : ''} you` : `${rows.length} jobs in the pipeline`;
+  const c = counts(), open = rows.filter(x => !CLOSED.has(x.Status)).length;
+  $('#o-title').textContent = !readAt ? (trackerErr ? 'Jobs not read' : 'Reading the tracker…') : `${plural(open, 'open job')}`;
   $('#o-sub').textContent = readAt ? `Tracker read at ${readAt}.` : '';
-  setIf($('#line'), STATIONS.map(([status, name, cmd, note]) => {
+  setIf($('#line'), STATIONS.map(([status, name, tone]) => {
     const k = c[status] || 0;
-    return `<div class="st ${YOU.has(status) ? 'you ' : ''}${k ? 'has' : 'zero'}"><span class="c">${k}</span><span class="o"></span><button class="nm" data-st="${esc(status)}">${esc(name)}</button><small>${esc(note)}</small>${cmd ? `<button class="go" data-run="${cmd}" title="${esc(lockReason(cmd))}" ${!lockReason(cmd) && !live && !clash ? '' : 'disabled'}>${esc(NAMES[cmd])}</button>` : ''}</div>`;
+    return `<button class="st ${k ? tone : 'zero'}" data-st="${status}"><b>${readAt ? k : '–'}</b><i></i>${name}</button>`;
   }).join(''));
-  setIf($('#o-live'), live
-    ? `<h2>Running now</h2><p><b>${esc(live.title)}</b> <span class="chip running">running</span></p><p class="sub">${esc(live.feed.filter(f => f.k !== 'detail').at(-1)?.text || '')}</p><button data-open="${live.id}">Open</button>`
-    : '<h2>Nothing running</h2><p class="sub">Start a step from the line above.</p>');
-  setIf($('#o-runs'), S.history.map(h => `<p><b>${esc(NAMES[h.step] || h.step)}</b> ${esc(h.headline)}</p>`).join('') || '<p class="empty">No runs yet.</p>');
+  const [head, body, foot] = stepCardParts();
+  setIf($('#o-head'), head); setIf($('#o-body'), body); setIf($('#o-foot'), foot);
+  setIf($('#o-recent'), S.history.length ? `<h3>Recent</h3>${S.history.map(h => `<div class="r one"><span>${esc(NAMES[h.step] || h.step)}<small>${esc([h.outcome === 'done' ? '' : STATUS_WORDS[h.outcome], h.headline, h.detail].filter(Boolean).join(' · '))}</small></span><time>${esc(dayText(h.t))}</time></div>`).join('')}` : '');
+  elapsed();
+};
+// once a second: only the elapsed time's own text, and the progress of the run that has one
+const elapsed = () => $$('[data-since]').forEach(n => { n.textContent = took(Date.now() - n.dataset.since); });
+const readProgress = async r => {
+  const j = await jsonAt(`${WS}/.ohmyjob/run/scrape.json`);
+  if (live !== r || !Array.isArray(j.boards) || !(j.started >= r.started / 1000)) return; // none yet, or an earlier search's
+  r.progress = j.boards;
+  paint();
+};
+const heartbeat = () => {
+  elapsed();
+  if (!live) return;
+  live.ticks++;
+  if (live.cmd === 'find-jobs' && live.ticks % 2 === 0) readProgress(live);
+  if (live.cmd === 'prep-jobs' && live.ticks % 15 === 0 && !reading) loadTracker(); // the only source of its progress
 };
 const cardHtml = (c, key) => {
   if (c.kind === 'approval') {
@@ -306,7 +498,8 @@ const runChip = r => `<span class="chip ${esc(r.status)}">${STATUS_WORDS[r.statu
 const stopHtml = r => r.stopping ? '<button class="warn" disabled>Stopping…</button>'
   : r.asking ? '<div class="ask"><p>Stop filling? The forms filled so far stay open in Chrome, but these jobs count as not filled and are filled again next time.</p><div class="btns"><button class="warn" data-stop="yes">Stop filling</button><button data-stop="no">Keep filling</button></div></div>'
     : '<button class="warn" data-stop="ask">Stop</button>';
-const workersHtml = r => r.tasks.size ? `<div><h3>Workers</h3><div class="wk">${[...r.tasks.values()].map(t => `<div class="w ${esc(t.state)}"><b>${esc(t.kind || 'worker')}</b><small>${esc(t.label)}</small><small>${esc(t.state)}</small></div>`).join('')}</div></div>` : '';
+const workerName = k => { const w = String(k || 'worker').replace(/^.*:/, '').replace(/[-_]/g, ' '); return w[0].toUpperCase() + w.slice(1); };
+const workersHtml = r => r.tasks.size ? `<div><h3>Workers</h3><div class="wk">${[...r.tasks.values()].map(t => `<div class="w ${esc(t.state)}"><b>${esc(t.label || workerName(t.kind))}</b><small>${esc(workerName(t.kind))} · ${esc(t.state)}</small></div>`).join('')}</div></div>` : '';
 const renderActivity = () => {
   setIf($('#a-list'), runs.map(r => `<button data-open="${r.id}" aria-current="${r === sel}">${runChip(r)}<b>${esc(r.title)}</b><span class="wh">${clock(r.started)}</span></button>`).join('') || '<p class="empty">No runs yet.</p>');
   const r = sel, log = $('#a-feed');
@@ -603,8 +796,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button, a.nav, tr[data-k]');
   if (!b) return;
   const d = b.dataset;
-  if (d.run) startRun(d.run, d.run === 'apply-jobs' ? $('#o-args').value.trim() : '');
-  else if (d.st) { jf = d.st; jpage = 0; location.hash = 'jobs'; }
+  if (d.run) startRun(d.run, d.args || '');
+  else if (d.st !== undefined) { jf = d.st || 'All'; jpage = 0; location.hash = 'jobs'; }
+  else if (d.fill) { fill.mode = d.fill; paint(); }
   else if (d.f) { jf = d.f; jpage = 0; renderJobs(); }
   else if (d.k) { job = rows.find(r => String(r._key) === d.k) || null; renderPanel(); }
   else if (d.close) { job = null; renderPanel(); }
@@ -639,6 +833,8 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const k = e.target.dataset?.tick;
   if (k) { S.ticks[k] = e.target.checked; saveState(); }
+  const pick = e.target.dataset?.pick;
+  if (pick) { fill.picked[e.target.checked ? 'add' : 'delete'](pick); paint(); }
 });
 $('#j-q').addEventListener('input', () => { jpage = 0; renderJobs(); });
 $('#j-prev').onclick = () => { jpage--; renderJobs(); };
@@ -664,6 +860,7 @@ const start = async () => {
   cli = `${home}/.local/bin/claude${WIN ? '.exe' : ''}`;
   Object.assign(S, { chrome: '', ticks: {}, history: [] }, await jsonAt(`${WS}/.ohmyjob/app-state.json`));
   route();
+  setInterval(heartbeat, 1000);
   await refreshSetup();
   if (!location.hash && !S.base) location.hash = 'setup';
 };
