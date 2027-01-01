@@ -314,11 +314,11 @@ const roundParts = () => {
       `<div class="btns"><button class="go" data-round="check">Show what will happen</button>${asked.some(x => x.Status === 'Pending Review') ? '<button data-round="all">All submitted</button>' : ''}${cancel}</div>`,
     ];
   }
-  const p = round.plan, moved = p.ok ? p.changes - p.submitted.length - p.dropped.length - p.missing.length : 0, extra = p.questions + p.backups, what = [p.questions ? plural(p.questions, 'question') : '', p.backups ? `${p.backups} undo ${p.backups === 1 ? 'copy' : 'copies'}` : ''].filter(Boolean).join(' and ');
+  const p = round.plan, tidied = p.ok ? p.changes - p.submitted.length - p.dropped.length - p.missing.length : 0, extra = p.questions + p.backups, what = [p.questions ? plural(p.questions, 'question') : '', p.backups ? `${p.backups} undo ${p.backups === 1 ? 'copy' : 'copies'}` : ''].filter(Boolean).join(' and ');
   const body = !p.ok ? `<p class="bad">Nothing can be written until this is fixed.</p><ul>${p.problems.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
     : [
       planList('These become Submitted', p.submitted, '', '', j => round.choice.get(String(j.key)) === 's' ? '' : ' (its folder is already in Submitted)'),
-      moved > 0 ? `<p>${plural(moved, 'folder')} of ${moved === 1 ? 'a job' : 'jobs'} already submitted ${moved === 1 ? 'moves' : 'move'} to Submitted.</p>` : '',
+      tidied > 0 ? `<p>${tidied === 1 ? '1 older job is tidied up: its folder moves to Submitted, or its row gets a note.' : `${tidied} older jobs are tidied up: the folder moves to Submitted, or the row gets a note.`}</p>` : '',
       planList('These are dropped', p.dropped, 'For each, the folder and its resume are deleted for good.', 'bad'),
       planList('These become Deleted: their folder is gone', p.missing),
       planList('These stay open', p.kept),
