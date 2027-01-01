@@ -96,6 +96,15 @@ def test_every_blocker_code_has_plain_words():
     assert f"'{W.QUESTIONS_BLOCKER}':" in texts and f"'{aa_lib.ALREADY_SUBMITTED}':" in texts
 
 
+def test_the_job_options_pass_the_engines_guard():
+    args = re.search(r"const args = mode === 'best' \? '([^']*)' : mode === 'pick' \? `([^`]*)`", APP)
+    best, picked = args.group(1), args.group(2).replace("${keys.join(',')}", "4211000001,4211000002")
+    for options in (best, picked):
+        assert W.APPLICATION_MASTER_CMD_RE.match(f"ohmyjob apply start {options}"), options
+    limit = re.search(r"keys\.join\(','\)\.length > (\d+)", APP).group(1)
+    assert W.SELECTED_TEXT_RE.endswith(f"{{1,{limit}}}")
+
+
 def test_the_chrome_check_title_format_is_the_helper_extensions():
     background = (REPO / "chrome-extension" / "background.js").read_text(encoding="utf-8")
     assert "tag = `[AA on ${VERSION}] `" in background

@@ -191,7 +191,7 @@ The page finds the plugin through Claude Code's `installed_plugins.json` (the pr
 The pages, in the order of the sidebar, whose foot shows the plan limits (no dollar cost):
 
 - **Overview**: the number of open jobs, a transit line with the count at each stage, and one step card that shows Setup, Running, Finished or the next step. The next step follows the tracker: a job at `Needs Attention` or `Pending Review` means the candidate's turn in Chrome, then `Resume Built` means Fill applications, then `Found` or `Matched` means Screen and build resumes, else Find jobs. "Other steps" holds all five. The app never starts a step by itself. "Choose jobs" passes `--selected` with the job keys.
-- **Jobs**: four tabs (In progress, Needs you, Submitted, Not pursued), and a side panel with the reason a job is blocked, "Why it matches" and "Gaps" from its `job.md`, and its files.
+- **Jobs**: four tabs (In progress, Needs you, Submitted, Not pursued), and a side panel with the reason a job is blocked, "Why it matches" and "Gaps" from its `job.md`, and buttons for the resume PDF, the folder and the posting.
 - **Activity**: the runs of this window, their workers and their logs.
 - **Profile and resumes**: an editor for Profile.md and the non-template resume yamls.
 - **Settings**: the search settings, then the guided setup. The form is a draft of the `search` section of `ohmyjob.json`. Save reads the file again and writes only the keys the candidate changed, after `scripts/settings_check.py` accepts the result, and it drops `"_template"`.

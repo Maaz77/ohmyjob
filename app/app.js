@@ -96,6 +96,9 @@ const COUNTRY_NAMES = { uk: 'United Kingdom', usa: 'United States' };
 const low = v => String(v ?? '').trim().toLowerCase();
 const countryKey = v => COUNTRY_ALIASES[low(v)] || low(v);
 const countryName = k => COUNTRY_NAMES[k] || k.replace(/(^| )\p{L}/gu, c => c.toUpperCase());
+const list = v => Array.isArray(v) ? v : [];
+// "City, Country", without the country a second time when the city already ends with it
+const placeOf = (city, country) => [city, country && countryKey(city.split(',').at(-1)) !== country ? countryName(country) : ''].filter(Boolean).join(', ');
 const whereOf = s => { // location is "City, Country": split off the country for the two controls
   const key = countryKey(s.country), parts = String(s.location || '').split(',').map(x => x.trim()), tail = countryKey(parts.at(-1));
   if (COUNTRIES.includes(tail) && (!key || tail === key)) return { city: parts.slice(0, -1).join(', '), country: tail };
@@ -103,11 +106,11 @@ const whereOf = s => { // location is "City, Country": split off the country for
 };
 const andList = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
 const searchText = s => {
-  const titles = s.search_query || [];
+  const titles = list(s.search_query);
   if (!titles.length) return 'Add a job title to start a search.';
-  const boards = (s.sources || []).map(b => BOARDS[low(b)] || b), { city, country } = whereOf(s);
-  const place = [city, country && !low(city).includes(low(countryName(country))) ? countryName(country) : ''].filter(Boolean).join(', ');
-  const days = Number(s.recency_days), types = (s.employment_types || []).map(t => (JOB_TYPES[low(t)] || t).toLowerCase());
+  const boards = list(s.sources).map(b => BOARDS[low(b)] || b), { city, country } = whereOf(s);
+  const place = placeOf(city, country);
+  const days = Number(s.recency_days), types = list(s.employment_types).map(t => (JOB_TYPES[low(t)] || t).toLowerCase());
   return `Searches ${boards.join(', then ')}${boards.length > 1 ? ',' : ''} for ${andList(titles)}${place ? ` in ${place}` : ''}. Posted ${days === 0 ? 'at any time' : days === 1 ? 'in the last 24 hours' : `in the last ${days} days`}, ${types.length ? `${andList(types)} only` : 'all job types'}.`;
 };
 
@@ -184,7 +187,7 @@ const readTracker = async () => {
 };
 // one read at a time; a call during a read gets a new one after it, never the older answer
 const loadTracker = () => {
-  if (reading) return (queued ||= reading.then(() => { queued = null; return loadTracker(); }));
+  if (reading) return (queued ||= reading.catch(() => {}).then(() => { queued = null; return loadTracker(); }));
   return (reading = readTracker().finally(() => { reading = null; }));
 };
 
@@ -222,15 +225,16 @@ const startRun = async (command, args = '') => {
   if (why) { toast(why); return; }
   if (live) { toast(`${live.title} is still running. Stop it first.`); return; }
   if (starting || round?.view === 'busy') return;
-  round = null;
+  if (!check) round = null; // Check Chrome changes no job: the answers wait behind its card
   starting = true; paint();
   // the tracker as it is before the run, for its results; null when it cannot be read: the result is then unknown, not 0
-  const before = !check && command !== 'master-resume' && await loadTracker() ? snap() : null;
-  starting = false;
+  let before = null;
+  try { before = !check && command !== 'master-resume' && await loadTracker() ? snap() : null; } finally { starting = false; }
   const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], lines: 0, tasks: new Map(), cards: [], before, result: null, proc: null, ticks: 0 };
   if (command === 'prep-jobs' && before) Object.assign(r, { changed: new Set(), seen: new Map([...before].map(([k, v]) => [k, v.s])) });
   const argv = [`${plugin.dir}/scripts/runner.py`, ROOT, command, '--cli-path', cli, ...(args ? [`--args=${args}`] : [])];
-  const p = D.childProcess.spawn(py, argv, { cwd: ROOT });
+  let p;
+  try { p = D.childProcess.spawn(py, argv, { cwd: ROOT }); } catch (e) { toast(e.message); paint(); return; }
   r.proc = p; live = sel = r; runs.unshift(r);
   const f1 = spawnLines(p, l => {
     try { ingest(r, JSON.parse(l)); } catch { feed(r, 'detail', l); }
@@ -241,7 +245,7 @@ const startRun = async (command, args = '') => {
     if (r.ended) return;
     Object.assign(r, { status, ended: Date.now(), proc: null, cards: [] });
     live = null;
-    if (check) afterChromeCheck(r); else finishRun(r);
+    if (check) { paint(); afterChromeCheck(r); } else finishRun(r);
   };
   p.on('error', e => { feed(r, 'error', e.message); end('failed'); });
   p.on('close', code => { f1(); f2(); end(r.status !== 'running' ? r.status : r.stopping ? 'stopped' : code === 0 ? 'done' : 'failed'); });
@@ -297,7 +301,7 @@ const roundError = err => /plan changed since the dry run/i.test(err) ? 'Somethi
   });
 const UNRESOLVED = { 'no-match': 'matches no job', 'ambiguous-row': 'two jobs have this number', 'shared-folder': 'two folders for one job' };
 const roundRow = x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(STATUS_NAMES[x.Status] || x.Status)}</small></span><span class="choose" role="radiogroup" aria-label="${esc(x.Company)}">${[['s', 'Submitted'], ['n', 'Not yet'], ['d', 'Dropped']].map(([v, text]) => `<label><input type="radio" name="rc-${esc(x._key)}" data-close-key="${esc(x._key)}" value="${v}" ${(round.choice.get(String(x._key)) || 'n') === v ? 'checked' : ''}>${text}</label>`).join('')}</span></div>`;
-const planList = (title, jobs, note = '', tone = '') => jobs.length ? `<h3 class="${tone}">${title}</h3>${note ? `<p class="${tone}">${note}</p>` : ''}<ul>${jobs.map(j => `<li>${esc(j.company)}, ${esc(j.title)}</li>`).join('')}</ul>` : '';
+const planList = (title, jobs, note = '', tone = '', after = () => '') => jobs.length ? `<h3 class="${tone}">${title}</h3>${note ? `<p class="${tone}">${note}</p>` : ''}<ul>${jobs.map(j => `<li>${esc(j.company)}, ${esc(j.title)}${after(j)}</li>`).join('')}</ul>` : '';
 const roundParts = () => {
   const back = '<button data-round="back">Back to the list</button>', cancel = '<button data-round="cancel">Cancel</button>';
   if (round.view === 'busy') return [stepHead('Close this round', 'One moment…', ''), '', ''];
@@ -310,10 +314,11 @@ const roundParts = () => {
       `<div class="btns"><button class="go" data-round="check">Show what will happen</button>${asked.some(x => x.Status === 'Pending Review') ? '<button data-round="all">All submitted</button>' : ''}${cancel}</div>`,
     ];
   }
-  const p = round.plan, extra = p.questions + p.backups, what = [p.questions ? plural(p.questions, 'question') : '', p.backups ? `${p.backups} undo ${p.backups === 1 ? 'copy' : 'copies'}` : ''].filter(Boolean).join(' and ');
+  const p = round.plan, moved = p.ok ? p.changes - p.submitted.length - p.dropped.length - p.missing.length : 0, extra = p.questions + p.backups, what = [p.questions ? plural(p.questions, 'question') : '', p.backups ? `${p.backups} undo ${p.backups === 1 ? 'copy' : 'copies'}` : ''].filter(Boolean).join(' and ');
   const body = !p.ok ? `<p class="bad">Nothing can be written until this is fixed.</p><ul>${p.problems.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
     : [
-      planList('These become Submitted', p.submitted),
+      planList('These become Submitted', p.submitted, '', '', j => round.choice.get(String(j.key)) === 's' ? '' : ' (its folder is already in Submitted)'),
+      moved > 0 ? `<p>${plural(moved, 'folder')} of ${moved === 1 ? 'a job' : 'jobs'} already submitted ${moved === 1 ? 'moves' : 'move'} to Submitted.</p>` : '',
       planList('These are dropped', p.dropped, 'For each, the folder and its resume are deleted for good.', 'bad'),
       planList('These become Deleted: their folder is gone', p.missing),
       planList('These stay open', p.kept),
@@ -352,7 +357,7 @@ const results = r => {
     const failed = rows.filter(x => x.Status === 'Resume Failed' && was(x)?.s !== 'Resume Failed').length;
     if (!screened.length && !ready && !failed) return NOTHING;
     const unfit = at(screened, 'Skipped-LowFit'), gone = at(screened, 'Deleted');
-    const detail = [screened.length ? `${screened.length} screened: ${screened.length - unfit - gone} matched, ${unfit} not a fit, ${gone} closed or duplicate` : '', failed ? `${plural(failed, 'resume')} failed` : ''].filter(Boolean).join(', ');
+    const detail = [screened.length ? `${screened.length} screened: ${[[screened.length - unfit - gone, 'matched'], [unfit, 'not a fit'], [gone, 'closed or duplicate']].filter(p => p[0]).map(p => p.join(' ')).join(', ')}` : '', failed ? `${plural(failed, 'resume')} failed` : ''].filter(Boolean).join(', ');
     return { n: ready, headline: `${plural(ready, 'resume')} ready`, detail };
   }
   const from = r.cmd === 'apply-jobs' ? 'Resume Built' : 'Needs Attention';
@@ -428,7 +433,7 @@ const renderBanners = () => {
     stale ? `<div class="banner"><span>${esc(REPUBLISH_TEXT)}</span></div>` : '',
     blocked ? `<div class="banner"><span>${esc(BLOCKED_TEXT)}</span><a class="btn" href="${esc(DISCLAIMER)}" target="_blank" rel="noopener">Read the disclaimer section</a></div>` : '',
     !notifOk ? '<div class="banner"><span>Allow notifications to hear when a run needs you.</span><button data-notif="1">Allow notifications</button></div>' : '',
-    !plugin ? '<div class="banner"><span>The ohmyjob plugin is not installed in ~/JobSearch. Run the first-install prompt from the README.</span></div>' : '',
+    S.loaded && !plugin ? '<div class="banner"><span>The ohmyjob plugin is not installed in ~/JobSearch. Run the first-install prompt from the README.</span></div>' : '',
     plugin && S.loaded && !S.base && page !== 'overview' && page !== 'setup' ? '<div class="banner"><span>Finish the setup to start the steps.</span><a class="btn" href="#setup">Open Settings</a></div>' : '',
   ].join(''));
 };
@@ -486,12 +491,13 @@ const fillStep = () => {
   const mode = fill.mode === 'best' && n <= 5 ? 'all' : fill.mode;
   const keys = ready.map(x => String(x._key)).filter(k => fill.picked.has(k) && /^\d+$/.test(k));
   const count = mode === 'all' ? n : mode === 'best' ? 5 : keys.length;
-  const args = mode === 'best' ? '--top-k-match 5' : mode === 'pick' ? `--selected ${keys.join(',')}` : '';
+  const args = mode === 'best' ? '--top-k-match 5' : mode === 'pick' ? `--selected "${keys.join(',')}"` : '';
+  const long = mode === 'pick' && keys.join(',').length > 300; // the engine's guard takes no longer list
   const seg = (m, text) => `<button data-fill="${m}" aria-pressed="${m === mode}">${text}</button>`;
   return `${stepHead('Next step', NAMES['apply-jobs'], 'Opens one Chrome tab per job, fills the form and stops before Submit. Keep Chrome open.')}
 <div class="seg" role="group" aria-label="Which jobs">${seg('all', `All ${n}`)}${n > 5 ? seg('best', 'Best 5') : ''}${seg('pick', 'Choose jobs')}</div>
 ${mode === 'pick' ? `<div class="pick" data-sc="pick">${ready.map(x => `<label><input type="checkbox" data-pick="${esc(x._key)}" ${fill.picked.has(String(x._key)) ? 'checked' : ''}><span>${esc(x.Company)}<small>${esc(x['Job Title'])}</small></span><span>${esc(score(x))}</span></label>`).join('')}</div>` : ''}
-<div class="btns">${count ? stepButton('apply-jobs', `Fill ${plural(count, 'application')}`, true, args) : '<button class="go" disabled>Tick the jobs to fill</button>'}${seeJobs('Resume Built')}${otherSteps()}</div>${chromeNote()}`;
+<div class="btns">${count && !long ? stepButton('apply-jobs', `Fill ${plural(count, 'application')}`, true, args) : `<button class="go" disabled>${long ? 'Too many for one run: tick fewer' : 'Tick the jobs to fill'}</button>`}${seeJobs('Resume Built')}${otherSteps()}</div>${chromeNote()}`;
 };
 const nextStep = () => {
   if (!readAt) return `${stepHead('Next step', trackerErr ? 'The jobs could not be read' : 'Reading the jobs…', '')}${otherSteps()}`;
@@ -550,7 +556,7 @@ const stepCardParts = () => {
   return [
     stepHead(`${how} ${took(r.ended - r.started)}`, res ? res.headline : 'Reading the tracker…', res ? esc(res.detail) : '', tone),
     `${err ? `<p class="bad">${esc(err)}</p>` : ''}${(r.notes || []).map(w => `<p class="bad">${esc(w)}</p>`).join('')}${msg ? `<details data-d="msg-${r.id}"><summary data-s="msg">Last message of the run</summary><div class="full" data-sc="msg">${esc(msg)}</div></details>` : ''}`,
-    `${r.feed.length ? `<div class="btns"><button data-open="${r.id}">See the log</button></div>` : ''}<div class="then">${nextStep()}</div>`,
+    `${r.feed.length ? `<div class="btns"><button data-open="${r.id}">See the log</button></div>` : ''}${res ? `<div class="then">${nextStep()}</div>` : ''}`, // the old next step is not offered while the result is read
   ];
 };
 const renderOverview = () => {
@@ -587,7 +593,7 @@ const cardHtml = (c, key) => {
   }
   const qs = c.questions.map((q, i) => {
     const kind = q.multiSelect ? 'checkbox' : 'radio';
-    return `<fieldset data-q="${i}"><legend>${esc(q.header ? `${q.header}: ` : '')}${esc(q.question)}</legend>${(q.options || []).map(o => `<label><input type="${kind}" name="q-${esc(key)}-${i}" value="${esc(o.label)}"><span>${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ''}</span></label>`).join('')}<input type="text" placeholder="Other (type your own answer)" aria-label="Other"></fieldset>`;
+    return `<fieldset><legend>${esc(q.header ? `${q.header}: ` : '')}${esc(q.question)}</legend>${(q.options || []).map(o => `<label><input type="${kind}" name="q-${esc(key)}-${i}" value="${esc(o.label)}"><span>${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ''}</span></label>`).join('')}<input type="text" placeholder="Other (type your own answer)" aria-label="Other"></fieldset>`;
   }).join('');
   return `<div class="card q" data-card="${esc(key)}"><small class="of">${esc(live.title)}</small><h2>Claude asks</h2>${qs}<div class="btns"><button class="go" data-answer="${esc(c.id)}">Send</button><button data-answer="${esc(c.id)}" data-skip="1">Refuse to answer</button></div></div>`;
 };
@@ -829,7 +835,7 @@ Object.assign(act, {
     let base;
     if (raw.trim()) { try { base = JSON.parse(raw); } catch (e) { S.formErr = `ohmyjob.json is not valid JSON, fix it first: ${e.message}`; return; } }
     else if ((await ls(WS)).some(e => e.name === 'ohmyjob.json')) { S.formErr = 'ohmyjob.json could not be read.'; return; }
-    else base = await jsonAt(`${plugin.dir}/templates/ohmyjob.json`);
+    else base = S.cfg || await jsonAt(`${plugin.dir}/templates/ohmyjob.json`); // deleted meanwhile: what the screen shows
     // these boards need a country: the one the form shows from the location counts, though the file has none
     if (list(val('sources')).some(b => ['indeed', 'glassdoor'].includes(low(b))) && !countryKey(val('country')) && where().country) edits.country = where().country;
     const sent = { ...edits }, next = { ...base, search: { ...base.search, ...sent } };
@@ -860,12 +866,11 @@ const doAct = async name => {
   if (S.busy || !act[name]) return;
   try { await act[name](); } catch (e) { toast(e.message); }
   S.busy = '';
-  if (name !== 'chrome') { await refreshSetup(); renderSetup(); }
+  if (name !== 'chrome') { paint(); await refreshSetup(); renderSetup(); }
 };
 
 // ---------- the search form ----------
 // The text fields are in index.html and are never replaced: only the buttons and tags around them are rendered.
-const list = v => Array.isArray(v) ? v : [];
 const saved = k => S.cfg?.search?.[k] ?? SEARCH_DEFAULTS[k];
 const val = k => k in edits ? edits[k] : saved(k);
 // equal as the engine reads them, so a value set back to the saved one is no change and keeps its spelling
@@ -895,7 +900,7 @@ const setWhere = () => {
   typed.city = $('#s-city').value;
   const city = typed.city.trim(), country = $('#s-country').value, was = whereOf({ location: saved('location'), country: saved('country') });
   if (city === was.city && country === was.country) { delete edits.location; delete edits.country; S.formErr = ''; return; }
-  setVal('location', [city, country && !low(city).includes(low(countryName(country))) ? countryName(country) : ''].filter(Boolean).join(', '));
+  setVal('location', placeOf(city, country));
   setVal('country', country);
 };
 const pick = (k, v, text, on) => `<button data-set="${k}" data-v="${esc(v)}" aria-pressed="${on}">${esc(text)}</button>`;
@@ -973,7 +978,7 @@ const renderSetup = () => {
       : `<p>Sign in with your Claude Pro or Max plan. This opens Claude Code's own sign-in in your browser; the app never sees your credentials.</p>${busy ? `${busy}${cancelBtn}` : '<div class="btns"><button class="go" data-act="login">Sign in</button><button data-act="recheck">Retry</button></div>'}`),
     stepCard(4, 'One-time installs', boot, `${S.msg ? `<p class="bad">${esc(S.msg)}</p>` : ''}${busy || (S.ask === 'uv' ? askUv : S.ask === 'tex' ? askTex : consent)}`),
     stepCard(5, 'Your details', details, `<p>${details.resumes ? `${details.resumes} resume PDF found.` : 'Put at least one resume PDF (not a Template) in your resumes folder.'} <button data-open-path="${esc(`${WS}/Default_Resume_Files`)}">Open folder</button></p>
-<p>Master resume: drafts the Resume section of Profile.md from your resume files; then fill in the rest and delete its first line.</p><div class="btns"><button class="go" data-run="master-resume" ${!S.core || live ? 'disabled' : ''}>Draft master resume</button><a class="btn" href="#files">Edit Profile.md</a></div>
+<p>Master resume: drafts the Resume section of Profile.md from your resume files; then fill in the rest and delete its first line.</p><div class="btns"><button class="go" data-run="master-resume" ${!S.core || live ? 'disabled' : ''}>Draft master resume</button><a class="btn" href="#files">Edit Profile.md</a></div>${live?.cmd === 'master-resume' ? '<p class="sub">Drafting your master resume…</p>' : last?.cmd === 'master-resume' && last.status !== 'done' ? `<p class="bad">${STATUS_WORDS[last.status]}. ${esc(last.feed.filter(f => f.k === 'error').at(-1)?.text || lastSay(last))} <button data-open="${last.id}">See the log</button></p>` : ''}
 ${details.profileMsg ? `<p class="bad">${esc(details.profileMsg)}</p>` : '<p class="sub">Profile.md is filled in.</p>'}
 ${details.settingsMsg ? `<p class="bad">${esc(details.settingsMsg.replace(/^ohmyjob: /, ''))}</p>` : ''}`),
     stepCard(6, 'Chrome (needed to apply)', { ok: S.chromeOk }, chromeCard()),
@@ -989,9 +994,11 @@ const refreshFileList = async () => {
   } catch { /* folder may not exist yet */ }
   fileItems = files;
 };
+let loaded = ''; // the editor's text as read or saved: anything else is the person's, and stays
 const openFile = async path => {
   editFile = path; editErr = '';
   try { $('#f-text').value = await readText(path); } catch { $('#f-text').value = ''; editErr = 'Could not read the file. It may not exist yet.'; }
+  loaded = $('#f-text').value;
   $('#f-text').hidden = false; $('#f-btns').hidden = false;
   renderFileList();
 };
@@ -1004,6 +1011,7 @@ const saveFile = async () => {
     if (editErr) { renderFileList(); return; }
   }
   await writeText(editFile, text);
+  loaded = text;
   editErr = ''; toast('Saved.');
   await refreshFileList();
   refreshSetup();
@@ -1024,7 +1032,7 @@ document.addEventListener('click', e => {
   }
   else if (d.round) roundAct(d.round);
   else if (d.run) startRun(d.run, d.args || '');
-  else if (d.st !== undefined) { jtab = d.st ? tabOf(d.st) : ''; jstatus = d.st; jpage = 0; location.hash = 'jobs'; }
+  else if (d.st !== undefined) { $('#j-q').value = ''; jtab = d.st ? tabOf(d.st) : ''; jstatus = d.st; jpage = 0; location.hash = 'jobs'; }
   else if (d.tab) { jtab = d.tab; jstatus = ''; jpage = 0; renderJobs(); }
   else if (d.fill) { fill.mode = d.fill; paint(); }
   else if (d.set) {
@@ -1094,7 +1102,15 @@ $('#search').addEventListener('keydown', e => {
   addTags(t);
   renderSearch();
 });
-$('#search').addEventListener('focusout', e => { if (e.target.dataset.add && e.target.value) { addTags(e.target); renderSearch(); } });
+$('#search').addEventListener('focusout', e => {
+  const t = e.target;
+  if (t.dataset.add && t.value) addTags(t);
+  // a typed text with no edit behind it (taken back, or emptied) gives way to the saved value, but not while typing
+  else if (t.id === 's-city' && !('location' in edits)) delete typed.city;
+  else if (t.id === 's-results' && !('results_per_term' in edits)) delete typed.results;
+  else return;
+  renderSearch();
+});
 document.addEventListener('change', e => {
   const k = e.target.dataset?.tick;
   if (k) { S.ticks[k] = e.target.checked; saveState(); }
@@ -1114,7 +1130,7 @@ $('#j-prev').onclick = () => { jpage--; renderJobs(); };
 $('#j-next').onclick = () => { jpage++; renderJobs(); };
 const route = () => {
   page = ['overview', 'activity', 'jobs', 'setup', 'files'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
-  if (page === 'files' && !fileItems.length) refreshFileList().then(() => { if (!editFile && fileItems.length) openFile(fileItems[0].path); });
+  if (page === 'files') refreshFileList().then(() => { if ($('#f-text').value === loaded) openFile(editFile || fileItems[0].path); }); // a run may have rewritten it
   if (job && page !== 'jobs') closePanel();
   $$('.page').forEach(p => p.classList.toggle('on', p.id === `pg-${page}`));
   $$('a.nav').forEach(a => a.setAttribute('aria-current', a.dataset.go === page ? 'page' : 'false'));
