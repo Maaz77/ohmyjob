@@ -518,6 +518,10 @@ def test_a_failed_move_out_of_applications_is_finished_by_the_next_answer(worksp
 def test_dropped_deletes_the_folder(workspace, where):
     make(workspace, [(url(2008), "Pending Review")])
     path = folder(workspace, where, 2008) if where else None
+    preview = run(workspace, "--dropped=2008").stdout  # all the candidate sees before a permanent delete
+    if where:
+        assert f"Pending Review -> Deleted (folder in {where}/ is deleted)" in preview
+        assert "Folders deleted:   1" in preview and path.is_dir()
     r = run(workspace, "--apply", "--dropped=2008")
     assert r.returncode == 0, r.stdout + r.stderr
     assert status(workspace, 1)["Status"] == "Deleted"
@@ -525,12 +529,13 @@ def test_dropped_deletes_the_folder(workspace, where):
     assert "Invariant: 0 Submitted rows == 0 Submitted folders  PASS" in r.stdout
 
 
-def test_dropped_with_a_folder_in_submitted_writes_nothing(workspace):
-    make(workspace, [(url(2009), "Pending Review")])
+def test_dropped_with_a_folder_in_submitted_is_refused(workspace):
+    # a second Submitted row without a folder makes the counts match: the invariant alone would let it through
+    make(workspace, [(url(2009), "Pending Review"), (url(2027), "Submitted")])
     folder(workspace, "Submitted", 2009)
     before = snapshot_tree(workspace)
     r = run(workspace, "--apply", "--dropped=2009")
-    assert r.returncode == 2 and "(folder in Submitted/ is not deleted)" in r.stdout
+    assert r.returncode == 3 and "so it was sent" in r.stderr
     assert snapshot_tree(workspace) == before
 
 
@@ -543,10 +548,16 @@ def test_dropped_with_a_folder_in_submitted_writes_nothing(workspace):
         (["--dropped=9999"], "No tracker row"),
         (["--dropped=2011"], "not open"),
         (["--submitted=2012"], "has no folder"),
+        (["--submitted=2011"], "not open"),
+        (["--dropped=2028"], "not open (status: blank)"),
+        (["--dropped=2029"], "not open (status: applied)"),
     ],
 )
 def test_refusals_exit_3_and_write_nothing(workspace, options, message):
-    make(workspace, [(url(2010), "Pending Review"), (url(2011), "Submitted"), (url(2012), "Found")])
+    rows = [(url(2010), "Pending Review"), (url(2011), "Submitted"), (url(2012), "Found")]
+    t = make(workspace, rows + [(url(2028), None), (url(2029), None)])
+    t.set_cell(5, "Status", "applied")  # typed by hand
+    t.save()
     folder(workspace, "Pending-Review", 2010)
     folder(workspace, "Submitted", 2011)
     questions_file(workspace)
@@ -687,3 +698,55 @@ def test_a_failed_save_deletes_nothing(workspace, rc, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         rc.main(["--apply", "--dropped=2024"])
     assert exc.value.code == 3 and path.is_dir()
+
+
+def test_apply_refuses_when_a_kept_job_is_gone(workspace):
+    make(workspace, [(url(2030), "Pending Review"), (url(2031), "Needs Attention")])
+    folder(workspace, "Pending-Review", 2030)
+    kept = folder(workspace, "Needs-Attention", 2031)
+    questions, backup = questions_file(workspace), undo_backup(workspace)
+    digest = json.loads(run(workspace, "--submitted=2030", "--json").stdout)["digest"]
+    shutil.move(kept, workspace / "Applications" / kept.name)  # the same row changes, but the round would now close
+    r = run(workspace, "--apply", "--expect", digest, "--submitted=2030")
+    assert r.returncode == 3 and "plan changed" in r.stderr
+    assert questions.exists() and backup.exists()
+
+
+def lock(monkeypatch, name):
+    real = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self.name == name:
+            raise PermissionError("denied")
+        real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+
+@pytest.mark.parametrize("locked", ["questions.json", "Job_Tracker-20261117T090000Z.pre-undo.xlsx"])
+def test_json_still_reports_when_clearing_up_fails(workspace, rc, monkeypatch, capsys, locked):
+    make(workspace, [(url(2032), "Pending Review")])
+    path = folder(workspace, "Pending-Review", 2032)
+    questions_file(workspace)
+    undo_backup(workspace)
+    lock(monkeypatch, locked)
+    assert rc.main(["--apply", "--dropped=2032", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["applied"] and not path.exists()
+    assert out["warnings"] == [f"{locked} could not be deleted; delete it by hand (denied)"]
+
+
+def test_text_warnings_come_out_before_a_failed_clear_up(workspace, rc, monkeypatch, capsys):
+    make(workspace, [(url(2033), "Pending Review")])
+    folder(workspace, "Pending-Review", 2033)
+    questions_file(workspace)
+
+    def broken(src, dest):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(rc.shutil, "move", broken)
+    lock(monkeypatch, "questions.json")
+    with pytest.raises(SystemExit) as exc:
+        rc.main(["--apply"])
+    captured = capsys.readouterr()
+    assert exc.value.code == 3 and "were not moved" in captured.out and "FATAL: PermissionError" in captured.err

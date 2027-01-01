@@ -3,6 +3,8 @@
 import json
 import time
 
+import pytest
+
 import freehire_source
 import scrape
 import workspace as W
@@ -84,7 +86,8 @@ def test_a_dry_run_writes_no_progress_file(setup):
     assert not (root / ".ohmyjob" / "run").exists()
 
 
-def test_a_write_error_changes_neither_the_exit_code_nor_the_output(setup, capsys):
+@pytest.mark.parametrize("failing", ["mkdir", "replace"])  # replace: Windows, while a reader holds the file
+def test_a_write_error_changes_neither_the_exit_code_nor_the_output(setup, monkeypatch, capsys, failing):
     root, boards, calls, configure = setup
     boards["linkedin"] = frame(post())
     search = configure()
@@ -96,8 +99,21 @@ def test_a_write_error_changes_neither_the_exit_code_nor_the_output(setup, capsy
     for path in (root / "Applications").glob("111_*"):
         (path / "job.md").unlink()
         path.rmdir()
-    (root / ".ohmyjob" / "run" / "scrape.json").unlink()
-    (root / ".ohmyjob" / "run").rmdir()
-    (root / ".ohmyjob" / "run").write_text("not a folder")
+    refused = []
+    if failing == "mkdir":
+        (root / ".ohmyjob" / "run" / "scrape.json").unlink()
+        (root / ".ohmyjob" / "run").rmdir()
+        (root / ".ohmyjob" / "run").write_text("not a folder")
+    else:
+        real = W.replace_file
+
+        def held_open(src, dst, *args, **kwargs):
+            if dst.name != "scrape.json":
+                return real(src, dst, *args, **kwargs)
+            refused.append(dst)
+            raise PermissionError("held open")
+
+        monkeypatch.setattr(W, "replace_file", held_open)
     assert scrape.run(root, search) == 0
+    assert bool(refused) == (failing == "replace")
     assert capsys.readouterr() == usual

@@ -385,6 +385,8 @@ Matching is by the leading job id of each folder name against the id of the row'
 | `Applications/` | Left alone; the job is not reviewed yet. `Applications/` is never touched. |
 | nowhere | Row becomes `Deleted`. |
 
+The table and the chart are for a run without `--submitted` and `--dropped`: with them, a named job follows the answer (also out of `Applications/`, and a dropped folder is deleted) and an unnamed job in `Pending-Review/` or `Needs-Attention/` is kept.
+
 `Deleted`, `Skipped-LowFit` and `Submitted` rows, and rows with a blank or hand-typed status, are never rewritten (a `Submitted` row only gets a stray folder moved), but all rows take part in matching and in the invariant. A row whose id is shared by several rows, or whose folder is claimed twice, is left untouched and reported. Folders without a leading id are ignored.
 
 Invariant: the number of `Submitted` rows equals the number of folders in `Submitted/` after the planned changes. If it fails, nothing is written (exit 2).
@@ -407,7 +409,7 @@ flowchart TD
     J -- no --> K["Report, exit 2, nothing written"]
     J -- yes --> L{"--apply?"}
     L -- no --> M["Dry run: report and plan digest"]
-    L -- yes --> N["Save the tracker once, move folders, report"]
+    L -- yes --> N["Save the tracker once, move folders, delete dropped folders, report"]
 ```
 
 Exit codes: 0 clean, 1 done but some folder unresolved, 2 invariant failed (nothing written), 3 fatal. The dry run prints a plan digest; `--apply --expect <digest>` refuses when the plan changed since.

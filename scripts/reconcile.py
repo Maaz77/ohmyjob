@@ -15,8 +15,9 @@ With --submitted and/or --dropped (comma-separated job keys; an empty list count
     the tracker is saved;
   - a job that is not named and has its folder in Pending-Review/ or Needs-Attention/ is kept: nothing changes;
   - every other row follows the rule above. A Submitted row whose folder is still in Applications/ gets it moved.
-A key that is not a number, is in both lists, has no tracker row or no open row, or a --submitted key without a folder
-is refused (exit 3, nothing written). While a job is kept the round stays open: the questions and undo backups stay.
+A key that is not a number, is in both lists, has no tracker row or no open row, a --submitted key without a folder, or a
+--dropped key whose only folder is in Submitted/ is refused (exit 3, nothing written).
+While a job is kept the round stays open: the questions and undo backups stay.
 --json prints one JSON object instead of the text report.
 
 Rows that are already Deleted or Skipped-LowFit, and rows with a blank or hand-typed status, are never written. A Submitted row whose folder is still in
@@ -183,15 +184,20 @@ def read_answers(args, rows, entries) -> Optional[dict[str, str]]:
     dropped = parse_keys("--dropped", args.dropped)
     if submitted & dropped:
         fatal(f"In both --submitted and --dropped: {', '.join(sorted(submitted & dropped))}")
-    folder_keys = {e.key for e in entries}
+    folder_roots = defaultdict(list)
+    for e in entries:
+        folder_roots[e.key].append(e.root)
     for key in sorted(submitted | dropped):
         statuses = [r["Status"] for r in rows if r["_key"] == key]
         if not statuses:
             fatal(f"No tracker row for job key {key}")
         if not OPEN_STATUSES.intersection(statuses):
             fatal(f"Job key {key} is not open (status: {statuses[0] or 'blank'})")
-        if key in submitted and key not in folder_keys:
+        if key in submitted and key not in folder_roots:
             fatal(f"--submitted: job key {key} has no folder")
+        # two rows with one id are ambiguous: they stay unresolved, like a job with two folders
+        if key in dropped and len(statuses) == 1 and folder_roots.get(key) == [W.SUBMITTED]:
+            fatal(f"--dropped: job key {key} has its folder in {W.SUBMITTED.name}/, so it was sent")
     return {**dict.fromkeys(submitted, "Submitted"), **dict.fromkeys(dropped, "Deleted")}
 
 
@@ -218,10 +224,8 @@ def plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes
         entry = entry_by_path[folder] if folder is not None else None
         answer = (answers or {}).get(row["_key"])
         if answer == "Deleted":
-            # a folder in Submitted/ is never deleted: the invariant then stops the run
-            delete = entry if entry is not None and entry.root != W.SUBMITTED else None
             note = f"Reconciled {today}: dropped by the candidate, marked Deleted"
-            changes.append(Change(row, "Deleted", note, None, delete))
+            changes.append(Change(row, "Deleted", note, None, entry))  # read_answers refused Submitted/
             continue
         if entry is None:
             changes.append(Change(row, "Deleted", f"Reconciled {today}: no folder found, marked Deleted", None))
@@ -266,13 +270,16 @@ def compute_invariant(rows, changes, entries, final_resolved):
     )
 
 
-def plan_digest(changes: list[Change]) -> str:
-    """A short hash of what the plan would do (rows, statuses, moves), not of the dated note text."""
+def plan_digest(changes: list[Change], kept: list[dict]) -> str:
+    """A short hash of what the plan would do (rows, statuses, moves), not of the dated note text. A kept job counts
+    too: it decides whether the round closes."""
     parts = sorted(
         f"{c.row['_index']}|{c.new_status}|{c.move_entry.path if c.move_entry else ''}|{'n' if c.note_line else ''}"
         + (f"|delete {c.delete_entry.path}" if c.delete_entry else "")
         for c in changes
     )
+    if kept:
+        parts.append("kept")
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:12]
 
 
@@ -287,7 +294,7 @@ def invariant_problems(invariant) -> list[str]:
 
 
 def build_report(apply_mode, applied, changes, unresolved, invariant, questions, kept) -> str:
-    count_rows, count_folders, passed, _, folders_without_row = invariant
+    count_rows, count_folders, passed, _, _ = invariant
     lines: list[str] = []
     if not apply_mode:
         lines.append("DRY RUN - no changes written")
@@ -308,8 +315,6 @@ def build_report(apply_mode, applied, changes, unresolved, invariant, questions,
             lines.append(
                 who + f"{c.row['Status']} -> {c.new_status} (folder in {c.delete_entry.root.name}/ is deleted)"
             )
-        elif any(f.name.startswith(f"{c.row['_key']}_") for f in folders_without_row):  # dropped, but already sent
-            lines.append(who + f"{c.row['Status']} -> {c.new_status} (folder in {W.SUBMITTED.name}/ is not deleted)")
         elif c.new_status == "Submitted":
             lines.append(who + f"{c.row['Status']} -> Submitted (already in {W.SUBMITTED.name}/)")
         else:
@@ -345,7 +350,7 @@ def build_report(apply_mode, applied, changes, unresolved, invariant, questions,
     )
     lines += [f"  {line}" for line in invariant_problems(invariant)]
     lines.append(f"Unresolved folders: {len(unresolved)}")
-    lines.append(f"Plan digest: {plan_digest(changes)}")
+    lines.append(f"Plan digest: {plan_digest(changes, kept)}")
     return "\n".join(lines)
 
 
@@ -369,7 +374,7 @@ def json_report(applied, changes, kept, unresolved, invariant, questions, backup
         {
             "applied": applied,
             "ok": ok,
-            "digest": plan_digest(changes),
+            "digest": plan_digest(changes, kept),
             "changes": len(changes),
             "closes_round": ok and not kept,
             "submitted": submitted,
@@ -445,34 +450,45 @@ def run(args) -> int:
     changes, kept = plan_changes(rows, final_resolved, entangled, entry_by_path, duplicate_notes, answers)
     invariant = compute_invariant(rows, changes, entries, final_resolved)
 
-    if args.apply and args.expect is not None and args.expect != plan_digest(changes):
+    if args.apply and args.expect is not None and args.expect != plan_digest(changes, kept):
         fatal(
-            f"The plan changed since the dry run (expected digest {args.expect}, now {plan_digest(changes)}). "
+            f"The plan changed since the dry run (expected digest {args.expect}, now {plan_digest(changes, kept)}). "
             "Nothing was applied; run the dry run again."
         )
     questions = pending_questions()
     applied = False
     warnings: list[str] = []
+
+    def clear(path: Path) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            if not args.json:
+                raise
+            # the tracker is saved by now: the object must still say what was done
+            warnings.append(f"{path.name} could not be deleted; delete it by hand ({exc.strerror or exc})")
+
     if invariant[2] and args.apply and (changes or (questions and not kept)):
         try:
             warnings = apply_changes(tracker, changes)
         except (TrackerError, OSError) as exc:
             fatal(str(exc))
+        if not args.json:  # at once: an error below must not swallow them
+            for warning in warnings:
+                print(f"WARNING {warning}")
         if not kept:
             # the tracker is written: the round is closed, so the questions nobody answered do not reach the next round
-            W.QUESTIONS_FILE.unlink(missing_ok=True)
+            clear(W.QUESTIONS_FILE)
         applied = True
 
     backups = sorted((W.STATE_DIR / "backup").glob(UNDO_BACKUPS))
     done = args.apply and invariant[2] and not kept
     if done:  # the round is closed (or nothing was left to close): the undo backups go with it
         for b in backups:
-            b.unlink(missing_ok=True)
+            clear(b)
     if args.json:
         print(json_report(applied, changes, kept, unresolved, invariant, questions, len(backups), warnings, answers))
     else:
-        for warning in warnings:
-            print(f"WARNING {warning}")
         print(build_report(args.apply, applied, changes, unresolved, invariant, questions, kept))
     if backups and not args.json:
         state, hint = "to delete", "  (reconcile --apply deletes them for good)"
