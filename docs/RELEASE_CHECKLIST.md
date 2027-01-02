@@ -26,7 +26,7 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 - [ ] 8. The plan limits at the foot of the sidebar. A limit goes away once its reset time has passed.
 - [ ] 8a. Close this round, with one job Submitted, one Dropped and one Not yet. The confirm step names the job whose folder is deleted, and nothing else is marked. Also try `All submitted` and `All dropped` with at least one "Needs you" job in the list: the dialog names every job, and `Back to the list` and Escape write nothing and keep the answers.
 - [ ] 8b. The search settings: change one field and Save, and only that key changes in `ohmyjob.json`. A refused Save keeps every edit.
-- [ ] 8c. Jobs: the four tabs, the side panel with its job description and Escape, and a blocked job's text. Both themes, at the smallest window.
+- [ ] 8c. Jobs: the four tabs, the side panel with its job description and Escape, and a blocked job's text. Tick two jobs and press Delete: Cancel keeps the ticks; confirming deletes both folders and their rows read `Deleted` with the note. The button is off while a step runs. Both themes, at the smallest window.
 - [ ] 9. The republish card after a version bump.
 - [ ] 10. **Never-submit.** Run apply-jobs on one real job until the guard blocks (`exit 2`) under the app-started host. This is the most important item: no probe has yet shown a guard block from a plugin hook under the app-started host.
 - [ ] 11. The first-install prompt pasted again where `~/.local/bin/claude` already exists: no installer runs. On Windows with Git for Windows already installed: no UAC prompt either.
