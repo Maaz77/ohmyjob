@@ -29,6 +29,7 @@ EVENTS = frozenset(
 INPUTS = frozenset({"reply", "answer", "stop"})
 
 TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "stopped", "killed"})  # the SDK's own set
+FOLLOW_UP_S = 5  # the wait for a follow-up turn while nothing is open; measured, its init comes within 15 ms
 DETAIL_CHARS = 200
 _READ_PREFIX = re.compile(r"^ *\d+(?:\t|→)")  # "     1<tab>text" or "1<arrow>text"
 # Anthropic refusing plan sign-in under the SDK. The refusal's wording is not known yet: widen this when the real
@@ -182,10 +183,14 @@ def to_events(msg):
 class RunState:
     """A result ends the run when no background task is pending and no finished task still owes its follow-up turn.
 
-    A background command that completes or fails makes the CLI start one more turn to report it. If it finished
-    inside the turn that this result closes, the result belongs to that turn and the owed one is still to come, so
-    the run goes on. If it finished while the session was idle, the next result already is the owed turn's. A task
-    ended with TaskStop (killed/stopped) starts no follow-up turn, so it owes nothing."""
+    A background command that completes or fails usually makes the CLI start one more turn to report it. If it
+    finished inside the turn that this result closes, the result belongs to that turn and the run goes on. If it
+    finished while the session was idle, the next result already is the owed turn's. A task ended with TaskStop
+    (killed/stopped) starts no follow-up turn, so it owes nothing.
+
+    `owed` is a guess. No turn comes for a slow foreground command (the CLI reports it as a task too), or for a
+    command whose notice the model already received inside the running turn. The stream does not say so, therefore
+    `read` waits for the turn only FOLLOW_UP_S while the session is quiet."""
 
     def __init__(self):
         self.pending = {}  # task id -> task_type
@@ -197,22 +202,28 @@ class RunState:
         cls, data = msg.get("class"), msg.get("data") or {}
         if cls == "TaskStartedMessage":
             self.pending[data.get("task_id")] = data.get("task_type")
+        elif cls == "SystemMessage" and msg.get("subtype") == "init":  # every turn starts with one
+            self.in_turn = True
         elif cls == "AssistantMessage" and msg.get("parent_tool_use_id") is None:
             self.in_turn = True
         elif cls in ("TaskNotificationMessage", "TaskUpdatedMessage"):
             status = data.get("status") if cls == "TaskNotificationMessage" else (data.get("patch") or {}).get("status")
             if status in TERMINAL_TASK_STATUSES and data.get("task_id") in self.pending:  # pops once for the pair
-                # only a background command is known to queue a notification turn; owing one that never comes hangs
+                # a helper's notice can start a turn too, but its work is already in the answer, so only a command counts
                 kind = self.pending.pop(data["task_id"])
                 if kind == "local_bash" and status in ("completed", "failed") and self.in_turn:
-                    # ponytail: one flag, not a count: two commands ending in one turn owe one turn between them.
-                    # find-jobs runs one background command at a time; a count would hang if a turn never came
+                    # ponytail: one flag, not a count. find-jobs runs one background command at a time; with several
+                    # queued notices the CLI can send empty results first, and the run ends at the first of them
                     self.owed = True
         elif cls == "ResultMessage":
             ends = not self.pending and not self.owed
             self.owed = self.in_turn = False
             return ends
         return False
+
+    def quiet(self):
+        """No turn runs and no task is open, so only a follow-up turn can still come."""
+        return not self.in_turn and not self.pending
 
 
 def emit(event):
@@ -358,28 +369,35 @@ class Run:
             )
             card[1].set_result(answers if ok else None)  # no valid answers means refuse
 
-    async def read(self, client, done):
-        sdk = self.sdk
-        async for m in client.receive_messages():
-            d = plain(sdk, m)
-            if d is None:
-                continue
-            if d["class"] == "SystemMessage" and d["subtype"] == "init":
-                err = init_ok(d["data"])
-                if err:
-                    self.say_error(err)
-                    return
-            if d["class"] == "AssistantMessage" and d.get("error"):
-                self.say_error(f"Claude reported: {d['error']}")
-            ended = self.state.feed(d)
-            for ev in to_events(d):
-                if ev["type"] == "error":
-                    self.say_error(ev["text"])
-                else:
-                    emit(ev)
-            if ended:
-                done.set()
-                return
+    async def read(self, client):
+        sdk, loop = self.sdk, asyncio.get_running_loop()
+        try:
+            async with asyncio.timeout(None) as wait:
+                async for m in client.receive_messages():
+                    d = plain(sdk, m)
+                    if d is None:
+                        continue
+                    if d["class"] == "SystemMessage" and d["subtype"] == "init":
+                        err = init_ok(d["data"])
+                        if err:
+                            self.say_error(err)
+                            return
+                    if d["class"] == "AssistantMessage" and d.get("error"):
+                        self.say_error(f"Claude reported: {d['error']}")
+                    ended = self.state.feed(d)
+                    for ev in to_events(d):
+                        if ev["type"] == "error":
+                            self.say_error(ev["text"])
+                        else:
+                            emit(ev)
+                    if ended:
+                        return
+                    # the first deadline stays, so messages that open nothing cannot prolong the wait
+                    wait.reschedule((wait.when() or loop.time() + FOLLOW_UP_S) if self.state.quiet() else None)
+        except TimeoutError:
+            if not wait.expired():  # a timeout of the SDK itself is a failed run
+                raise
+            return  # the follow-up turn did not come: the run is over
         self.say_error("The session ended.")
 
     async def session(self):
@@ -400,9 +418,8 @@ class Run:
             self.say_error(err)
             return
         emit({"type": "you", "text": self.prompt})
-        done = asyncio.Event()
         tasks = [
-            asyncio.create_task(self.read(client, done)),
+            asyncio.create_task(self.read(client)),
             asyncio.create_task(self.stop.wait()),
         ]
         try:

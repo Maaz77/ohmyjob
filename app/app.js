@@ -432,9 +432,10 @@ const renderBanners = () => {
 };
 const resetText = at => `resets ${at.toDateString() === new Date().toDateString() ? '' : `${at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} `}at ${clock(at)}`;
 const renderLimits = () => setIf($('#limits'), Object.values(limits).map(l => {
+  const at = l.resets_at ? new Date(l.resets_at < 1e12 ? l.resets_at * 1000 : l.resets_at) : null;
+  if (at && at < Date.now()) return ''; // the window is over; the next run reports the new one
   let u = l.utilization == null ? null : Number(l.utilization);
   if (!Number.isFinite(u)) u = null; else if (u <= 1) u *= 100;
-  const at = l.resets_at ? new Date(l.resets_at < 1e12 ? l.resets_at * 1000 : l.resets_at) : null;
   const status = l.status && l.status !== 'allowed' ? LIMIT_STATUS[l.status] || String(l.status).replace(/_/g, ' ') : '';
   return `<div class="lim${u >= 80 ? ' hi' : ''}" style="--p:${Math.min(u ?? 0, 100)}%"><span>${esc(LIMITS[l.window] || l.window || 'limit')}</span><b>${u === null ? '' : `${Math.round(u)}%`}</b>${u === null ? '' : '<i></i>'}${status ? `<span class="st-w">${esc(status)}</span>` : ''}${at ? `<small>${esc(resetText(at))}</small>` : ''}</div>`;
 }).join(''));
@@ -625,6 +626,7 @@ const readForms = async r => {
 };
 const heartbeat = () => {
   elapsed();
+  renderLimits();
   if (!live) return;
   live.ticks++;
   if (live.cmd === 'find-jobs' && live.ticks % 2 === 0) readProgress(live);
