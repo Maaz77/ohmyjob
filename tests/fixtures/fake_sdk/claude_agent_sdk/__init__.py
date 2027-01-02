@@ -7,13 +7,17 @@ Scenario: {"commands": [...] | "commands_by_client": [[...], ...], "steps": [...
   {"init": [plugin names]}  {"assistant": [blocks], "parent": id, "error": ..}  {"user": [texts], "parent": id}
   {"result": {...}}  {"task": "started"|"completed"|.., "id": .., "via": "updated", "task_type": ..}  {"hook": event, "output": ..}  {"limit": {...}}
   {"system": subtype}  {"permission": {"tool": .., "input": .., "agent_id": ..}}  {"raise": text}  {"hang": true}
+  {"sleep": seconds}
 A block is {"text": ..} or {"tool": name, "input": ..}.
 """
 
 import asyncio
 import json
 import os
+import sys
 from dataclasses import dataclass, field
+
+sys.modules["__main__"].FOLLOW_UP_S = 0.5  # the runner is __main__: a shorter wait for a follow-up turn in tests
 
 
 @dataclass
@@ -187,6 +191,8 @@ class ClaudeSDKClient:
                 log(client=self.index, call="permission", tool=v["tool"], outcome=out.__dict__)
             elif kind == "raise":
                 raise RuntimeError(v)
+            elif kind == "sleep":
+                await asyncio.sleep(v)
             elif kind == "hang":
                 await asyncio.Event().wait()
         await asyncio.Event().wait()  # like the real stream: it never ends by itself

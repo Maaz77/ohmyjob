@@ -215,6 +215,45 @@ def test_the_updated_and_notification_pair_owes_one_turn(start):
     assert types(events) == ["hello", "you", "task", "task", "task", "cost", "say", "cost", "result"]
 
 
+@pytest.mark.parametrize(
+    ("ending", "expected"),
+    [
+        (
+            [{"task": "completed", "id": "w1"}, RESULT],  # ended inside the turn
+            ["hello", "you", "task", "task", "cost", "result"],
+        ),
+        (
+            [RESULT, {"task": "completed", "id": "w1"}],  # ended after the result
+            ["hello", "you", "task", "cost", "task", "result"],
+        ),
+    ],
+)
+def test_the_run_ends_by_itself_when_no_follow_up_turn_comes(start, ending, expected):
+    p = start([PLUGIN, {"task": "started", "id": "w1"}, *ending])
+    events, code = p.all()
+    assert types(events) == expected
+    assert events[-1] == {"type": "result", "ok": True, "stopped": False} and code == 0
+
+
+def test_an_open_task_and_a_started_turn_are_waited_for(start):
+    p = start(
+        [
+            PLUGIN,
+            {"task": "started", "id": "w1"},
+            {"result": {"total_cost_usd": 0.1}},
+            {"sleep": 1},  # longer than the wait for a follow-up turn
+            {"task": "completed", "id": "w1"},
+            PLUGIN,
+            {"sleep": 1},
+            {"assistant": [{"text": "report"}]},
+            {"result": {"total_cost_usd": 0.3}},
+        ]
+    )
+    events, _ = p.all()
+    assert types(events) == ["hello", "you", "task", "cost", "task", "say", "cost", "result"]
+    assert events[5] == {"type": "say", "text": "report"} and events[-1]["ok"] is True
+
+
 def test_an_error_result_shows_its_text(start):
     p = start([PLUGIN, {"result": {"is_error": True, "result": "boom"}}])
     events, code = p.all()
