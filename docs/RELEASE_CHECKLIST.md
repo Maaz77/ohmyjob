@@ -23,7 +23,7 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 - [ ] 5. The card states on the Overview: Setup, Next step (Find jobs, Screen and build resumes, Fill applications with "All", "Best 5" and "Choose jobs", Your turn), Running with its progress, and Finished, Stopped and Failed with their results. Under the next step, the "Also ready" line. While a step runs, Activity shows it with a row per job board or job, and the history below it; no log and no worker is on the page. After a failed run, "Copy log for support". Run Find jobs, Screen and build resumes, Fill applications and Continue fixed applications from it. The page does not change when a step starts.
 - [ ] 6. A question card and an approve/deny card, answered from a page that is not the Overview. A worker's call shows no card: the runner denies it. Typed text stays while the run goes on.
 - [ ] 7. Stop during a run. While applications are filled, Stop asks first.
-- [ ] 8. The plan limits at the foot of the sidebar.
+- [ ] 8. The plan limits at the foot of the sidebar. A limit goes away once its reset time has passed.
 - [ ] 8a. Close this round, with one job Submitted, one Dropped and one Not yet. The confirm step names the job whose folder is deleted, and nothing else is marked.
 - [ ] 8b. The search settings: change one field and Save, and only that key changes in `ohmyjob.json`. A refused Save keeps every edit.
 - [ ] 8c. Jobs: the four tabs, the side panel with its job description and Escape, and a blocked job's text. Both themes, at the smallest window.
