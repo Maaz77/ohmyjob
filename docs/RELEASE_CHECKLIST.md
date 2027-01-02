@@ -24,7 +24,7 @@ The CLI install, the sign-in and the plugin data stay warm on purpose.
 - [ ] 6. A question card and an approve/deny card, answered from a page that is not the Overview. A worker's call shows no card: the runner denies it. Typed text stays while the run goes on.
 - [ ] 7. Stop during a run. While applications are filled, Stop asks first.
 - [ ] 8. The plan limits at the foot of the sidebar. A limit goes away once its reset time has passed.
-- [ ] 8a. Close this round, with one job Submitted, one Dropped and one Not yet. The confirm step names the job whose folder is deleted, and nothing else is marked.
+- [ ] 8a. Close this round, with one job Submitted, one Dropped and one Not yet. The confirm step names the job whose folder is deleted, and nothing else is marked. Also try `All submitted` and `All dropped` with at least one "Needs you" job in the list: the dialog names every job, and `Back to the list` and Escape write nothing and keep the answers.
 - [ ] 8b. The search settings: change one field and Save, and only that key changes in `ohmyjob.json`. A refused Save keeps every edit.
 - [ ] 8c. Jobs: the four tabs, the side panel with its job description and Escape, and a blocked job's text. Both themes, at the smallest window.
 - [ ] 9. The republish card after a version bump.
