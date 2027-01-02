@@ -1,5 +1,6 @@
 """What the app's guided setup depends on: the settings check, the plan-use key, and the strings the page matches on."""
 
+import inspect
 import json
 import re
 import subprocess
@@ -7,7 +8,9 @@ import sys
 
 import pytest
 
+import aa
 import aa_lib
+import hooks
 import runner
 import scrape_core
 import tracker
@@ -183,3 +186,31 @@ def test_the_git_bash_message_names_where_the_app_looks():
     line = next(x for x in APP.splitlines() if "(Git Bash) was not found" in x)
     for folder in (r"C:\\Program Files\\Git", r"C:\\Program Files (x86)\\Git", r"%LOCALAPPDATA%\\Programs\\Git"):
         assert folder in line
+
+
+def test_the_run_folder_names_the_app_reads_are_the_engines():
+    """The app shows Fill and Continue from the run folder: a name renamed on one side must fail here."""
+    reader = APP.split("const readForms = ")[1].split("\n};")[0]
+    assert aa_lib.CLOSED == "CLOSED"
+    for page, writer, written in (
+        ("/CURRENT`", aa.cmd_start, '"CURRENT"'),
+        ("state.started", aa.cmd_start, '"started":'),
+        ("state.jobs", aa.cmd_start, '"jobs":'),
+        ("job.company", aa.select_jobs, '"company":'),
+        ("job.title", aa.select_jobs, '"title":'),
+        ("/state.json`", aa_lib.save_state, '"state.json"'),
+        ("/jobs/", aa_lib.job_dir, '"jobs"'),
+        ("/result.json`", hooks.process_report, '"result.json"'),
+        ("res.invalid", hooks.process_report, '{"invalid": True'),
+        ("res.status", aa_lib.check_result, 'result["status"]'),
+        ("'parked'", aa_lib.check_result, '"parked"'),
+        ("res.blocker", aa_lib.check_result, '"blocker"'),
+        ("startsWith('CLOSED')", aa_lib.check_result, "startswith(CLOSED)"),
+        ("job.started_at", aa.cmd_next, '"started_at"'),
+        ("job.stopped_by", aa.cmd_next, '"stopped_by"'),
+        ("'idle'", aa.cmd_next, '= "idle"'),
+        ("'ended'", aa.cmd_next, '= "ended"'),
+        ("job.ended_at", hooks.mark_ended, '"ended_at"'),
+    ):
+        assert page in reader, page
+        assert written in inspect.getsource(writer), written
