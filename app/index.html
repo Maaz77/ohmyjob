@@ -185,7 +185,11 @@ details{margin-top:12px}
 table{border-collapse:collapse;width:100%}
 th{text-align:left;font-weight:600;font-size:12px;color:var(--mute);background:var(--panel);padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
-td:first-child{width:45%}
+td:first-child,.ck+td{width:45%}
+th.ck,td.ck{width:1px;height:1px;padding:0}
+.ck label{display:flex;height:100%;padding:10px 12px;cursor:pointer}
+.noc .ck{display:none}
+#j-rows :is(tr,input){scroll-margin-bottom:64px} /* a focused row is not left under the pager */
 td b{font-weight:600;display:block}
 td small{display:block;color:var(--mute);font-size:12px}
 td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -194,8 +198,9 @@ tbody tr[data-k]{cursor:pointer}
 tbody tr[data-k]:hover td{background:var(--panel)}
 tbody tr[data-k]:active td{background:var(--blue2)}
 tr:focus-visible{outline-offset:-2px}
-.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;color:var(--mute);font-size:12px}
-.pager span{margin-right:auto}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;color:var(--mute);font-size:12px;position:sticky;bottom:0;background:var(--bg);padding:8px 0}
+#j-prev{margin-left:auto}
+.pager button{flex:none} /* the count wraps, not the button labels */
 .panel{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--bg);border-left:1px solid var(--line);box-shadow:-18px 0 40px -24px rgba(0,0,0,.35);z-index:20;padding:48px 24px 32px;overflow:auto;display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere}
 .panel>*{flex:none;margin:0}
 /* sticky counts from inside the panel's padding: -80px is 48px of it plus the 32px hidden above the button */
@@ -251,7 +256,7 @@ span.c{display:contents}
 .step .btns{margin:8px 0}
 .row{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
 .row input{margin-top:2px}
-@media(max-width:900px){.aw{grid-template-columns:minmax(0,1fr)}.set{grid-template-columns:104px minmax(0,1fr);gap:12px;padding:12px 16px}.sum,.save,.adv>summary{padding-left:16px;padding-right:16px}}
+@media(max-width:900px){th,td{padding:8px}.aw{grid-template-columns:minmax(0,1fr)}.set{grid-template-columns:104px minmax(0,1fr);gap:12px;padding:12px 16px}.sum,.save,.adv>summary{padding-left:16px;padding-right:16px}}
 </style>
 </head>
 <body>
@@ -290,8 +295,8 @@ span.c{display:contents}
       <p class="sub" id="j-sub"></p>
       <div class="tabs" id="j-tabs" role="group" aria-label="Which jobs"></div>
       <div class="tools"><input type="search" id="j-q" placeholder="Search jobs" aria-label="Search company, title, location"><select id="j-status" aria-label="Status"></select><select id="j-sort" aria-label="Sort"><option value="new">Newest first</option><option value="score">Best score first</option></select></div>
-      <div class="tbl"><table><thead><tr><th>Job</th><th>Location</th><th>Score</th><th>Found</th><th>Status</th></tr></thead><tbody id="j-rows"></tbody></table></div>
-      <div class="pager"><span id="j-cnt"></span><button id="j-prev">Previous</button><button id="j-next">Next</button></div>
+      <div class="tbl" id="j-tbl"><table><thead><tr><th class="ck"><label><input type="checkbox" id="j-all" aria-label="Select all jobs on this page"></label></th><th>Job</th><th>Location</th><th>Score</th><th>Found</th><th>Status</th></tr></thead><tbody id="j-rows"></tbody></table></div>
+      <div class="pager"><span id="j-cnt"></span><button class="warn" id="j-del" hidden>Delete</button><button id="j-prev">Previous</button><button id="j-next">Next</button></div>
     </section>
     <section class="page" id="pg-files">
       <h1>Profile and resumes</h1>

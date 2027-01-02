@@ -122,6 +122,9 @@ let round = null; // Close this round while it is open: { choice: Map(key -> s|n
 let trackerErr = '', reading = null, queued = null;
 let limits = {}, blocked = false, clash = false, notifOk = true;
 let jtab = '', jstatus = '', jpage = 0, job = null, page = '';
+const marked = new Set(); // keys of the jobs ticked in the Jobs list
+let jpicked = []; // the ticked jobs of the current list, all its pages
+let gone = null; // a delete while it asks or works: { jobs, view: 'confirm'|'busy'|'error', head, lines }
 let fileItems = [], editFile = '', editErr = '';
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 4200); };
@@ -216,7 +219,7 @@ const startRun = async (command, args = '') => {
   const why = check ? (S.core ? '' : 'Finish the install steps first.') : lockReason(command);
   if (why) { toast(why); return; }
   if (live) { toast(`${live.title} is still running. Stop it first.`); return; }
-  if (starting || round?.view === 'busy') return;
+  if (starting || round?.view === 'busy' || gone?.view === 'busy') return;
   if (!check) round = null; // Check Chrome changes no job: the answers wait behind its card
   starting = true; paint();
   // the tracker as it is before the run, for its results; null when it cannot be read: the result is then unknown, not 0
@@ -256,10 +259,12 @@ const stopRun = r => {
 const ASKED = ['Pending Review', 'Needs Attention']; // the jobs of the list, and those All submitted and All dropped answer for
 const IN_ROUND = [...ASKED, 'Resume Built'];
 const roundKeys = answer => rows.filter(x => IN_ROUND.includes(x.Status) && round.choice.get(String(x._key)) === answer).map(x => String(x._key)).filter(k => /^\d+$/.test(k)).join(',');
-const reconcile = async extra => {
-  const r = await exec(py, [`${plugin.dir}/scripts/reconcile.py`, '--json', `--submitted=${roundKeys('s')}`, `--dropped=${roundKeys('d')}`, ...extra], { cwd: WS });
+// an engine script that answers with one JSON object, or with the last line of its error
+const runJson = async (script, args) => {
+  const r = await exec(py, [`${plugin.dir}/scripts/${script}`, ...args], { cwd: WS });
   try { return { json: JSON.parse(r.stdout) }; } catch { return { err: (r.stderr.trim() || r.stdout.trim()).split('\n').pop() || `exit ${r.code}` }; }
 };
+const reconcile = extra => runJson('reconcile.py', ['--json', `--submitted=${roundKeys('s')}`, `--dropped=${roundKeys('d')}`, ...extra]);
 const dryRun = async (note = '') => {
   const at = Date.now();
   round.view = 'busy'; paint();
@@ -289,16 +294,16 @@ const applyRound = async () => {
 };
 // reconcile.py writes for a terminal: no FATAL or option name, and the job by name
 const roundError = err => /plan changed since the dry run/i.test(err) ? 'Something changed since you looked, so nothing was written. This is the new list.'
-  : err.replace(/^FATAL: /, '').replace(/^--(submitted|dropped): /, '').replace(/job key (\d+)/g, (all, key) => {
+  : err.replace(/^FATAL: /, '').replace(/^--(submitted|dropped): /, '').replace(/job key (\d+)/gi, (all, key) => {
     const x = rows.find(r => String(r._key) === key);
     return x ? `${x.Company}, ${x['Job Title']}` : all;
   });
 const UNRESOLVED = { 'no-match': 'matches no job', 'ambiguous-row': 'two jobs have this number', 'shared-folder': 'two folders for one job' };
 const roundRow = x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(STATUS_NAMES[x.Status] || x.Status)}</small></span><span class="choose" role="radiogroup" aria-label="${esc(x.Company)}">${[['s', 'Submitted'], ['n', 'Not yet'], ['d', 'Dropped']].map(([v, text]) => `<label><input type="radio" name="rc-${esc(x._key)}" data-close-key="${esc(x._key)}" value="${v}" ${(round.choice.get(String(x._key)) || 'n') === v ? 'checked' : ''}>${text}</label>`).join('')}</span></div>`;
-const planList = (title, jobs, note = '', tone = '', after = () => '') => jobs.length ? `<h3 class="${tone}">${title}</h3>${note ? `<p class="${tone}">${note}</p>` : ''}<ul>${jobs.map(j => `<li>${esc(j.company)}, ${esc(j.title)}${after(j)}</li>`).join('')}</ul>` : '';
+const planList = (title, jobs, note = '', tone = '', after = () => '') => jobs.length ? `${title ? `<h3 class="${tone}">${title}</h3>` : ''}${note ? `<p class="${tone}">${note}</p>` : ''}<ul>${jobs.map(j => `<li>${esc(j.company)}, ${esc(j.title)}${after(j)}</li>`).join('')}</ul>` : '';
 // the list stays under the dialog, and while the engine works
 const roundParts = () => {
-  const busy = round.view === 'busy', off = busy ? 'disabled' : '';
+  const busy = round.view === 'busy' || gone?.view === 'busy', off = busy ? 'disabled' : ''; // nor while a delete writes
   const asked = rows.filter(x => ASKED.includes(x.Status)), built = rows.filter(x => x.Status === 'Resume Built');
   return [
     stepHead('Close this round', 'Which jobs did you submit?', 'What you leave at Not yet stays as it is.'),
@@ -334,15 +339,42 @@ const askParts = () => {
 const roundAct = name => {
   if (name === 'cancel') round = null;
   else if (name === 'back') round.view = 'pick';
-  else if (name === 'apply') { // the button can come up under the pointer: a second, impatient click must not delete
-    if (performance.now() - askedAt >= 500) applyRound();
-    return;
-  }
+  else if (name === 'apply') { if (settled()) applyRound(); return; }
   else { // check, or an answer for every job of the list first
     if (name !== 'check') for (const x of rows) { if (ASKED.includes(x.Status)) round.choice.set(String(x._key), name); }
     dryRun(); return;
   }
   paint();
+};
+
+// ---------- delete jobs ----------
+const canDelete = r => [...TABS['In progress'], ...TABS['Needs you']].includes(r.Status) && /^\d+$/.test(String(r._key));
+const deleteJobs = async () => {
+  const keys = gone.jobs.map(r => String(r._key));
+  gone.view = 'busy';
+  if (round) round.view = 'pick'; // its plan is outdated, and nothing of it may be written meanwhile
+  paint();
+  let after = null;
+  try {
+    const { json, err } = await runJson('delete_jobs.py', [keys.join(',')]);
+    // still busy: the rows on screen are the old ones until here, and after a refusal they are why it was refused
+    await loadTracker();
+    if (!json) { after = { view: 'error', head: 'It did not work', lines: [roundError(err)] }; return; }
+    for (const k of keys) marked.delete(k);
+    if (job && keys.includes(String(job._key))) closePanel();
+    if (json.warnings.length) after = { view: 'error', head: keys.length === 1 ? 'The job is deleted, but its folder is left' : 'The jobs are deleted, but a folder is left', lines: json.warnings };
+    else toast(`${plural(json.deleted, 'job')} deleted.`);
+  } finally { gone = after; paint(); }
+};
+// the dialog of a delete, in the same three parts as the round's
+const goneParts = () => {
+  if (gone.view === 'error') return [`<h2>${gone.head}</h2>`, gone.lines.map(l => `<p class="bad">${esc(l)}</p>`).join(''), '<div class="btns"><button data-gone="no" autofocus>Close</button></div>'];
+  const n = gone.jobs.length, one = n === 1;
+  return [
+    `<h2>Delete ${plural(n, 'job')}?</h2>`,
+    `${planList('', gone.jobs.map(r => ({ company: r.Company, title: r['Job Title'] })), `${one ? "The job's" : "Each job's"} folder, with its resume if there is one, is deleted for good.`, 'bad')}<p>${one ? 'It moves to Not pursued, and a new search does not bring it back.' : 'They move to Not pursued, and a new search does not bring them back.'}</p>`,
+    `<div class="btns"><button class="warn" data-gone="yes">Delete ${plural(n, 'job')}</button><button data-gone="no" autofocus>Cancel</button></div>`,
+  ];
 };
 
 // ---------- results ----------
@@ -406,19 +438,24 @@ const paint = () => {
   renderAsk();
   if (had) keepFocus();
 };
-// the check of Close this round, open exactly while the Overview's card would show it
-let askedAt = 0; // when the dialog last opened
+// The one dialog: a delete asks or reports on any page, else the check of Close this round, open exactly while the
+// Overview's card would show it
+let askedAt = 0, asked = null; // when the dialog last opened, and for what
 const renderAsk = () => {
   const ask = $('#ask');
-  if (page === 'overview' && !live && round && (round.view === 'confirm' || round.view === 'error')) {
-    const [title, body, foot] = askParts();
-    setIf($('#ask-t'), title); setIf($('#ask-b'), body); setIf($('#ask-f'), foot);
-    if (!ask.open) {
-      ask.showModal(); askedAt = performance.now();
-      $('#ask-b').scrollTop = 0; // Chrome keeps the scroll of the last time: the warnings are at the top
-    }
-  } else if (ask.open) ask.close();
+  const of = gone && gone.view !== 'busy' ? gone : page === 'overview' && !live && (round?.view === 'confirm' || round?.view === 'error') ? round : null;
+  if (!of) { if (ask.open) ask.close(); return; }
+  const [title, body, foot] = of === gone ? goneParts() : askParts();
+  setIf($('#ask-t'), title); setIf($('#ask-b'), body); setIf($('#ask-f'), foot);
+  if (!ask.open || asked !== of) {
+    if (!ask.open) ask.showModal();
+    asked = of; askedAt = performance.now();
+    $('#ask-b').scrollTop = 0; // Chrome keeps the scroll of the last time: the warnings are at the top
+    $('#ask [autofocus]')?.focus(); // one dialog can take the other's place while it is open
+  }
 };
+// a confirm button can come up under the pointer: a second, impatient click must not delete
+const settled = () => performance.now() - askedAt >= 500;
 // a redraw that took the focused control away parks the focus on the step card's heading, or the page's
 const keepFocus = () => {
   const at = document.activeElement;
@@ -489,7 +526,7 @@ const lastOf = (r, kind) => r.feed.filter(f => f.k === kind).at(-1)?.text || '';
 const copyLog = r => `<button data-log="${r.id}">Copy log for support</button>`;
 const copyText = (text, done) => navigator.clipboard.writeText(text).then(() => toast(done)).catch(() => toast('Could not copy.'));
 // why a step cannot start now
-const blockedStep = cmd => lockReason(cmd) || (clash ? 'Publish the app again first.' : '') || (live ? `${live.title} is still running.` : '');
+const blockedStep = cmd => lockReason(cmd) || (clash ? 'Publish the app again first.' : '') || (live ? `${live.title} is still running.` : '') || (round?.view === 'busy' || gone?.view === 'busy' ? 'The last change is still being saved.' : '');
 const stepButton = (cmd, text, cls = '', args = '') => {
   const why = blockedStep(cmd);
   return `<button ${cls ? `class="${cls}"` : ''} data-run="${cmd}" ${args ? `data-args="${esc(args)}"` : ''} title="${esc(why)}" ${why || starting ? 'disabled' : ''}>${esc(text)}</button>`;
@@ -711,9 +748,21 @@ const renderJobs = () => {
   const list = rows.filter(r => tabOf(r.Status) === tab && (!jstatus || r.Status === jstatus) && (!q || [r.Company, r['Job Title'], r.Location].join(' ').toLowerCase().includes(q)))
     .sort($('#j-sort').value === 'score' ? byScore : (a, b) => found(b).localeCompare(found(a)));
   jpage = Math.max(0, Math.min(jpage, Math.ceil(list.length / PAGE) - 1));
+  const can = list.filter(canDelete), busy = gone?.view === 'busy';
+  jpicked = can.filter(r => marked.has(String(r._key)));
+  $('#j-tbl').classList.toggle('noc', !can.length);
   const shown = list.slice(jpage * PAGE, (jpage + 1) * PAGE);
-  setIf($('#j-rows'), shown.map(r => `<tr data-k="${esc(r._key)}" tabindex="0"><td><b>${esc(r.Company)}</b><small>${esc(r['Job Title'])}</small></td><td>${esc(r.Location)}</td><td class="num">${esc(score(r))}</td><td class="num">${esc(found(r).slice(0, 10))}</td><td>${statusPill(r.Status)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No jobs.</td></tr>');
-  $('#j-cnt').textContent = `${list.length} shown`;
+  setIf($('#j-rows'), shown.map(r => `<tr data-k="${esc(r._key)}" tabindex="0"><td class="ck">${canDelete(r) ? `<label><input type="checkbox" data-mark="${esc(r._key)}" aria-label="Select ${esc(r.Company)}, ${esc(r['Job Title'])}"></label>` : ''}</td><td><b>${esc(r.Company)}</b><small>${esc(r['Job Title'])}</small></td><td>${esc(r.Location)}</td><td class="num">${esc(score(r))}</td><td class="num">${esc(found(r).slice(0, 10))}</td><td>${statusPill(r.Status)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No jobs.</td></tr>');
+  // set on the boxes, not in the HTML: a tick then rebuilds nothing, so focus and scroll stay
+  const boxes = $$('#j-rows [data-mark]'), all = $('#j-all'), del = $('#j-del');
+  for (const b of boxes) { b.checked = marked.has(b.dataset.mark); b.disabled = busy; }
+  const on = boxes.filter(b => b.checked).length;
+  all.checked = on > 0 && on === boxes.length; all.indeterminate = on > 0 && on < boxes.length; all.disabled = busy || !boxes.length;
+  const why = blockedStep('reconcile'); // a search that loaded the tracker before a delete could not save its jobs after it
+  del.hidden = !can.length; del.title = why;
+  del.disabled = !jpicked.length || !!why || starting;
+  del.textContent = busy ? 'Deleting…' : jpicked.length ? `Delete ${plural(jpicked.length, 'job')}` : 'Delete';
+  $('#j-cnt').textContent = `${list.length} shown${jpicked.length && why ? `. ${why}` : ''}`;
   $('#j-prev').disabled = jpage <= 0; $('#j-next').disabled = (jpage + 1) * PAGE >= list.length;
 };
 // the lines under a heading of job.md; the posting's own text comes earlier, so the last such heading counts
@@ -1110,6 +1159,7 @@ const renderFileList = () => {
 
 // ---------- events ----------
 document.addEventListener('click', e => {
+  if (e.target.closest('.ck')) return; // a tick, not a click on the row (the label clicks its box a second time)
   const b = e.target.closest('button, a.nav, tr[data-k]');
   if (!b) return;
   const d = b.dataset;
@@ -1117,6 +1167,9 @@ document.addEventListener('click', e => {
     if (!blockedStep(d.run)) { round = { choice: new Map(), view: 'pick' }; paint(); $('main').scrollTop = 0; }
   }
   else if (d.round) roundAct(d.round);
+  else if (d.gone === 'no') { gone = null; paint(); }
+  else if (d.gone) { if (settled()) deleteJobs(); }
+  else if (b.id === 'j-del') { if (jpicked.length && !starting && !blockedStep('reconcile')) { gone = { jobs: jpicked, view: 'confirm' }; paint(); } }
   else if (d.run) startRun(d.run, d.args || '');
   else if (d.st !== undefined) { $('#j-q').value = ''; jtab = d.st ? tabOf(d.st) : ''; jstatus = d.st; jpage = 0; location.hash = 'jobs'; }
   else if (d.tab) { jtab = d.tab; jstatus = ''; jpage = 0; renderJobs(); }
@@ -1213,16 +1266,22 @@ document.addEventListener('change', e => {
   if (answer && round) { round.choice.set(answer, e.target.value); paint(); }
   const pick = e.target.dataset?.pick;
   if (pick) { fill.picked[e.target.checked ? 'add' : 'delete'](pick); paint(); }
+  const mark = e.target.dataset?.mark;
+  if (mark) { marked[e.target.checked ? 'add' : 'delete'](mark); renderJobs(); }
+  if (e.target.id === 'j-all') {
+    for (const b of $$('#j-rows [data-mark]')) marked[e.target.checked ? 'add' : 'delete'](b.dataset.mark);
+    renderJobs();
+  }
 });
 $('#j-q').addEventListener('input', () => { jpage = 0; renderJobs(); });
 $('#j-status').addEventListener('change', e => { jstatus = e.target.value; jpage = 0; renderJobs(); });
 $('#j-sort').addEventListener('change', () => { jpage = 0; renderJobs(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && job) closePanel();
+  if (e.key === 'Escape' && job && !$('#ask').open) closePanel(); // the dialog takes that Escape
   else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-k]')) { e.preventDefault(); e.target.click(); }
 });
-// Escape on the dialog: back to the list, with the answers kept
-$('#ask').addEventListener('cancel', () => roundAct('back'));
+// Escape on the dialog: a delete is cancelled with the ticks kept; the round goes back to its list, answers kept
+$('#ask').addEventListener('cancel', () => { if (gone && gone.view !== 'busy') { gone = null; paint(); } else roundAct('back'); });
 $('#j-prev').onclick = () => { jpage--; renderJobs(); };
 $('#j-next').onclick = () => { jpage++; renderJobs(); };
 const route = () => {
