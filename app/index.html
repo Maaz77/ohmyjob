@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ohmyjob</title>
-<meta name="claude:search" content="A desktop control room for the ohmyjob job-search pipeline. The Overview counts the jobs at each stage on a transit line and shows the one next step, which it runs in the background: Find jobs, Screen and build resumes, Fill applications, Continue fixed applications or Close this round. A question from a run is asked on every page. Other pages list the jobs and what each one needs, the runs and their logs, your profile and resumes, and the search settings. White ground, blue for action, amber for what needs you.">
+<meta name="claude:search" content="A desktop control room for the ohmyjob job-search pipeline. The Overview counts the jobs at each stage on a transit line and shows the one next step, which it runs in the background: Find jobs, Screen and build resumes, Fill applications, Continue fixed applications or Close this round. A question from a run is asked on every page. Other pages list the jobs and what each one needs, the running step with its progress and the history of runs, your profile and resumes, and the search settings. White ground, blue for action, amber for what needs you.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications"]}</script>
 <style>
 /* VOICE work tool: calm, exact, dense
@@ -21,7 +21,7 @@
 --red:light-dark(#b42318,#ff8d84);--red2:light-dark(#fdecea,#3a1715)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-.banner,.next,.q,.w,.toast{overflow-wrap:anywhere}
+.banner,.next,.q,.toast,#a-hist{overflow-wrap:anywhere}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif;overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -79,9 +79,9 @@ main{overflow:auto;position:relative}
 .card{border:1px solid var(--line);border-radius:12px;padding:16px 24px;background:var(--bg)}
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .chip{display:inline-flex;align-items:center;font-size:12px;font-weight:500;line-height:20px;padding:0 8px;border-radius:8px;background:var(--side);color:var(--mute);white-space:nowrap}
-.chip.running,.chip.blue{background:var(--blue2);color:var(--blue)}
+.chip.blue{background:var(--blue2);color:var(--blue)}
 .chip.done,.chip.green{background:var(--green2);color:var(--green)}
-.chip.failed,.chip.red{background:var(--red2);color:var(--red)}
+.chip.red{background:var(--red2);color:var(--red)}
 .chip.amber{background:var(--amber2);color:var(--amber)}
 .bad{color:var(--red)}
 .empty{color:var(--mute);padding:16px 0}
@@ -121,27 +121,21 @@ td.empty{padding:16px 12px}
 .pick label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);cursor:pointer}
 .pick label:first-child{border-top:0}
 .pick label:hover{background:var(--panel)}
-.bar{height:8px;margin:12px 0 4px;border-radius:4px;background:var(--line);overflow:hidden}
+.prog{display:flex;gap:12px;align-items:center;margin:12px 0 4px;font-weight:500}
+.bar{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--blue)}
+.bar.wait i{width:30%;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(334%)}}
+@media(prefers-reduced-motion:reduce){.bar.wait i{width:100%;opacity:.45}} /* a still 30% would read as a count */
+.next .also{margin-top:16px}
+button.lk{min-height:24px;padding:0;border:0;background:none;color:var(--blue);text-decoration:underline;text-underline-offset:2px}
 .choose{display:flex;gap:12px;flex-wrap:wrap}
 .choose label{display:flex;gap:4px;align-items:center;min-height:32px;cursor:pointer}
 .next ul{margin:4px 0;padding-left:16px}
 .next h3{margin:16px 0 4px}
-.msg{color:var(--mute);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .full{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;padding:8px 12px;border-radius:8px;background:var(--panel)}
 summary{cursor:pointer;font-weight:500;border-radius:8px}
 details{margin-top:12px}
-.btns details{margin:0}
-.btns details[open]{flex:1 1 100%}
-.menu summary{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;border:1px solid var(--edge);list-style:none}
-.menu summary::-webkit-details-marker{display:none}
-.menu summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
-.menu[open] summary::after{transform:translateY(2px) rotate(225deg)}
-.menu .r{grid-template-columns:232px minmax(0,1fr)}
-.menu .r button{justify-content:flex-start}
-#o-recent{margin-top:24px}
-#o-recent h3{margin-bottom:4px}
-#o-recent time{color:var(--mute);font-size:12px;white-space:nowrap}
 /* cards of a run */
 #cards{display:grid;gap:8px}
 #cards:not(:empty){margin-top:16px}
@@ -157,29 +151,23 @@ details{margin-top:12px}
 .q input[type=text]{width:100%}
 .q input{border-color:var(--mute)} /* 3:1 against the blue and amber cards */
 
-/* lists and activity */
+/* lists */
 .rl button{justify-content:flex-start;width:100%;padding:8px 4px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left}
 .rl button:first-child{border-top:0}
 .rl button[aria-current=true]{background:var(--blue2)}
-.rl .wh{margin-left:auto;font-size:12px;color:var(--mute)}
 .aw{display:grid;grid-template-columns:240px minmax(0,1fr);gap:24px;margin-top:24px;align-items:start}
 .ad{display:flex;flex-direction:column;gap:16px}
-.wk{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
-.w{border:1px solid var(--line);border-radius:12px;padding:8px 12px}
-.w.running{border-color:var(--blue)}
-.w.failed{border-color:var(--red)}
-.w small{color:var(--mute);display:block;font-size:12px}
-.ahead{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.ahead h2{margin:0}
 .ask{flex:1 1 100%;margin:8px 0 12px;padding:8px 16px 12px;border-left:3px solid var(--red);border-radius:0 8px 8px 0;background:var(--red2)}
 .ask p{margin:0 0 8px}
 .next .ask .btns{margin:0}
-.feed{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;max-height:440px;overflow:auto}
-.feed li{padding:4px 12px;border-top:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}
-.feed li:first-child{border-top:0}
-.feed .k-detail{color:var(--mute);font:12px/1.5 var(--mono)}
-.feed .k-error{background:var(--red2)}
-.feed .k-you{background:var(--blue2)}
+
+/* activity */
+#a-card,#a-hist{margin-top:24px}
+#a-hist h2{margin:0 0 8px}
+.hist .when{align-self:start;text-align:right;white-space:nowrap;color:var(--mute);font-size:12px}
+.hist .more{grid-column:1/-1}
+.more p{margin:4px 0}
+.more .btns,.more details{margin-top:8px}
 
 /* jobs */
 .tabs{display:flex;gap:4px;flex-wrap:wrap;margin-top:16px;border-bottom:1px solid var(--line)}
@@ -205,9 +193,15 @@ tr:focus-visible{outline-offset:-2px}
 .pager span{margin-right:auto}
 .panel{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--bg);border-left:1px solid var(--line);box-shadow:-18px 0 40px -24px rgba(0,0,0,.35);z-index:20;padding:48px 24px 32px;overflow:auto;display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere}
 .panel>*{flex:none;margin:0}
-.panel>button{align-self:flex-start}
+/* sticky counts from inside the panel's padding: -80px is 48px of it plus the 32px hidden above the button */
+.panel .top{display:flex;position:sticky;top:-80px;z-index:1;margin:-48px -24px -8px;padding:48px 24px 8px;background:var(--bg)}
 .panel h3{margin:4px 0 0}
 .panel ul{padding-left:16px}
+.jd>*{margin:8px 0 0}
+.jd>h4+*{margin-top:4px}
+.jd>h4{margin-top:16px;font-size:14px;font-weight:600}
+.jd>:first-child{margin-top:0}
+.jd b{font-weight:600}
 .panel .todo{padding:8px 12px;border-radius:8px;background:var(--amber2)}
 .kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 12px;margin:0}
 .kv dt{color:var(--mute)}
@@ -252,7 +246,7 @@ span.c{display:contents}
 .step .btns{margin:8px 0}
 .row{display:flex;gap:8px;align-items:flex-start;margin:8px 0}
 .row input{margin-top:2px}
-@media(max-width:900px){.aw,.menu .r{grid-template-columns:minmax(0,1fr)}.set{grid-template-columns:104px minmax(0,1fr);gap:12px;padding:12px 16px}.sum,.save,.adv>summary{padding-left:16px;padding-right:16px}}
+@media(max-width:900px){.aw{grid-template-columns:minmax(0,1fr)}.set{grid-template-columns:104px minmax(0,1fr);gap:12px;padding:12px 16px}.sum,.save,.adv>summary{padding-left:16px;padding-right:16px}}
 </style>
 </head>
 <body>
@@ -279,12 +273,12 @@ span.c{display:contents}
       <p class="sub" id="o-sub"></p>
       <div class="line" id="line"></div>
       <article class="card next" id="o-card"><div id="o-head"></div><div id="o-body"></div><div id="o-foot"></div></article>
-      <div id="o-recent"></div>
     </section>
     <section class="page" id="pg-activity">
       <h1>Activity</h1>
-      <p class="sub">Runs started in this window. A run stops if the window closes.</p>
-      <div class="aw"><nav class="rl" id="a-list" aria-label="Runs"></nav><div class="ad"><div id="a-head"></div><div id="a-work"></div><ul class="feed" id="a-feed" aria-label="Log" tabindex="0" hidden></ul></div></div>
+      <p class="sub" id="a-sub"></p>
+      <article class="card next" id="a-card" hidden><div id="a-head"></div><div id="a-body"></div><div id="a-rows"></div></article>
+      <div id="a-hist"></div>
     </section>
     <section class="page" id="pg-jobs">
       <h1>Jobs</h1>

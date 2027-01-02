@@ -41,11 +41,6 @@ const TABS = { // every tracker status is in exactly one; a blank or hand-typed 
 };
 const TONES = { Found: 'blue', Matched: 'blue', 'Resume Built': 'blue', 'Resume Failed': 'red', 'Needs Attention': 'amber', 'Pending Review': 'amber', Submitted: 'green' };
 const tabOf = status => Object.keys(TABS).find(t => TABS[t].includes(status)) || 'In progress';
-const STEPS = { // what one line says about each of the five steps
-  'find-jobs': 'Searches your job boards for new postings.', 'prep-jobs': 'Scores the found jobs and builds a resume for each match.',
-  'apply-jobs': 'Fills the application forms and stops before Submit.', 'continue-applying': 'Goes on with the applications you fixed in Chrome.',
-  reconcile: 'Records what you submitted and tidies the tracker.',
-};
 const RUNNING = {
   'find-jobs': 'Searching for jobs', 'prep-jobs': 'Screening jobs and building resumes', 'apply-jobs': 'Filling applications',
   'continue-applying': 'Continuing your fixed applications', 'master-resume': 'Drafting your master resume', 'check-chrome': 'Checking Chrome',
@@ -54,6 +49,7 @@ const SETUP_STEPS = ['Using your Claude plan', 'Job-search folder', 'Claude Code
 const CLOSED = new Set(['Skipped-LowFit', 'Submitted', 'Deleted']); // not open
 const PREP_PILL = { Matched: ['blue', 'Building resume'], 'Resume Built': ['green', 'Resume ready'], 'Resume Failed': ['red', 'Resume failed'], 'Skipped-LowFit': ['', 'Not a fit'], Deleted: ['', 'Closed or duplicate'] };
 const BOARD_STATE = { waiting: ['', 'Waiting'], searching: ['blue', 'Searching'], done: ['green', 'Done'], failed: ['red', 'Failed'] };
+const FORM_STATE = { filling: ['blue', 'Filling the form'], you: ['amber', 'Needs you'], filled: ['green', 'Form filled'], closed: ['', 'Job closed'], waiting: ['', 'Waiting'] }; // in the order of the rows
 // what to do for a blocked job, by what follows "Needs Attention, " (and "blocked: ") in its last note
 const BLOCKERS = {
   CAPTCHA: 'Solve the CAPTCHA.', ACCOUNT_WALL: 'Sign in, or create your account on the site.',
@@ -118,11 +114,12 @@ let D = null, home = '', ROOT = '', WS = '', WIN = false;
 let plugin = null, py = '', cli = '', bash = '', installs = [];
 let S = { steps: [], loaded: false, busy: '', ask: '', msg: '', chromeMsg: '', ticks: {}, chrome: '', cfg: null, history: [] };
 let rows = [], folders = new Map(), readAt = '';
-let runs = [], live = null, sel = null, last = null, starting = false;
+let runs = [], live = null, last = null, starting = false;
+let chosen = ''; // the step the person picked under "Also ready"; a click starts nothing
 const fill = { mode: 'all', picked: new Set() };
 let edits = {}, typed = {}; // the search form's draft: only the keys the person changed, and what the text fields hold
 let round = null; // Close this round while it is open: { choice: Map(key -> s|n|d), view, plan, err }
-let trackerErr = '', reading = null, queued = null, logOf = 0, logN = 0;
+let trackerErr = '', reading = null, queued = null;
 let limits = {}, blocked = false, clash = false, notifOk = true;
 let jtab = '', jstatus = '', jpage = 0, job = null, page = '';
 let fileItems = [], editFile = '', editErr = '';
@@ -192,7 +189,7 @@ const loadTracker = () => {
 };
 
 // ---------- runs ----------
-const feed = (r, k, text) => { r.feed.push({ n: ++r.lines, k, text: String(text).slice(0, k === 'say' ? 8000 : 700) }); if (r.feed.length > 500) r.feed.shift(); };
+const feed = (r, k, text) => { r.feed.push({ k, text: String(text).slice(0, k === 'say' ? 8000 : 700) }); if (r.feed.length > 500) r.feed.shift(); };
 const send = (r, obj) => { if (r.proc) r.proc.stdin.write(`${JSON.stringify(obj)}\n`); };
 const notify = body => { if (!document.hasFocus()) D.notification?.show({ body }).catch(() => {}); };
 const ingest = (r, e) => {
@@ -203,11 +200,6 @@ const ingest = (r, e) => {
     case 'you': feed(r, 'you', e.text); break;
     case 'say': feed(r, 'say', e.text); break;
     case 'detail': feed(r, 'detail', e.text); break;
-    case 'task': {
-      const t = r.tasks.get(e.id) || { label: '', kind: '' };
-      r.tasks.set(e.id, { ...t, ...(e.state === 'started' ? { kind: e.kind || '', label: e.label || '', state: 'running' } : { state: e.state }) });
-      break;
-    }
     case 'error': feed(r, 'error', e.text); break;
     case 'limits': limits[e.window] = e; break;
     case 'question': r.cards.push({ kind: 'question', id: e.id, questions: e.questions || [] }); notify(`${r.title} has a question for you`); break;
@@ -215,7 +207,7 @@ const ingest = (r, e) => {
     case 'resolved': r.cards = r.cards.filter(c => c.id !== e.id); break;
     case 'blocked': blocked = true; break;
     case 'result': r.status = e.stopped ? 'stopped' : e.ok ? 'done' : 'failed'; break;
-    default: break; // cost and the dollar report: the app shows no cost
+    default: break; // cost, the dollar report and the worker tasks: the app shows neither
   }
 };
 const startRun = async (command, args = '') => {
@@ -230,12 +222,12 @@ const startRun = async (command, args = '') => {
   // the tracker as it is before the run, for its results; null when it cannot be read: the result is then unknown, not 0
   let before = null;
   try { before = !check && command !== 'master-resume' && await loadTracker() ? snap() : null; } finally { starting = false; }
-  const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], lines: 0, tasks: new Map(), cards: [], before, result: null, proc: null, ticks: 0 };
+  const r = { id: Date.now(), cmd: command, title: NAMES[command], started: Date.now(), status: 'running', feed: [], cards: [], before, result: null, proc: null, ticks: 0 };
   if (command === 'prep-jobs' && before) Object.assign(r, { changed: new Set(), seen: new Map([...before].map(([k, v]) => [k, v.s])) });
   const argv = [`${plugin.dir}/scripts/runner.py`, ROOT, command, '--cli-path', cli, ...(args ? [`--args=${args}`] : [])];
   let p;
   try { p = D.childProcess.spawn(py, argv, { cwd: ROOT }); } catch (e) { toast(e.message); paint(); return; }
-  r.proc = p; live = sel = r; runs.unshift(r);
+  r.proc = p; live = r; chosen = ''; runs.unshift(r);
   const f1 = spawnLines(p, l => {
     try { ingest(r, JSON.parse(l)); } catch { feed(r, 'detail', l); }
     paint();
@@ -365,7 +357,7 @@ const results = r => {
   const done = rows.filter(x => was(x)?.s === from && (x.Status !== from || (x.Notes || '') !== was(x).n));
   if (!done.length) return NOTHING;
   const ready = at(done, 'Pending Review');
-  const parts = [[ready, 'ready to submit'], [at(done, 'Needs Attention'), 'need a fix'], [at(done, 'Deleted'), 'closed']].filter(p => p[0]).map(p => p.join(' '));
+  const parts = [[ready, 'ready to submit'], [at(done, 'Needs Attention'), at(done, 'Needs Attention') === 1 ? 'needs a fix' : 'need a fix'], [at(done, 'Deleted'), 'closed']].filter(p => p[0]).map(p => p.join(' '));
   return { n: ready, headline: `${ready} ready to submit`, detail: `${done.length} handled${parts.length ? `: ${parts.join(', ')}` : ''}` };
 };
 const record = r => {
@@ -381,6 +373,7 @@ const finishRun = async r => {
   } else {
     r.result = await loadTracker() && r.before ? results(r) : { n: 0, headline: 'Result not known', detail: 'The tracker could not be read.' };
   }
+  if (r.status === 'failed' && !r.result.n) r.result = { ...r.result, headline: 'It did not finish' };
   record(r);
   notify(`${r.title}: ${r.result.headline}`);
   paint();
@@ -454,28 +447,24 @@ const dayText = t => {
 const score = x => x['Match Score'] === null || x['Match Score'] === '' || x['Match Score'] === undefined ? '' : `${x['Match Score']}/10`;
 const byScore = (a, b) => (Number(b['Match Score']) || 0) - (Number(a['Match Score']) || 0);
 const pill = ([tone, text]) => `<span class="chip ${tone}">${esc(text)}</span>`;
-const todo = notes => {
-  const line = String(notes || '').split('\n').filter(l => /^Application Assistant [^:]*: Needs Attention, /.test(l)).pop();
-  if (!line) return 'Its notes give no reason.';
-  const why = line.replace(/^.*?: Needs Attention, (blocked: )?/, '');
+const blockerText = why => {
   const code = Object.keys(BLOCKERS).find(c => why.startsWith(c));
   return code ? BLOCKERS[code] : why;
 };
-const lastSay = r => r.feed.filter(f => f.k === 'say' || f.k === 'error').at(-1)?.text || '';
-// why a step cannot start now; Continue and Close this round stay open at a count of 0
-const blockedStep = cmd => {
-  const c = counts();
-  return lockReason(cmd) || (clash ? 'Publish the app again first.' : '') || (live ? `${live.title} is still running.` : '')
-    || (cmd === 'prep-jobs' && readAt && !c.Found && !c.Matched ? 'No job to screen.' : '') || (cmd === 'apply-jobs' && readAt && !c['Resume Built'] ? 'No resume is ready.' : '');
+const todo = notes => {
+  const line = String(notes || '').split('\n').filter(l => /^Application Assistant [^:]*: Needs Attention, /.test(l)).pop();
+  if (!line) return 'Its notes give no reason.';
+  return blockerText(line.replace(/^.*?: Needs Attention, (blocked: )?/, ''));
 };
-const stepButton = (cmd, text, primary, args = '') => {
+const lastOf = (r, kind) => r.feed.filter(f => f.k === kind).at(-1)?.text || '';
+const copyLog = r => `<button data-log="${r.id}">Copy log for support</button>`;
+const copyText = (text, done) => navigator.clipboard.writeText(text).then(() => toast(done)).catch(() => toast('Could not copy.'));
+// why a step cannot start now
+const blockedStep = cmd => lockReason(cmd) || (clash ? 'Publish the app again first.' : '') || (live ? `${live.title} is still running.` : '');
+const stepButton = (cmd, text, cls = '', args = '') => {
   const why = blockedStep(cmd);
-  return `<button ${primary ? 'class="go"' : ''} data-run="${cmd}" ${args ? `data-args="${esc(args)}"` : ''} title="${esc(why)}" ${why || starting ? 'disabled' : ''}>${esc(text)}</button>`;
+  return `<button ${cls ? `class="${cls}"` : ''} data-run="${cmd}" ${args ? `data-args="${esc(args)}"` : ''} title="${esc(why)}" ${why || starting ? 'disabled' : ''}>${esc(text)}</button>`;
 };
-const otherSteps = () => `<details class="menu" data-d="other"><summary data-s="other">Other steps</summary>${Object.entries(STEPS).map(([cmd, text]) => {
-  const why = blockedStep(cmd);
-  return `<div class="r one">${stepButton(cmd, NAMES[cmd])}<span>${esc(text)}${why ? `<small>${esc(why)}</small>` : ''}</span></div>`;
-}).join('')}</details>`;
 const seeJobs = status => `<button data-st="${status}">See the jobs</button>`;
 const stepHead = (eye, title, text, tone = '') => `<div class="eye ${tone}">${eye}</div><h2>${esc(title)}</h2>${text ? `<p class="sub">${text}</p>` : ''}`;
 const chromeNote = () => S.chromeOk ? '' : '<p class="sub">Run Check Chrome first. <a href="#setup">Open Settings</a></p>';
@@ -484,7 +473,7 @@ const yourTurn = c => {
   return `${stepHead('Your turn, in Chrome', `${plural(ready + fix.length, 'application')} wait${ready + fix.length === 1 ? 's' : ''} for you`, '', 'amber')}
 ${ready ? `<p>${ready} ready to submit: in Chrome, open the tab group Pending Review, check each form, then press Submit.</p>` : ''}
 ${fix.length ? `<div class="list">${fix.slice(0, 5).map(x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(todo(x.Notes))}</small></span>${pill(['amber', 'Needs you'])}</div>`).join('')}</div>${fix.length > 5 ? `<p><button data-st="Needs Attention">All ${fix.length} in Jobs</button></p>` : ''}` : ''}
-<div class="btns">${(fix.length ? ['continue-applying', 'reconcile'] : ['reconcile', 'continue-applying']).map((cmd, i) => stepButton(cmd, NAMES[cmd], !i)).join('')}${fix.length > 5 ? '' : seeJobs(fix.length ? 'Needs Attention' : 'Pending Review')}${otherSteps()}</div>${chromeNote()}`;
+<div class="btns">${(fix.length ? ['continue-applying', 'reconcile'] : ['reconcile', 'continue-applying']).map((cmd, i) => stepButton(cmd, NAMES[cmd], i ? '' : 'go')).join('')}${fix.length > 5 ? '' : seeJobs(fix.length ? 'Needs Attention' : 'Pending Review')}</div>${chromeNote()}`;
 };
 const fillStep = () => {
   const ready = rows.filter(x => x.Status === 'Resume Built').sort(byScore), n = ready.length;
@@ -497,50 +486,87 @@ const fillStep = () => {
   return `${stepHead('Next step', NAMES['apply-jobs'], 'Opens one Chrome tab per job, fills the form and stops before Submit. Keep Chrome open.')}
 <div class="seg" role="group" aria-label="Which jobs">${seg('all', `All ${n}`)}${n > 5 ? seg('best', 'Best 5') : ''}${seg('pick', 'Choose jobs')}</div>
 ${mode === 'pick' ? `<div class="pick" data-sc="pick">${ready.map(x => `<label><input type="checkbox" data-pick="${esc(x._key)}" ${fill.picked.has(String(x._key)) ? 'checked' : ''}><span>${esc(x.Company)}<small>${esc(x['Job Title'])}</small></span><span>${esc(score(x))}</span></label>`).join('')}</div>` : ''}
-<div class="btns">${count && !long ? stepButton('apply-jobs', `Fill ${plural(count, 'application')}`, true, args) : `<button class="go" disabled>${long ? 'Too many for one run: tick fewer' : 'Tick the jobs to fill'}</button>`}${seeJobs('Resume Built')}${otherSteps()}</div>${chromeNote()}`;
+<div class="btns">${count && !long ? stepButton('apply-jobs', `Fill ${plural(count, 'application')}`, 'go', args) : `<button class="go" disabled>${long ? 'Too many for one run: tick fewer' : 'Tick the jobs to fill'}</button>`}${seeJobs('Resume Built')}</div>${chromeNote()}`;
 };
-const nextStep = () => {
-  if (!readAt) return `${stepHead('Next step', trackerErr ? 'The jobs could not be read' : 'Reading the jobs…', '')}${otherSteps()}`;
-  const c = counts();
-  if (c['Needs Attention'] || c['Pending Review']) return yourTurn(c);
-  if (c['Resume Built']) return fillStep();
-  if (c.Found || c.Matched) {
-    const only = !c.Found;
-    return `${stepHead('Next step', only ? `Build ${plural(c.Matched, 'resume')}` : `Screen ${plural(c.Found, 'new job')}`, only ? 'Builds a resume for each job that already matched.' : 'Scores each job against your profile and builds a resume for every match.')}
-<div class="btns">${stepButton('prep-jobs', NAMES['prep-jobs'], true)}${seeJobs(only ? 'Matched' : 'Found')}${otherSteps()}</div>`;
-  }
+const screenStep = (c, title) => {
+  const only = !c.Found;
+  return `${stepHead('Next step', title, only ? 'Builds a resume for each job that already matched.' : 'Scores each job against your profile and builds a resume for every match.')}
+<div class="btns">${stepButton('prep-jobs', NAMES['prep-jobs'], 'go')}${seeJobs(only ? 'Matched' : 'Found')}</div>`;
+};
+const findStep = () => {
   const search = { ...SEARCH_DEFAULTS, ...S.cfg?.search };
   return `${stepHead('Next step', NAMES['find-jobs'], `${esc(searchText(search))} <a href="#setup">Change the search</a>`)}
-<div class="btns">${stepButton('find-jobs', NAMES['find-jobs'], true)}${seeJobs('')}${otherSteps()}</div>`;
+<div class="btns">${stepButton('find-jobs', NAMES['find-jobs'], 'go')}${seeJobs('')}</div>`;
 };
-const prepProgress = r => {
-  if (!r.before) return '<p class="sub">The tracker could not be read, so there is no progress to show.</p>';
-  const was = x => r.before.get(String(x._key))?.s, first = [...r.before.values()].filter(v => v.s === 'Found').length;
-  const screened = rows.filter(x => was(x) === 'Found' && x.Status !== 'Found');
-  const ready = rows.filter(x => x.Status === 'Resume Built' && was(x) !== 'Resume Built').length;
-  const matched = screened.filter(x => x.Status !== 'Skipped-LowFit' && x.Status !== 'Deleted').length;
-  const total = first || [...r.before.values()].filter(v => v.s === 'Matched').length, done = first ? screened.length : ready;
-  const text = first ? `${done} of ${total} screened, ${matched} matched, ${plural(ready, 'resume')} ready` : `${done} of ${total} resumes ready`;
-  const recent = [...r.changed].slice(-8).reverse().map(k => rows.find(x => String(x._key) === k)).filter(Boolean);
-  return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-label="${esc(text)}"><i style="width:${total ? Math.min(100, 100 * done / total) : 0}%"></i></div><p class="sub">${esc(text)}</p>
-<div class="list">${recent.map(x => `<div class="r"><span>${esc(x.Company)}<small>${esc(x['Job Title'])}</small></span><span>${esc(score(x))}</span>${pill(PREP_PILL[x.Status] || ['', x.Status])}</div>`).join('')}</div>`;
+const nextStep = () => {
+  if (!readAt) return stepHead('Next step', trackerErr ? 'The jobs could not be read' : 'Reading the jobs…', '');
+  const c = counts(), waits = (c['Needs Attention'] || 0) + (c['Pending Review'] || 0), built = c['Resume Built'] || 0;
+  const screen = c.Found ? `Screen ${plural(c.Found, 'new job')}` : c.Matched ? `Build ${plural(c.Matched, 'resume')}` : '';
+  const steps = [ // [step, its words, its card], the possible ones only
+    waits && ['turn', `Check ${plural(waits, 'application')}`, () => yourTurn(c)],
+    built && ['fill', `Fill ${plural(built, 'application')}`, fillStep],
+    screen && ['screen', screen, () => screenStep(c, screen)],
+    ['find', 'Find more jobs', findStep],
+  ].filter(Boolean);
+  const now = steps.find(s => s[0] === chosen) || steps[0];
+  const also = steps.filter(s => s !== now).map(([id, text]) => `<button class="lk" data-next="${id}">${esc(text)}</button>`);
+  if (built && !waits) also.push(stepButton('reconcile', 'Close this round', 'lk')); // for a job applied to by hand
+  return `${now[2]()}${also.length ? `<p class="sub also">Also ready: ${also.join(', ')}</p>` : ''}`;
 };
-const progressHtml = r => {
+// how far the live run is, as plain text (scraped and model text: the renderer escapes it); null while there is no count
+const progress = r => {
+  let done = 0, total = 0, text = '', items = [];
+  const finishing = () => (done === total ? '. Finishing up…' : '');
   if (r.cmd === 'find-jobs') {
-    return `<div class="list">${(r.progress || []).map(b => `<div class="r one"><span>${esc(BOARDS[b.board] || b.board)}: ${Number(b.done) || 0} of ${Number(b.terms) || 0} job titles searched, ${Number(b.read) || 0} postings read</span>${pill(BOARD_STATE[b.state] || ['', b.state])}</div>`).join('')}</div>`;
+    const boards = r.progress || [], sum = of => boards.reduce((n, b) => n + (Number(of(b)) || 0), 0);
+    total = sum(b => b.terms);
+    done = sum(b => b.state === 'done' || b.state === 'failed' ? b.terms : b.done); // a failed board may stop early
+    text = `${done} of ${total} ${total === 1 ? 'search' : 'searches'} done, ${plural(sum(b => b.read), 'posting')} read${finishing()}`;
+    items = boards.map(b => {
+      const titles = plural(Number(b.terms) || 0, 'job title');
+      return [BOARDS[b.board] || b.board, b.state === 'waiting' ? titles : `${Number(b.done) || 0} of ${titles}, ${plural(Number(b.read) || 0, 'posting')}`, BOARD_STATE[b.state] || ['', b.state]];
+    });
+  } else if (r.cmd === 'prep-jobs' && r.before) {
+    const found = new Map(rows.map(x => [String(x._key), x])), open = s => s === 'Found' || s === 'Matched';
+    const after = [...r.before].filter(([, v]) => open(v.s)).map(([k]) => found.get(k)?.Status);
+    const n = s => after.filter(x => x === s).length;
+    total = after.length;
+    done = after.filter(s => !open(s)).length;
+    const ready = n('Resume Built'), unfit = n('Skipped-LowFit'), gone = n('Deleted'), failed = n('Resume Failed');
+    const parts = [ready ? `${plural(ready, 'resume')} ready` : '', unfit ? `${unfit} not a fit` : '', gone ? `${gone} closed or duplicate` : '', failed ? `${plural(failed, 'resume')} failed` : ''].filter(Boolean).join(', ');
+    text = `${done} of ${plural(total, 'job')} done${parts ? `: ${parts}` : ''}${finishing()}`;
+    items = [...r.changed].slice(-8).reverse().map(k => found.get(k)).filter(Boolean)
+      .map(x => [x.Company, [x['Job Title'], score(x)].filter(Boolean).join(', '), PREP_PILL[x.Status] || ['', x.Status]]);
+  } else if (NEEDS_CHROME.includes(r.cmd)) {
+    const jobs = r.progress || [], n = s => jobs.filter(j => j[0] === s).length;
+    const filled = n('filled'), you = n('you'), closed = n('closed');
+    total = jobs.length;
+    done = filled + you + closed;
+    const parts = [filled ? `${plural(filled, 'form')} filled` : '', you ? `${you} ${you === 1 ? 'needs' : 'need'} you` : '', closed ? `${plural(closed, 'job')} closed` : ''].filter(Boolean).join(', ');
+    text = `${done} of ${plural(total, 'application')} done${done ? `: ${parts}. ${done === total ? 'Finishing up: every form is checked once more.' : 'Every form is checked once more at the end.'}` : ''}`;
+    items = jobs.map(([state, company, line]) => [company, line, FORM_STATE[state]]);
   }
-  return r.cmd === 'prep-jobs' ? prepProgress(r) : workersHtml(r);
+  return total ? { done, total, text, rows: items } : null;
+};
+const barHtml = (r, p) => {
+  const text = p ? p.text : r.cmd === 'prep-jobs' && !r.before ? 'The tracker could not be read, so there is no count.'
+    : r.cmd === 'master-resume' || r.cmd === 'check-chrome' ? '' : 'Getting ready…';
+  const share = p ? 100 * p.done / p.total : 0;
+  return `<div class="prog"><div class="bar${p ? '' : ' wait'}" role="progressbar" aria-label="${esc(RUNNING[r.cmd])}" aria-valuemin="0" aria-valuemax="${esc(p ? p.total : 100)}" ${p ? `aria-valuenow="${esc(p.done)}"` : ''} aria-valuetext="${esc(text)}"><i ${p ? `style="width:${share}%"` : ''}></i></div>${p ? `<span>${Math.floor(share)}%</span>` : ''}</div>${text ? `<p class="sub">${esc(text)}</p>` : ''}`;
+};
+// the card of the live run in three parts, for the Overview and (full, with the rows) for Activity
+const liveParts = full => {
+  const p = progress(live);
+  return [
+    `<div class="eye blue"><span>Running for <span data-since="${live.started}"></span></span>${live.asking ? '' : stopHtml(live)}</div><h2>${esc(RUNNING[live.cmd])}</h2>${live.asking ? stopHtml(live) : ''}`,
+    barHtml(live, p),
+    !full ? '<div class="btns"><a class="btn" href="#activity">See details</a></div>'
+      : p ? `<div class="list">${p.rows.map(([name, line, state]) => `<div class="r one"><span>${esc(name)}<small>${esc(line)}</small></span>${pill(state)}</div>`).join('')}</div>` : '',
+  ];
 };
 // the step card in three parts, so a new line of the run does not replace the buttons around it
 const stepCardParts = () => {
-  if (live) {
-    const msg = lastSay(live);
-    return [
-      `<div class="eye blue"><span>Running for <span data-since="${live.started}"></span></span>${live.asking ? '' : stopHtml(live)}</div><h2>${esc(RUNNING[live.cmd])}</h2>${live.asking ? stopHtml(live) : ''}`,
-      `${progressHtml(live)}${msg ? `<p class="msg">${esc(msg)}</p>` : ''}`,
-      `<div class="btns"><button data-open="${live.id}">See the log</button></div>`,
-    ];
-  }
+  if (live) return liveParts(false);
   if (!S.loaded) return [stepHead('Setup', 'Checking the setup…', ''), '', ''];
   if (!S.base) {
     const i = S.steps.findIndex(s => !s.ok), d = S.steps[5] || {};
@@ -550,13 +576,13 @@ const stepCardParts = () => {
   }
   if (round) return roundParts();
   if (!last) return ['', '', nextStep()];
-  const r = last, res = r.result, msg = r.feed.filter(f => f.k === 'say').at(-1)?.text, err = r.status === 'failed' && r.feed.filter(f => f.k === 'error').at(-1)?.text;
+  const r = last, res = r.result, msg = lastOf(r, 'say'), err = r.status === 'failed' && lastOf(r, 'error');
   const how = { done: 'Finished in', stopped: 'Stopped after', failed: 'Failed after' }[r.status];
   const tone = r.status === 'failed' ? 'red' : r.status === 'done' && res?.n ? 'green' : ''; // a result of zero is not a success
   return [
     stepHead(`${how} ${took(r.ended - r.started)}`, res ? res.headline : 'Reading the tracker…', res ? esc(res.detail) : '', tone),
-    `${err ? `<p class="bad">${esc(err)}</p>` : ''}${(r.notes || []).map(w => `<p class="bad">${esc(w)}</p>`).join('')}${msg ? `<details data-d="msg-${r.id}"><summary data-s="msg">Last message of the run</summary><div class="full" data-sc="msg">${esc(msg)}</div></details>` : ''}`,
-    `${r.feed.length ? `<div class="btns"><button data-open="${r.id}">See the log</button></div>` : ''}${res ? `<div class="then">${nextStep()}</div>` : ''}`, // the old next step is not offered while the result is read
+    `${err ? `<p class="bad">${esc(err)}</p>` : ''}${r.status === 'failed' ? `<div class="btns">${copyLog(r)}</div>` : ''}${(r.notes || []).map(w => `<p class="bad">${esc(w)}</p>`).join('')}${msg ? `<details data-d="msg-${r.id}"><summary data-s="msg">Summary</summary><div class="full" data-sc="msg">${esc(msg)}</div></details>` : ''}`,
+    res ? `<div class="then">${nextStep()}</div>` : '', // the old next step is not offered while the result is read
   ];
 };
 const renderOverview = () => {
@@ -569,7 +595,6 @@ const renderOverview = () => {
   }).join(''));
   const [head, body, foot] = stepCardParts();
   setIf($('#o-head'), head); setIf($('#o-body'), body); setIf($('#o-foot'), foot);
-  setIf($('#o-recent'), S.history.length ? `<h3>Recent</h3>${S.history.map(h => `<div class="r one"><span>${esc(NAMES[h.step] || h.step)}<small>${esc([h.outcome === 'done' ? '' : STATUS_WORDS[h.outcome], h.headline, h.detail].filter(Boolean).join(' · '))}</small></span><time>${esc(dayText(h.t))}</time></div>`).join('')}` : '');
   elapsed();
 };
 // once a second: only the elapsed time's own text, and the progress of the run that has one
@@ -580,11 +605,30 @@ const readProgress = async r => {
   r.progress = j.boards;
   paint();
 };
+// Fill and Continue keep one folder per run (scripts/aa.py): state.json lists its jobs, result.json appears once a
+// form's report is in. Read only.
+const readForms = async r => {
+  const base = `${WS}/.ohmyjob/run/apply`, dir = `${base}/${(await readText(`${base}/CURRENT`)).trim()}`;
+  const state = await jsonAt(`${dir}/state.json`);
+  if (!state.jobs || !(Date.parse(state.started) >= r.started - 1000)) return; // none yet, or an earlier run's
+  const jobs = await Promise.all(Object.entries(state.jobs).map(async ([folder, job]) => {
+    const res = await jsonAt(`${dir}/jobs/${folder}/result.json`);
+    // ended_at too: a worker stopped for a stall keeps that stop reason when it ends without a report
+    const at = res.status || res.invalid ? (res.status === 'parked' ? 'filled' : String(res.blocker || '').startsWith('CLOSED') ? 'closed' : 'you')
+      : !job.started_at ? 'waiting' : job.ended_at || job.stopped_by === 'idle' || job.stopped_by === 'ended' ? 'you' : 'filling';
+    return [at, job.company, at === 'you' && res.blocker ? blockerText(String(res.blocker)) : job.title];
+  }));
+  if (live !== r) return;
+  const order = Object.keys(FORM_STATE);
+  r.progress = jobs.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+  paint();
+};
 const heartbeat = () => {
   elapsed();
   if (!live) return;
   live.ticks++;
   if (live.cmd === 'find-jobs' && live.ticks % 2 === 0) readProgress(live);
+  if (NEEDS_CHROME.includes(live.cmd) && live.ticks % 5 === 0) readForms(live);
   if (live.cmd === 'prep-jobs' && live.ticks % 15 === 0 && !reading) loadTracker(); // the only source of its progress
 };
 const cardHtml = (c, key) => {
@@ -603,28 +647,25 @@ const renderCards = () => {
   for (const node of [...box.children]) if (want.has(node.dataset.card)) want.delete(node.dataset.card); else node.remove();
   for (const [key, c] of want) box.insertAdjacentHTML('beforeend', cardHtml(c, key));
 };
-const STATUS_WORDS = { running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
-const runChip = r => `<span class="chip ${esc(r.status)}">${STATUS_WORDS[r.status]}</span>`;
+const STATUS_WORDS = { failed: 'Failed', stopped: 'Stopped' };
 const stopHtml = r => r.stopping ? '<button class="warn" disabled>Stopping…</button>'
   : r.asking ? '<div class="ask"><p>Stop filling? The forms filled so far stay open in Chrome, but these jobs count as not filled and are filled again next time.</p><div class="btns"><button class="warn" data-stop="yes">Stop filling</button><button data-stop="no">Keep filling</button></div></div>'
     : '<button class="warn" data-stop="ask">Stop</button>';
-const workerName = k => { const w = String(k || 'worker').replace(/^.*:/, '').replace(/[-_]/g, ' '); return w[0].toUpperCase() + w.slice(1); };
-const workersHtml = r => r.tasks.size ? `<div><h3>Workers</h3><div class="wk">${[...r.tasks.values()].map(t => `<div class="w ${esc(t.state)}"><b>${esc(t.label || workerName(t.kind))}</b><small>${esc(workerName(t.kind))} · ${esc(t.state)}</small></div>`).join('')}</div></div>` : '';
+// a run of this window also has its error, its log and Claude's closing message
+const historyRow = h => {
+  const r = runs.find(x => x.ended === h.t);
+  const err = r && r.status === 'failed' ? `${lastOf(r, 'error') ? `<p class="bad">${esc(lastOf(r, 'error'))}</p>` : ''}<div class="btns">${copyLog(r)}</div>` : '';
+  const msg = r && lastOf(r, 'say');
+  const more = `${err}${msg ? `<details data-d="sum-${r.id}"><summary data-s="sum-${r.id}">Summary</summary><div class="full" data-sc="sum-${r.id}">${esc(msg)}</div></details>` : ''}`;
+  return `<div class="r one hist"><span>${esc(NAMES[h.step] || h.step)} ${STATUS_WORDS[h.outcome] ? pill([h.outcome === 'failed' ? 'red' : '', STATUS_WORDS[h.outcome]]) : ''}<small>${esc([h.headline, h.detail].filter(Boolean).join(' · '))}</small></span><span class="when"><time>${esc(dayText(h.t))}</time><br>${esc(took(h.ms))}</span>${more ? `<div class="more">${more}</div>` : ''}</div>`;
+};
 const renderActivity = () => {
-  setIf($('#a-list'), runs.map(r => `<button data-open="${r.id}" aria-current="${r === sel}">${runChip(r)}<b>${esc(r.title)}</b><span class="wh">${clock(r.started)}</span></button>`).join('') || '<p class="empty">No runs yet.</p>');
-  const r = sel, log = $('#a-feed');
-  setIf($('#a-head'), r ? `<div class="ahead"><h2>${esc(r.title)}</h2>${runChip(r)}${r.proc ? stopHtml(r) : ''}</div>` : '');
-  setIf($('#a-work'), r ? workersHtml(r) : '');
-  log.hidden = !r;
-  if (logOf !== (r?.id || 0)) { log.textContent = ''; logOf = r?.id || 0; logN = 0; }
-  // the log only appends: it keeps its scroll position, and follows the end only from the end
-  const fresh = r ? r.feed.filter(f => f.n > logN) : [];
-  if (!fresh.length) return;
-  const follow = !logN || log.scrollHeight - log.scrollTop - log.clientHeight < 8;
-  for (const f of fresh) log.appendChild(Object.assign(document.createElement('li'), { className: `k-${f.k}`, textContent: f.text }));
-  while (log.childElementCount > r.feed.length) log.firstChild.remove();
-  logN = fresh.at(-1).n;
-  if (follow) log.scrollTop = log.scrollHeight;
+  $('#a-sub').textContent = live ? 'Keep this window open while a step runs.' : 'Nothing is running.';
+  $('#a-card').hidden = !live;
+  const [head, body, items] = live ? liveParts(true) : ['', '', ''];
+  setIf($('#a-head'), head); setIf($('#a-body'), body); setIf($('#a-rows'), items);
+  setIf($('#a-hist'), `<h2>History</h2>${S.history.map(historyRow).join('') || '<p class="empty">No step has finished yet.</p>'}`);
+  elapsed();
 };
 const statusName = s => STATUS_NAMES[s] || s || 'No status';
 const statusPill = s => pill([TONES[s] || '', statusName(s)]);
@@ -646,13 +687,22 @@ const renderJobs = () => {
   $('#j-prev').disabled = jpage <= 0; $('#j-next').disabled = (jpage + 1) * PAGE >= list.length;
 };
 // the lines under a heading of job.md; the posting's own text comes earlier, so the last such heading counts
-const section = (md, head) => {
+const section = (md, head, end = /^#{1,6} /) => {
   const lines = md.split(/\r?\n/), from = lines.findLastIndex(l => head.test(l));
   if (from < 0) return [];
-  const to = lines.findIndex((l, i) => i > from && /^#{1,6} /.test(l));
-  return lines.slice(from + 1, to < 0 ? lines.length : to).map(l => l.replace(/^\s*[-*] /, '').trim()).filter(Boolean);
+  const to = lines.findIndex((l, i) => i > from && end.test(l));
+  return lines.slice(from + 1, to < 0 ? lines.length : to).filter(l => l.trim());
 };
-const bullets = (title, items) => items.length ? `<h3>${title}</h3><ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+const bullets = (title, lines) => {
+  const items = lines.map(l => l.replace(/^\s*[-*] /, '').trim()).filter(Boolean);
+  return items.length ? `<h3>${title}</h3><ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+};
+// a posting's markdown is third-party text: escaped first, then only these marks are replaced; links stay as written
+const postingHtml = lines => lines.map(l => l.trim()).filter(l => /[\p{L}\p{N}]/u.test(l)).map(l => {
+  const t = esc(l), head = /^(?:#{1,6}\s+(.*)|(\*{2,3})((?:(?!\*\*).)+)\2(\s*:)?)$/.exec(t), li = /^(?:[-*+]\s+|[•·▪]\s*)/;
+  const [tag, x] = head ? ['h4', head[1] ?? head[3] + (head[4] || '')] : li.test(t) ? ['li', t.replace(li, '')] : ['p', t];
+  return `<${tag}>${x.replace(/(\*{2,3})(.+?)\1/g, '<b>$2</b>').replace(/(^|[\s(])\*(?![\s*])(.+?)(?<![\s*\\])\*(?![\p{L}*])/gu, '$1$2').replace(/\\([!-/:-@[-`{-~])/g, '$1')}</${tag}>`;
+}).join('').replace(/(?:<li>.*?<\/li>)+/g, '<ul>$&</ul>');
 const renderPanel = async () => {
   const p = $('#panel'), j = job;
   if (!j) { p.hidden = true; return; }
@@ -662,13 +712,15 @@ const renderPanel = async () => {
   if (job !== j) return; // another job, or none, was opened while this one was read
   const notes = String(j.Notes || ''), why = notes.split('\n').filter(l => l.trim()).pop();
   const button = (path, text) => `<button data-open-path="${esc(path)}">${esc(text)}</button>`;
-  p.innerHTML = `<button data-close="1">Close</button><h2>${esc(j.Company)}</h2><p>${esc(j['Job Title'])}</p><p>${statusPill(j.Status)}</p>
+  const jd = postingHtml(section(md, /^## 2\. Job Description\s*$/, /^#{1,2} /));
+  p.innerHTML = `<div class="top"><button data-close="1">Close</button></div><h2>${esc(j.Company)}</h2><p>${esc(j['Job Title'])}</p><p>${statusPill(j.Status)}</p>
 ${j.Status === 'Needs Attention' ? `<p class="todo">${esc(todo(notes))}</p>` : ''}
-<dl class="kv"><dt>Location</dt><dd>${esc(j.Location)}</dd><dt>Score</dt><dd>${esc(score(j))}</dd><dt>Source</dt><dd>${esc(BOARDS[low(j.Source)] || j.Source)}</dd><dt>Found</dt><dd>${esc(String(j['Date Found'] || '').slice(0, 10))}</dd></dl>
+<dl class="kv"><dt>Location</dt><dd>${esc(j.Location)}</dd>${score(j) ? `<dt>Score</dt><dd>${esc(score(j))}</dd>` : ''}<dt>Source</dt><dd>${esc(BOARDS[low(j.Source)] || j.Source)}</dd><dt>Found</dt><dd>${esc(String(j['Date Found'] || '').slice(0, 10))}</dd></dl>
 ${dir ? '' : `<p class="sub">No folder for this job. ${esc(why || '')}</p>`}
 <div class="btns">${files.filter(f => /\.pdf$/i.test(f)).map(f => button(`${dir}/${f}`, files.filter(x => /\.pdf$/i.test(x)).length > 1 ? f : 'Open the resume')).join('')}${dir ? button(dir, 'Open the folder') : ''}${/^https?:\/\//i.test(j['Job URL']) ? `<a class="btn" href="${esc(j['Job URL'])}" target="_blank" rel="noopener">Open the posting</a>` : ''}</div>
 ${bullets('Why it matches', section(md, /^### Why Matched\??\s*$/i))}${bullets('Gaps', section(md, /^### Gaps\??\s*$/i))}
-${notes ? `<details><summary>Notes</summary><div class="notes">${esc(notes)}</div></details>` : ''}`;
+${notes ? `<details><summary>Notes</summary><div class="notes">${esc(notes)}</div></details>` : ''}
+${jd ? `<h3>Job description</h3><div class="jd">${jd}</div>` : ''}`;
   p.hidden = false;
   p.scrollTop = 0;
   $('[data-close]', p).focus();
@@ -800,7 +852,8 @@ const runBoot = async (flags = []) => { // flags last for this one run: each ins
 };
 const afterChromeCheck = async r => {
   const m = /\[AA on ([0-9][\w.+-]*)\]/.exec(r.feed.filter(f => f.k === 'say').map(f => f.text).join('\n'));
-  if (r.status !== 'done') S.chromeMsg = 'The check did not finish. Open Activity to see why. Chrome must be open with Claude in Chrome signed in.';
+  const why = lastOf(r, 'error').replace(/\.+$/, '');
+  if (r.status !== 'done') S.chromeMsg = `The check did not finish${why ? `: ${why}` : ''}. Chrome must be open with Claude in Chrome signed in.`;
   else if (!m) S.chromeMsg = 'No tab carries the helper extension tag [AA on <version>]. Check that the ohmyjob helper extension is loaded and enabled in chrome://extensions, and that Claude in Chrome may open linkedin.com, then check again.';
   else if (m[1] !== S.extVersion) S.chromeMsg = `Chrome runs helper version ${m[1]}, the plugin has ${S.extVersion}. Open chrome://extensions, click Reload on the ohmyjob helper, then check again.`;
   else { S.chrome = m[1]; S.chromeMsg = ''; saveState(); }
@@ -949,13 +1002,14 @@ const copyBtn = text => `<button data-copy="${esc(text)}">Copy</button>`;
 const installCard = (msg, old) => `<p class="bad">${esc(msg)}</p>${old ? '' : `<p>Repeat the first install in a Code-tab session in ${esc(ROOT)}. Paste this:</p><pre>${esc(FIRST_INSTALL())}</pre>`}<div class="btns">${old ? '' : copyBtn(FIRST_INSTALL())}<button data-act="recheck">Check again</button></div>`;
 const tick = (k, text) => `<label class="row"><input type="checkbox" data-tick="${k}" ${S.ticks[k] ? 'checked' : ''}><span>${esc(text)}</span></label>`;
 const chromeCard = () => {
+  const check = runs.find(r => r.cmd === 'check-chrome'); // the last one
   const ext = S.core && S.dataDir ? `${S.dataDir}/chrome-extension`.replace(/\//g, WIN ? '\\' : '/') : '';
   return `${tick('cic', 'Claude in Chrome is installed from the Chrome Web Store and signed in with the same Claude account as above. Chrome was restarted once after it was first enabled.')}
 <p><b>The ohmyjob helper extension.</b> In Chrome open the extensions page, switch on Developer mode, click Load unpacked and paste this folder. Chrome then shows a notice about developer-mode extensions: that is expected.${WIN ? '' : ' The picker hides folders that start with a dot: press Cmd+Shift+G and paste the path.'}</p>
 ${ext ? `<pre>${esc(ext)}</pre><div class="btns">${copyBtn(ext)}<button data-act="extpage">Open the Chrome extensions page</button></div>` : `<p class="sub">The helper folder path appears after the install step passes.</p><div class="btns"><button data-act="extpage">Open the Chrome extensions page</button></div>`}
 ${tick('sites', 'In the Claude extension\'s settings, per-site access is allowed for the job boards and company sites I will use.')}
 ${tick('signins', 'I am signed in to the job boards I use and to Google in this Chrome profile.')}
-<div class="btns"><button class="go" data-act="chrome" ${!S.core || live ? 'disabled' : ''}>Check Chrome</button></div>${live?.cmd === 'check-chrome' ? '<p class="sub">Checking Chrome…</p>' : ''}${!S.core ? '<p class="sub">Available after the install step passes.</p>' : ''}${S.chromeMsg ? `<p class="bad">${esc(S.chromeMsg)}</p>` : ''}`;
+<div class="btns"><button class="go" data-act="chrome" ${!S.core || live ? 'disabled' : ''}>Check Chrome</button></div>${live?.cmd === 'check-chrome' ? '<p class="sub">Checking Chrome…</p>' : ''}${!S.core ? '<p class="sub">Available after the install step passes.</p>' : ''}${S.chromeMsg ? `<p class="bad">${esc(S.chromeMsg)} ${check?.status === 'failed' ? copyLog(check) : ''}</p>` : ''}`;
 };
 const stepCard = (n, title, st, body) => {
   const ok = st?.ok, locked = st?.locked;
@@ -980,7 +1034,7 @@ const renderSetup = () => {
       : `<p>Sign in with your Claude Pro or Max plan. This opens Claude Code's own sign-in in your browser; the app never sees your credentials.</p>${busy ? `${busy}${cancelBtn}` : '<div class="btns"><button class="go" data-act="login">Sign in</button><button data-act="recheck">Retry</button></div>'}`),
     stepCard(4, 'One-time installs', boot, `${S.msg ? `<p class="bad">${esc(S.msg)}</p>` : ''}${busy || (S.ask === 'uv' ? askUv : S.ask === 'tex' ? askTex : consent)}`),
     stepCard(5, 'Your details', details, `<p>${details.resumes ? `${details.resumes} resume PDF found.` : 'Put at least one resume PDF (not a Template) in your resumes folder.'} <button data-open-path="${esc(`${WS}/Default_Resume_Files`)}">Open folder</button></p>
-<p>Master resume: drafts the Resume section of Profile.md from your resume files; then fill in the rest and delete its first line.</p><div class="btns"><button class="go" data-run="master-resume" ${!S.core || live ? 'disabled' : ''}>Draft master resume</button><a class="btn" href="#files">Edit Profile.md</a></div>${live?.cmd === 'master-resume' ? '<p class="sub">Drafting your master resume…</p>' : last?.cmd === 'master-resume' && last.status !== 'done' ? `<p class="bad">${STATUS_WORDS[last.status]}. ${esc(last.feed.filter(f => f.k === 'error').at(-1)?.text || lastSay(last))} <button data-open="${last.id}">See the log</button></p>` : ''}
+<p>Master resume: drafts the Resume section of Profile.md from your resume files; then fill in the rest and delete its first line.</p><div class="btns"><button class="go" data-run="master-resume" ${!S.core || live ? 'disabled' : ''}>Draft master resume</button><a class="btn" href="#files">Edit Profile.md</a></div>${live?.cmd === 'master-resume' ? '<p class="sub">Drafting your master resume…</p>' : last?.cmd === 'master-resume' && last.status !== 'done' ? `<p class="bad">${STATUS_WORDS[last.status]}. ${esc(lastOf(last, 'error') || lastOf(last, 'say'))} ${last.status === 'failed' ? copyLog(last) : ''}</p>` : ''}
 ${details.profileMsg ? `<p class="bad">${esc(details.profileMsg)}</p>` : '<p class="sub">Profile.md is filled in.</p>'}
 ${details.settingsMsg ? `<p class="bad">${esc(details.settingsMsg.replace(/^ohmyjob: /, ''))}</p>` : ''}`),
     stepCard(6, 'Chrome (needed to apply)', { ok: S.chromeOk }, chromeCard()),
@@ -1051,9 +1105,18 @@ document.addEventListener('click', e => {
   }
   else if (d.k) { job = rows.find(r => String(r._key) === d.k) || null; renderPanel(); }
   else if (d.close) closePanel();
-  else if (d.open) { sel = runs.find(r => String(r.id) === d.open) || sel; location.hash = 'activity'; paint(); }
+  else if (d.next) {
+    chosen = d.next; paint();
+    const head = $('#o-foot h2'); // the clicked link is gone: keep a keyboard user at the new step
+    head.tabIndex = -1;
+    head.focus();
+  }
+  else if (d.log) {
+    const r = runs.find(x => String(x.id) === d.log);
+    if (r) copyText([`ohmyjob ${APP_VERSION}, ${r.title}, ${r.status}`, ...r.feed.map(f => f.text)].join('\n'), 'Copied. Read it before you share it: it can hold your name and your jobs.');
+  }
   else if (d.retry) loadTracker();
-  else if (d.stop) { // acts on the live run, never on the one selected in Activity
+  else if (d.stop) {
     if (!live) return;
     if (d.stop === 'ask' && NEEDS_CHROME.includes(live.cmd)) live.asking = true;
     else if (d.stop === 'no') live.asking = false;
@@ -1076,7 +1139,7 @@ document.addEventListener('click', e => {
   else if (d.fsel) openFile(d.fsel);
   else if (b.id === 'f-save') saveFile();
   else if (d.act) doAct(d.act);
-  else if (d.copy) navigator.clipboard.writeText(d.copy).then(() => toast('Copied.')).catch(() => toast('Could not copy.'));
+  else if (d.copy) copyText(d.copy, 'Copied.');
   else if (d.openPath) D.shell.openPath(d.openPath).catch(err => toast(err.message));
 });
 // a click on a button of the form leaves the text field focused: nothing moves under the pointer before the click lands
