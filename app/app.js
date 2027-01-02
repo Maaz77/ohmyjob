@@ -253,7 +253,8 @@ const stopRun = r => {
 
 // ---------- close this round ----------
 // No runner: the app calls reconcile.py with the person's answers, a dry run first, then the apply of that very plan
-const IN_ROUND = ['Pending Review', 'Needs Attention', 'Resume Built'];
+const ASKED = ['Pending Review', 'Needs Attention']; // the jobs of the list, and those All submitted and All dropped answer for
+const IN_ROUND = [...ASKED, 'Resume Built'];
 const roundKeys = answer => rows.filter(x => IN_ROUND.includes(x.Status) && round.choice.get(String(x._key)) === answer).map(x => String(x._key)).filter(k => /^\d+$/.test(k)).join(',');
 const reconcile = async extra => {
   const r = await exec(py, [`${plugin.dir}/scripts/reconcile.py`, '--json', `--submitted=${roundKeys('s')}`, `--dropped=${roundKeys('d')}`, ...extra], { cwd: WS });
@@ -277,13 +278,14 @@ const applyRound = async () => {
   }
   if (!json.ok) { Object.assign(round, { view: 'confirm', plan: json, err: '' }); paint(); return; }
   const [s, d, k, gone, odd] = [json.submitted, json.dropped, json.kept, json.missing, json.unresolved].map(x => x.length);
-  const detail = [d ? `${d} dropped` : '', k ? `${k} not sent yet` : '', gone ? `${gone} deleted with no folder` : '', odd ? `${plural(odd, 'folder')} left unresolved` : ''].filter(Boolean).join(', ');
+  const headline = !s && d ? `${d} dropped` : `${s} submitted`;
+  const detail = [s && d ? `${d} dropped` : '', k ? `${k} not sent yet` : '', gone ? `${gone} deleted with no folder` : '', odd ? `${plural(odd, 'folder')} left unresolved` : ''].filter(Boolean).join(', ');
   round = null;
-  last = { id: Date.now(), cmd: 'reconcile', title: NAMES.reconcile, started: at, ended: Date.now(), status: 'done', feed: [], notes: json.warnings, result: { n: s + d, headline: `${s} submitted`, detail } };
+  last = { id: Date.now(), cmd: 'reconcile', title: NAMES.reconcile, started: at, ended: Date.now(), status: 'done', feed: [], notes: json.warnings, result: { n: s + d, headline, detail } };
   record(last);
   paint();
   await loadTracker();
-  notify(`${NAMES.reconcile}: ${s} submitted`);
+  notify(`${NAMES.reconcile}: ${headline}`);
 };
 // reconcile.py writes for a terminal: no FATAL or option name, and the job by name
 const roundError = err => /plan changed since the dry run/i.test(err) ? 'Something changed since you looked, so nothing was written. This is the new list.'
@@ -294,22 +296,28 @@ const roundError = err => /plan changed since the dry run/i.test(err) ? 'Somethi
 const UNRESOLVED = { 'no-match': 'matches no job', 'ambiguous-row': 'two jobs have this number', 'shared-folder': 'two folders for one job' };
 const roundRow = x => `<div class="r one"><span>${esc(x.Company)}, ${esc(x['Job Title'])}<small>${esc(STATUS_NAMES[x.Status] || x.Status)}</small></span><span class="choose" role="radiogroup" aria-label="${esc(x.Company)}">${[['s', 'Submitted'], ['n', 'Not yet'], ['d', 'Dropped']].map(([v, text]) => `<label><input type="radio" name="rc-${esc(x._key)}" data-close-key="${esc(x._key)}" value="${v}" ${(round.choice.get(String(x._key)) || 'n') === v ? 'checked' : ''}>${text}</label>`).join('')}</span></div>`;
 const planList = (title, jobs, note = '', tone = '', after = () => '') => jobs.length ? `<h3 class="${tone}">${title}</h3>${note ? `<p class="${tone}">${note}</p>` : ''}<ul>${jobs.map(j => `<li>${esc(j.company)}, ${esc(j.title)}${after(j)}</li>`).join('')}</ul>` : '';
+// the list stays under the dialog, and while the engine works
 const roundParts = () => {
-  const back = '<button data-round="back">Back to the list</button>', cancel = '<button data-round="cancel">Cancel</button>';
-  if (round.view === 'busy') return [stepHead('Close this round', 'One moment…', ''), '', ''];
-  if (round.view === 'error') return [stepHead('Close this round', 'It did not work', ''), `<p class="bad">${esc(roundError(round.err))}</p>`, `<div class="btns">${back}${cancel}</div>`];
-  if (round.view === 'pick') {
-    const asked = rows.filter(x => x.Status === 'Pending Review' || x.Status === 'Needs Attention'), built = rows.filter(x => x.Status === 'Resume Built');
-    return [
-      stepHead('Close this round', 'Which jobs did you submit?', 'What you leave at Not yet stays as it is.'),
-      `<div class="list">${asked.map(roundRow).join('') || '<p class="sub">No job waits for your check.</p>'}</div>${built.length ? `<details data-d="built"><summary data-s="built">Jobs with a resume (${built.length}): applied to by hand, or given up</summary>${built.map(roundRow).join('')}</details>` : ''}`,
-      `<div class="btns"><button class="go" data-round="check">Show what will happen</button>${asked.some(x => x.Status === 'Pending Review') ? '<button data-round="all">All submitted</button>' : ''}${cancel}</div>`,
-    ];
-  }
+  const busy = round.view === 'busy', off = busy ? 'disabled' : '';
+  const asked = rows.filter(x => ASKED.includes(x.Status)), built = rows.filter(x => x.Status === 'Resume Built');
+  return [
+    stepHead('Close this round', 'Which jobs did you submit?', 'What you leave at Not yet stays as it is.'),
+    `<div ${busy ? 'inert' : ''}><div class="list">${asked.map(roundRow).join('') || '<p class="sub">No job waits for your check.</p>'}</div>${built.length ? `<details data-d="built"><summary data-s="built">Jobs with a resume (${built.length}): applied to by hand, or given up</summary>${built.map(roundRow).join('')}</details>` : ''}</div>`,
+    `<div class="btns"><button class="go" data-round="check" ${off}>${busy ? 'One moment…' : 'Show what will happen'}</button>${asked.length ? `<button data-round="s" ${off}>All submitted</button><button class="warn" data-round="d" ${off}>All dropped</button>` : ''}<button data-round="cancel" ${off}>Cancel</button></div>`,
+  ];
+};
+// the title, middle and buttons of the dialog: the plan the confirm button writes, or why there is none
+const askParts = () => {
+  const back = '<button data-round="back" autofocus>Back to the list</button>';
+  if (round.view === 'error') return ['<h2>It did not work</h2>', `<p class="bad">${esc(roundError(round.err))}</p>`, `<div class="btns">${back}</div>`];
   const p = round.plan, tidied = p.ok ? p.changes - p.submitted.length - p.dropped.length - p.missing.length : 0, extra = p.questions + p.backups, what = [p.questions ? plural(p.questions, 'question') : '', p.backups ? `${p.backups} undo ${p.backups === 1 ? 'copy' : 'copies'}` : ''].filter(Boolean).join(' and ');
+  const needed = p.ok ? p.submitted.filter(j => j.status === 'Needs Attention').length : 0;
+  const sends = p.ok && p.submitted.length && !p.dropped.length, drops = p.ok && p.dropped.length && !p.submitted.length;
+  const title = sends ? `Mark ${plural(p.submitted.length, 'job')} as submitted?` : drops ? `Drop ${plural(p.dropped.length, 'job')}?` : 'What will happen';
+  const yes = sends ? 'Mark as submitted' : drops ? `Drop and delete ${plural(p.dropped.length, 'folder')}` : p.dropped.length ? `Close the round and delete ${plural(p.dropped.length, 'folder')}` : 'Close the round';
   const body = !p.ok ? `<p class="bad">Nothing can be written until this is fixed.</p><ul>${p.problems.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
     : [
-      planList('These become Submitted', p.submitted, '', '', j => round.choice.get(String(j.key)) === 's' ? '' : ' (its folder is already in Submitted)'),
+      planList('These become Submitted', p.submitted, needed ? `${needed} of them still needed you. Make sure you sent ${needed === 1 ? 'it' : 'them'}.` : '', '', j => round.choice.get(String(j.key)) === 's' ? '' : ' (its folder is already in Submitted)'),
       tidied > 0 ? `<p>${tidied === 1 ? '1 older job is tidied up: its folder moves to Submitted, or its row gets a note.' : `${tidied} older jobs are tidied up: the folder moves to Submitted, or the row gets a note.`}</p>` : '',
       planList('These are dropped', p.dropped, 'For each, the folder and its resume are deleted for good.', 'bad'),
       planList('These become Deleted: their folder is gone', p.missing),
@@ -318,16 +326,22 @@ const roundParts = () => {
       !p.changes && !extra ? '<p>There is nothing to change.</p>' : '',
     ].join('');
   return [
-    stepHead('Close this round', 'What will happen', ''),
+    `<h2>${title}</h2>`,
     `${round.err ? `<p class="bad">${esc(roundError(round.err))}</p>` : ''}${body}${p.unresolved.length ? `<h3>These folders stay as they are</h3><ul>${p.unresolved.map(u => `<li>${esc(u.folder)}: ${esc(UNRESOLVED[u.reason] || u.reason)}</li>`).join('')}</ul>` : ''}${p.warnings.map(w => `<p class="bad">${esc(w)}</p>`).join('')}`,
-    `<div class="btns">${p.ok && (p.changes || (p.closes_round && extra)) ? `<button class="${p.dropped.length ? 'warn' : 'go'}" data-round="apply">${p.dropped.length ? `Close the round and delete ${plural(p.dropped.length, 'folder')}` : 'Close the round'}</button>` : ''}${back}${cancel}</div>`,
+    `<div class="btns">${p.ok && (p.changes || (p.closes_round && extra)) ? `<button class="${p.dropped.length ? 'warn' : 'go'}" data-round="apply">${yes}</button>` : ''}${back}</div>`,
   ];
 };
 const roundAct = name => {
   if (name === 'cancel') round = null;
   else if (name === 'back') round.view = 'pick';
-  else if (name === 'all') for (const x of rows) { if (x.Status === 'Pending Review') round.choice.set(String(x._key), 's'); }
-  else if (name === 'check') { dryRun(); return; } else if (name === 'apply') { applyRound(); return; }
+  else if (name === 'apply') { // the button can come up under the pointer: a second, impatient click must not delete
+    if (performance.now() - askedAt >= 500) applyRound();
+    return;
+  }
+  else { // check, or an answer for every job of the list first
+    if (name !== 'check') for (const x of rows) { if (ASKED.includes(x.Status)) round.choice.set(String(x._key), name); }
+    dryRun(); return;
+  }
   paint();
 };
 
@@ -389,7 +403,21 @@ const paint = () => {
   if (page === 'jobs') renderJobs();
   if (page === 'setup') renderSetup();
   if (page === 'files') renderFileList();
+  renderAsk();
   if (had) keepFocus();
+};
+// the check of Close this round, open exactly while the Overview's card would show it
+let askedAt = 0; // when the dialog last opened
+const renderAsk = () => {
+  const ask = $('#ask');
+  if (page === 'overview' && !live && round && (round.view === 'confirm' || round.view === 'error')) {
+    const [title, body, foot] = askParts();
+    setIf($('#ask-t'), title); setIf($('#ask-b'), body); setIf($('#ask-f'), foot);
+    if (!ask.open) {
+      ask.showModal(); askedAt = performance.now();
+      $('#ask-b').scrollTop = 0; // Chrome keeps the scroll of the last time: the warnings are at the top
+    }
+  } else if (ask.open) ask.close();
 };
 // a redraw that took the focused control away parks the focus on the step card's heading, or the page's
 const keepFocus = () => {
@@ -1193,6 +1221,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && job) closePanel();
   else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-k]')) { e.preventDefault(); e.target.click(); }
 });
+// Escape on the dialog: back to the list, with the answers kept
+$('#ask').addEventListener('cancel', () => roundAct('back'));
 $('#j-prev').onclick = () => { jpage--; renderJobs(); };
 $('#j-next').onclick = () => { jpage++; renderJobs(); };
 const route = () => {
